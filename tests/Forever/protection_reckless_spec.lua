@@ -140,18 +140,21 @@ describe("Reckless Swings' observed rage accounting", function()
         assert.are.equal(0, I.nowErrors, tostring(I.nowError))
     end)
 
-    it("pays a confirmed swing newer than the last exact resource read but leaves an unresolved swing uncharged", function()
-        local H, VS, I, t = belief()
-        H.ctl.power[1] = 25
-        VS.Drain(t + 1)
-        H.ctl.power[1] = SECRET
-        settled(VS, I, t + 1.1, 1, -1)
-        assert.are.equal(25, VS.Power(1, t + 1.1).est)
-        assert.are.equal(4, select(2, VS.Aura("player", RECKLESS, t + 1.1)))
-        settled(VS, I, t + 1.2, 1, I.HitKind.WOUND)
-        assert.are.equal(30, VS.Power(1, t + 1.2).est)
-        assert.are.equal(3, select(2, VS.Aura("player", RECKLESS, t + 1.2)))
-    end)
+    it(
+        "pays a confirmed swing newer than the last exact resource read but leaves an unresolved swing uncharged",
+        function()
+            local H, VS, I, t = belief()
+            H.ctl.power[1] = 25
+            VS.Drain(t + 1)
+            H.ctl.power[1] = SECRET
+            settled(VS, I, t + 1.1, 1, -1)
+            assert.are.equal(25, VS.Power(1, t + 1.1).est)
+            assert.are.equal(4, select(2, VS.Aura("player", RECKLESS, t + 1.1)))
+            settled(VS, I, t + 1.2, 1, I.HitKind.WOUND)
+            assert.are.equal(30, VS.Power(1, t + 1.2).est)
+            assert.are.equal(3, select(2, VS.Aura("player", RECKLESS, t + 1.2)))
+        end
+    )
 
     it("does not pay or consume a charge for avoided swings or spell hits", function()
         local _, VS, I, t, before = belief()

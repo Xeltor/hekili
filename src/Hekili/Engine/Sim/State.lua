@@ -1492,7 +1492,11 @@ do
                         -- anchor keeps its phase (a parry-haste pull moves it).
                         if p > 0 then
                             local from = p > a + 0.001 and p or l
-                            v.next, v.resume, v.pending = max( now, p + 2 * ns.ORACLE_MIN ), from + i, p
+                            local at = p + 2 * ns.ORACLE_MIN
+                            -- Keep an overdue prediction off the current balance so TimeToReady applies its
+                            -- resource wait and ready margin while the swing is still unconfirmed.
+                            if at <= now then at = now + 0.001 end
+                            v.next, v.resume, v.pending = at, from + i, p
                         end
                     end
 

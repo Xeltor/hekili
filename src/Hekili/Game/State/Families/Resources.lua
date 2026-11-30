@@ -2740,6 +2740,8 @@ end)
 --- Allocates nothing.
 function I.ResourceShift(r, delta, t, event, late)
     if late and delta > 0 and (R.plainT[r] >= t or R.exactT[r] >= t) then
+        -- The exact balance includes this gain. The swing sample still cannot learn from it.
+        seen(r, t, OTHER)
         return true
     end
     local de, dl, dh = delta, delta, delta

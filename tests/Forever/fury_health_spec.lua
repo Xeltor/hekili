@@ -144,6 +144,7 @@ describe("Fury's health-dependent field recommendations", function()
         assert.are.equal(100, high.percent)
         assert.are_not.equal("bloodrage", health(H, 649))
         assert.are.equal("bloodrage", health(H, 650))
+        assert.are.equal("bloodrage", health(H, 1000))
         drinker(H, true)
         local first = fixture.read(H)
         local rec = H.Hekili.Engine.Output.Primary.recs[1]

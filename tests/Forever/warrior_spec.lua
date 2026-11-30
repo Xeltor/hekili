@@ -1399,6 +1399,49 @@ describe("Forever Warrior", function()
         e.query_time = 200
         assert.are.equal(0, lw.run(w.exprs.mainhand_remains, e))
     end)
+    it("rechecks field Fury Slam on a newer observed swing before its outcome row is published", function()
+        local headless = require("Game.harness.headless")
+        local C = require("Forever.helpers.fury_gate").content(24)
+        local H = headless.new({ character = C.character(), pack = C.PACK })
+        assert.are.same({}, H.loadErrors)
+
+        local ctl, st = H.ctl, H.Hekili.State
+        assert.is_true(headless.cycle(H, ctl.now + 0.2))
+        ctl.now = ctl.now + 1
+        ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        assert.is_true(headless.cycle(H, ctl.now + 0.2))
+
+        local older, speed = ctl.now + 0.1, 2.1
+        st.swings.mh_actual = older
+        local observed = older + speed
+        ctl.now = observed
+        H.Fire("PLAYER_SWING", speed, 0)
+        headless.frame(H, observed + 0.1)
+        H.ns.VirtualState.Drain(ctl.now)
+        assert.is_true(st.reset("Primary", true))
+        assert.is_true(st.spec.fury)
+        assert.is_true(st.warrior_field)
+        assert.are.near(observed, H.ns.VirtualState.LastSwing(1), 1e-6)
+        local _, _, _, _, _, _, last = H.Hekili.Client.UnitAttackSpeed("player")
+        assert.are.near(observed, last, 1e-6)
+        assert.are.near(observed, st.nextMH, 1e-6)
+        assert.are.equal(0, st.mainhand_remains)
+        assert.are.equal(st.now, st.query_time)
+
+        st.this_action = "slam"
+        st.recheck("slam")
+        assert.are.equal(1, #st.recheckTimes)
+        assert.are.near(0.01, st.recheckTimes[1], 1e-6)
+        assert.are.equal(older, st.swings.mh_actual)
+
+        ctl.instanceType = "raid"
+        assert.is_true(st.reset("Primary", true))
+        assert.is_false(st.warrior_field)
+        st.this_action = "slam"
+        st.recheck("slam")
+        assert.are.same({}, st.recheckTimes)
+    end)
     it(
         "state.reset clears the pseudo-swing anchors before it rebuilds the resource forecasts (core edit E3)",
         function()

@@ -574,7 +574,7 @@ local function auraDuration(j, duration)
     return auraDur[j] or (auraFn[j] and I.Eval(auraFn[j], T))
 end
 
-local function verdictTravel()
+local function verdictFlightLimit()
     local v, rm = A.velocity[curA] or 0, A.rMax[curA] or 0
     return v > 0 and (rm > 0 and rm or 40) / v or 0
 end
@@ -617,7 +617,7 @@ local function aura(u, key, duration, stacks)
     -- shortcut: rMax is the client's range to the hitbox edge, so a big target at max range can need more flight than
     -- rMax / v (under 0.18 s of TOL left past the worst light measured, 323 ms); upgrade on a long-range Serpent Sting
     -- light capture
-    local x = verdictTravel() - (u == 2 and flight or 0)
+    local x = verdictFlightLimit() - (u == 2 and flight or 0)
     I.AuraOurs(u, j, x > 0 and x or 0)
     if u == 2 and journal then -- the cast's own write: what a verdict that it missed gives back (L1029)
         local r = curA > 0 and A.slot[curA] or 0
@@ -666,7 +666,7 @@ function NAMES.addDebuffStack(aura_, duration, stacks)
         return
     end
     if flight > 0 then
-        local travel = math.max(0, verdictTravel() - flight)
+        local travel = math.max(0, verdictFlightLimit() - flight)
         I.QueueDebuffStack(castSlot, j, curA, castTime, T + flight, d, n, auraMax[j], travel)
     else
         local _, have = readAura("target", auraSpell[j])

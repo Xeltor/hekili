@@ -1103,27 +1103,35 @@ describe("token-keyed target memory (lane T2m)", function()
             end
         end)
 
-        -- The tab template (refactor Pr-4, lane 10): the cast record's aim under a tab, then the cast's own dodge row.
-        -- Pinned to TODAY's answers (identical lane): where they read as defects (a dodged cast's debuff kept on its
-        -- mob) the fix needs the aimed unit on the record (ledger L1790), not this lane.
+        -- These attributed dodge rows carry no GUID. The aura journal can use a pinned slot or the same target's
+        -- record after a round trip, but must leave an unidentified off-target application alone.
         local function dodge(t)
             I.Sources.Direct(Obs.Avoided, t, I.ab.bySpell[fs.SPENDER_C], 12, I.HitKind.DODGE)
             fold(t + 0.02)
         end
-        it("tab template, tab mid-cast: the pinned write journals nothing, the dodge undoes neither mob", function()
+        it("tab mid-cast: the dodge restores the pinned target's aura and leaves the new target alone", function()
             for _, w in ipairs(WORLDS) do
                 start(w, 2, nil, hard)
                 tab(1, 10)
+                local original = I.curSlot
+                castX(10.2, 20, 2)
                 sent(10.5)
                 tab(2, 11)
+                castX(11.25, 30, 3)
                 success(12)
+                local expires, stacks = I.AuraMemOf(original, fs.SPENDER_C, 12.1)
+                near(27, expires, w)
+                assert.are.equal(1, stacks, w)
                 dodge(12.2)
-                assert.are.same({ "down", 1 }, { est(12.3) or "down", I.avoidsRun }, w)
+                near(41.25, est(12.3), w)
+                assert.are.equal(1, I.avoidsRun, w)
                 tab(1, 13)
-                near(27, est(13.1), w) -- today: the dodged cast's debuff stays on the mob it was SENT at
+                local r, n = VS.Aura("target", fs.SPENDER_C, 13.1)
+                near(30.2, r and r.est, w)
+                assert.are.equal(2, n, w)
             end
         end)
-        it("tab template, tab before impact: the dodge after the tab leaves the cast's mob its debuff", function()
+        it("tab before impact: no pin or recipient GUID leaves the off-target application alone", function()
             for _, w in ipairs(WORLDS) do
                 start(w, 2, nil, hard)
                 tab(1, 10)
@@ -1132,10 +1140,10 @@ describe("token-keyed target memory (lane T2m)", function()
                 dodge(12.2)
                 assert.are.same({ "down", 1 }, { est(12.3) or "down", I.avoidsRun }, w)
                 tab(1, 13)
-                near(27, est(13.1), w) -- today: another target since the cast, so nothing is undone
+                near(27, est(13.1), w)
             end
         end)
-        it("tab template, tab away and back in one frame: the swap moved, so the dodge undoes nothing", function()
+        it("tab away and back in one frame: the dodge can undo the cast on the same remembered target", function()
             for _, w in ipairs(WORLDS) do
                 start(w, 2, nil, hard)
                 tab(1, 10)
@@ -1150,7 +1158,7 @@ describe("token-keyed target memory (lane T2m)", function()
                 fold(12.15)
                 dodge(12.2)
                 assert.are.equal(1, I.avoidsRun, w)
-                near(27, est(12.3), w) -- today: back on the cast's mob, but the swap serial moved twice
+                assert.is_nil(est(12.3), w)
             end
         end)
 

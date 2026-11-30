@@ -1811,7 +1811,7 @@ describe("Forever Druid Movement (R8)", function()
         local s = f:read("*a")
         f:close()
         local out = {}
-        local at = group and ("actions%." .. group .. "%+=/") or "actions%+?=/?"
+        local at = (group and ("actions%." .. group) or "actions") .. "%+?=/?"
         for l in s:gmatch("\n(" .. at .. key .. ",[^\n]+)") do
             out[#out + 1] = l
         end
@@ -1875,7 +1875,9 @@ describe("Forever Druid Movement (R8)", function()
     -- re-pin ab0f00e4fc (wowsims #1087): one flat list; the gate sits on each line after the move entry
     it("OFF hides Shred outside 5 yd and shows it inside; ON shows it outside too", function()
         local shred = lines("shred")
-        assert.matches("feral_prowling&%(!action%.ravage%.known|action%.ravage%.disabled%)", table.remove(shred, 1))
+        local opener = lines("shred", nil, "field_damage")
+        assert.are.equal(1, #opener)
+        assert.matches("feral_prowling&%(!action%.ravage%.known|action%.ravage%.disabled%)", opener[1])
         assert.matches("!feral_damage_enemy%)|feral_behind", shred[1])
         assert.matches("feral_behind&%(!action%.claw%.known|action%.claw%.disabled%)", table.remove(shred))
         assert.are.equal(3, #shred)
@@ -2065,12 +2067,21 @@ describe("Forever Druid 2-3 enemies (wowsims #1087)", function()
         return table.concat(names, " ")
     end
 
-    it("calls no action list in Feral or Guardian and reads no enemy count", function()
+    it("uses the same sustained list at every enemy count and gates contextual sublists on the field", function()
         for _, p in ipairs({ PACK, "Guardian (wowsims.com)" }) do
             local f = assert(io.open("src/Hekili_Druid/APLs/" .. p .. ".simc"))
             local s = f:read("*a")
             f:close()
-            assert.is_nil(s:find("call_action_list", 1, true), p)
+            local expected = { field_recovery = true, precombat_field_recovery = true }
+            if p == PACK then
+                expected.field_damage, expected.precombat_field_damage = true, true
+            end
+            for call in s:gmatch("call_action_list,([^\n]+)") do
+                local name = call:match("^name=([%w_]+),use_off_gcd=1,if=feral_field$")
+                assert.is_true(expected[name] == true, p .. ": " .. call)
+                expected[name] = nil
+            end
+            assert.are.same({}, expected, p)
             assert.is_nil(s:find("active_enemies", 1, true), p)
         end
     end)
@@ -2093,13 +2104,13 @@ describe("Forever Druid Claw vs Shred (L602)", function()
     local SECRET = require("Game.State.helpers.fake_api").SECRET
     local PACK = "Feral (wowsims.com)"
 
-    -- re-pin ab0f00e4fc (wowsims #1087): the Shred and Claw lines sit in the one default list
-    local function lines(key)
+    local function lines(key, group)
         local f = assert(io.open("src/Hekili_Druid/APLs/" .. PACK .. ".simc"))
         local s = f:read("*a")
         f:close()
         local out = {}
-        for l in s:gmatch("\n(actions%+?=/?" .. key .. ",[^\n]+)") do
+        local at = (group and ("actions%." .. group) or "actions") .. "%+?=/?"
+        for l in s:gmatch("\n(" .. at .. key .. ",[^\n]+)") do
             out[#out + 1] = l
         end
         return out
@@ -2153,7 +2164,9 @@ describe("Forever Druid Claw vs Shred (L602)", function()
                 claw[#claw + 1] = l
             end
         end
-        assert.matches("feral_prowling&%(!action%.ravage%.known|action%.ravage%.disabled%)", table.remove(shred, 1))
+        local opener = lines("shred", "field_damage")
+        assert.are.equal(1, #opener)
+        assert.matches("feral_prowling&%(!action%.ravage%.known|action%.ravage%.disabled%)", opener[1])
         assert.matches(
             "feral_damage_enemy%)&feral_behind&%(!action%.claw%.known|action%.claw%.disabled%)",
             table.remove(shred)

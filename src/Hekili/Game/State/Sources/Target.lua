@@ -292,7 +292,7 @@ end
 -- A named spell sent through a focus or mouseover macro can leave a different mob selected.
 -- An indistinguishable alternate recipient cannot establish a pull on that selected mob.
 local function possibleRecipient(api, unit, name)
-    local exists = api.UnitExists(unit)
+    local exists = api.UnitExists(unit) -- secret: an unreadable token may still be an alternate recipient
     if api.issecretvalue(exists) then
         return true
     end

@@ -15,19 +15,26 @@ return function(recipe)
         "healthstone,use_off_gcd=1,display_below=settings.healthstone_health,if=" .. hiddenHealth,
         "healing_potion,use_off_gcd=1,display_below=settings.healing_potion_health,if=" .. hiddenHealth,
         "barkskin,display_below=" .. barkskinHealth .. ",if=" .. hiddenHealth .. "&buff.barkskin.down",
-        "healing_touch,display_below=40,if=toggle.defensives&(feral_caster_heal|feral_prepare_heal)",
-        "rejuvenation,display_below=55,if=toggle.defensives&feral_caster_heal&buff.rejuvenation.down",
-        "cancel_buff,buff_name=bear_form,display_below=75,if=toggle.defensives&feral_unshift_heal&feral_resting_target",
-        "cancel_buff,buff_name=cat_form,display_below=75,if=toggle.defensives&feral_unshift_heal&feral_resting_target",
-        "healing_touch,display_below=75,if=toggle.defensives&feral_prepare_heal&feral_resting_target",
-        "regrowth,display_below=75,if=toggle.defensives&feral_prepare_heal&feral_resting_target",
-        "rejuvenation,display_below=75,if=toggle.defensives&feral_prepare_heal&(buff.form.down|feral_resting_target)&buff.rejuvenation.down",
-        "remove_curse,if=buff.dispellable_curse.up&feral_self_dispel",
-        "abolish_poison,if=buff.dispellable_poison.up&buff.abolish_poison.down&feral_self_dispel",
-        "cure_poison,if=buff.dispellable_poison.up&(!action.abolish_poison.known|buff.abolish_poison.down)&feral_self_dispel",
-        "mark_of_the_wild,if=feral_prepare_spell&feral_mark_missing",
-        "thorns,if=feral_prepare_spell&buff.thorns.down",
-        "regrowth,if=buff.regrowth.down&feral_prepare_elite&feral_primary",
+        -- Skip field-only spell checks before evaluating the sustained priority.
+        {
+            name = "field_recovery",
+            when = "feral_field",
+            lines = {
+                "healing_touch,display_below=40,if=toggle.defensives&(feral_caster_heal|feral_prepare_heal)",
+                "rejuvenation,display_below=55,if=toggle.defensives&feral_caster_heal&buff.rejuvenation.down",
+                "cancel_buff,buff_name=bear_form,display_below=75,if=toggle.defensives&feral_unshift_heal&feral_resting_target",
+                "cancel_buff,buff_name=cat_form,display_below=75,if=toggle.defensives&feral_unshift_heal&feral_resting_target",
+                "healing_touch,display_below=75,if=toggle.defensives&feral_prepare_heal&feral_resting_target",
+                "regrowth,display_below=75,if=toggle.defensives&feral_prepare_heal&feral_resting_target",
+                "rejuvenation,display_below=75,if=toggle.defensives&feral_prepare_heal&(buff.form.down|feral_resting_target)&buff.rejuvenation.down",
+                "remove_curse,if=buff.dispellable_curse.up&feral_self_dispel",
+                "abolish_poison,if=buff.dispellable_poison.up&buff.abolish_poison.down&feral_self_dispel",
+                "cure_poison,if=buff.dispellable_poison.up&(!action.abolish_poison.known|buff.abolish_poison.down)&feral_self_dispel",
+                "mark_of_the_wild,if=feral_prepare_spell&feral_mark_missing",
+                "thorns,if=feral_prepare_spell&buff.thorns.down",
+                "regrowth,if=buff.regrowth.down&feral_prepare_elite&feral_primary",
+            },
+        },
         "bear_form,if=buff.bear_form.down&feral_primary&feral_wants_bear",
         "cat_form,if=buff.cat_form.down&feral_wants_cat",
         "feral_charge,use_off_gcd=1,if=feral_interrupt&feral_spell_range",
@@ -113,28 +120,31 @@ return function(recipe)
             "maul,use_off_gcd=1,focus=2,if=(!action.primal_bite.known|action.primal_bite.disabled)&feral_attack_in_range&feral_maul_allowed",
         }
     else
-        -- Open from Prowl before applying bleeds. Ravage remains the preferred learned opener.
-        first[#first + 1] =
-            "shred,if=feral_pull&feral_prowling&(!action.ravage.known|action.ravage.disabled)&feral_behind&feral_spell_range"
         local bitePoints = "(combo_points.current>=4|combo_points.current>=2&target.real_ttd=3600)"
         local ripPoints = "(combo_points.current>=5|combo_points.current>=3&feral_leveling_rip"
             .. "|combo_points.current>=4&feral_durable&target.real_ttd=3600)"
-        first[#first + 1] = "ferocious_bite,if=feral_pull&feral_dying&feral_spell_range&" .. bitePoints
-        -- Spend points where the leveling kit can use them. Keep the imported pooling
-        -- and powershift windows on sustained fights.
         local fighting = "feral_pull&!feral_prowling&feral_spell_range"
-        first[#first + 1] = "rip,if="
-            .. fighting
-            .. "&feral_bleed_worthwhile&debuff.rip.down&"
-            .. ripPoints
-            .. "&energy.lo>=action.rip.cost"
-        first[#first + 1] = "ferocious_bite,if="
-            .. fighting
-            .. "&combo_points.current>=4&feral_bite_fallback&energy.lo>=action.ferocious_bite.cost"
-        first[#first + 1] = "rake,if="
-            .. fighting
-            .. "&feral_bleed_worthwhile&debuff.rake.down&energy.lo>=action.rake.cost"
-        first[#first + 1] = "rake,other_target=1,if=feral_spread_target&energy.lo>=action.rake.cost"
+        first[#first + 1] = {
+            name = "field_damage",
+            when = "feral_field",
+            lines = {
+                -- Open from Prowl before applying bleeds. Ravage remains the preferred learned opener.
+                "shred,if=feral_pull&feral_prowling&(!action.ravage.known|action.ravage.disabled)&feral_behind&feral_spell_range",
+                "ferocious_bite,if=feral_pull&feral_dying&feral_spell_range&" .. bitePoints,
+                -- Spend points where the leveling kit can use them. Keep the imported pooling
+                -- and powershift windows on sustained fights.
+                "rip,if="
+                    .. fighting
+                    .. "&feral_bleed_worthwhile&debuff.rip.down&"
+                    .. ripPoints
+                    .. "&energy.lo>=action.rip.cost",
+                "ferocious_bite,if="
+                    .. fighting
+                    .. "&combo_points.current>=4&feral_bite_fallback&energy.lo>=action.ferocious_bite.cost",
+                "rake,if=" .. fighting .. "&feral_bleed_worthwhile&debuff.rake.down&energy.lo>=action.rake.cost",
+                "rake,other_target=1,if=feral_spread_target&energy.lo>=action.rake.cost",
+            },
+        }
         addGuard("cat_form", "feral_sustained_form|feral_wants_cat")
         for _, key in ipairs({ "ravage", "claw", "shred", "ferocious_bite", "faerie_fire" }) do
             addGuard(key, "feral_attack_in_range")

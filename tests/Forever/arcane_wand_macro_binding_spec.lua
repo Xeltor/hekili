@@ -31,6 +31,8 @@ local function macroMage(known, spellName, rankName)
                         id = ctl.known[837] and 837 or ctl.known[205] and 205 or 116
                     elseif id == "Fireball" then
                         id = 133
+                    elseif id == "Fire Blast" then
+                        id = 2136
                     elseif id == "Holy Light" then
                         id = 635
                     else
@@ -43,6 +45,9 @@ local function macroMage(known, spellName, rankName)
                 end
                 if id == 133 then
                     info.name = "Fireball"
+                end
+                if id == 2136 then
+                    info.name = "Fire Blast"
                 end
                 if id == 635 then
                     info.name = "Holy Light"
@@ -155,6 +160,18 @@ describe("Arcane spell bindings that stop wand auto-repeat", function()
             assert.is_false(H.Hekili:BindingCastsRecommendedRank("frostbolt", KEY), body)
             assert.is_false(H.Hekili:BindingCastsRecommendedRank("frostbolt_rank_1", KEY), body)
         end
+    end)
+
+    it("only verifies registered rank-aware families for a literal wand-stop macro", function()
+        local H, meta = macroMage({ 116, 133, 2136 })
+        meta.body = "/stopattack\n/cast Fireball"
+        assert.are.same({ 133, true, true }, { H.Hekili:WandStopCastMacroSpell(SLOT) })
+        assert.is_true(H.Hekili:BindingCastsRecommendedRank("fireball", KEY))
+        meta.body = "/stopattack\n/cast Fire Blast"
+        local spell, _, attempted = H.Hekili:WandStopCastMacroSpell(SLOT)
+        assert.is_nil(spell)
+        assert.is_true(attempted)
+        assert.is_false(H.Hekili:BindingCastsRecommendedRank("fireball", KEY))
     end)
 
     it("does not infer the cast or rank when the slot label, body or spellbook data cannot be verified", function()

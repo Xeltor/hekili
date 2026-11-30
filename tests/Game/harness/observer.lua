@@ -29,6 +29,7 @@ M.DEFAULTS = {
     -- events are the same; usability without delay is the caller's `usableDelay = 0`.
     plain = false,
     plainPlayerHealth = false, -- the oracle reads the world's player health for health-spending priorities
+    playerHealthBands = false, -- the oracle uses the same player health source as the driver
     gcdSpell = nil, -- the spell whose cooldown is the GCD (the addon's constant; nil: no GCD answers)
     powerType = 1,
     powerToken = "RAGE",
@@ -720,8 +721,10 @@ function M.new(W, k)
             if k.plain and k.plainPlayerHealth then
                 push(t, "@health", "player", hp[us], us.healthMax)
             end
-            if k.bands then -- the library's player sources: our health, each power (sorted: the stream must be stable)
+            if k.bands or k.playerHealthBands then
                 push(t, "@lhv", "health", "player", nil, hp[us], us.healthMax)
+            end
+            if k.bands then -- the library's power sources (sorted: the stream must be stable)
                 local pts = { us.pt }
                 for pt in pairs(us.res) do
                     pts[#pts + 1] = pt ~= us.pt and pt or nil
@@ -903,7 +906,7 @@ function M.new(W, k)
             end
             push(t + kt.died, "UNIT_DIED", ev.dst.guid)
             plateGone(t + kt.died, ev.dst)
-            if k.platesDie then -- (mobHealths worlds, lane x5) the plate reads plainly dead (live: ~0.25 s before REMOVED)
+            if k.platesDie and plate[ev.dst] then -- (mobHealths worlds, lane x5) the plate reads plainly dead (live: ~0.25 s before REMOVED)
                 push(t + kt.died, "@dead", plate[ev.dst], true)
             end
             if ev.dst == ev.ourTarget then
@@ -1073,7 +1076,7 @@ function M.new(W, k)
                 push(t, "@health", "player", hv.health, us.healthMax)
             end
         end
-        if k.bands and (ev.act == "WOUND" or ev.act == "HEAL") and ev.dst and ev.health then -- world.lua's snapshot
+        if (k.bands or k.playerHealthBands) and (ev.act == "WOUND" or ev.act == "HEAL") and ev.dst and ev.health then
             hp[ev.dst] = ev.health
             if ev.dst == bandTarget then
                 push(t, "@lhv", "health", "target", nil, ev.health, ev.dst.healthMax)

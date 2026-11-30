@@ -88,6 +88,49 @@ describe("the headless loop, class-neutral", function()
         })
         assert.is_true(polls > 450)
     end)
+
+    it("matches target lifetime evidence in the paired shadow and keeps independent driving truth", function()
+        local stub = {
+            character = function()
+                return { level = 60, power = { type = PT, token = TOKEN, max = 100 } }
+            end,
+            resolve = function()
+                return {}
+            end,
+            usable = function()
+                return {}
+            end,
+            uptime = function()
+                return {}
+            end,
+            gain = function()
+                return 0
+            end,
+            WORLD = { level = 60, max = 100, mobHealth = 1e9 },
+            MATCHED_SHADOW_TARGET_TTD = true,
+        }
+        local L = loop.new(stub)
+        local observed, paired, solo = false, {}, nil
+        L.us.Hekili.GetTTD = function()
+            return observed and 90 or 3600
+        end
+        loop.fight(L, 1, {
+            arm = "ttd",
+            ttdRate = { A = 10, B = 10 },
+            duration = 6,
+            on = function(_, steps, t)
+                local oracle = steps[#steps].H.Hekili
+                if #steps == 2 and (t == 3 or t == 4) then
+                    observed = t == 4
+                    paired[#paired + 1] = oracle:GetTTD("target")
+                elseif #steps == 1 and t == 3 then
+                    solo = oracle:GetTTD("target")
+                end
+            end,
+        })
+        assert.are.same({ 3600, 5 }, paired)
+        assert.are.equal(6, solo)
+    end)
 end)
 
 describe("the headless loop's CPU metric", function()
@@ -767,6 +810,35 @@ describe("the headless loop's ledger events (loop.events)", function()
         end
         assert.are.same({ false, false, false, 0 }, res(0)) -- free in the form: no resource
         assert.are.same({ "mana", false, false, 0 }, res(55)) -- priced out of it: mana (not the displayed energy's cost)
+    end)
+
+    it("uses the top visible player-health cue or falls back to the ordinary first icon", function()
+        local out = {
+            count = 1,
+            recs = { { actionName = "ordinary", time = 0.1 } },
+            healthCues = {
+                n = 2,
+                { action = "spend_health", texture = 1, playerFloor = 65, percent = 100 },
+                { action = "heal", texture = 2, percent = 75, gcdStart = 9, gcdDuration = 1.5 },
+            },
+        }
+        local H = {
+            ctl = { now = 10 },
+            Hekili = {
+                Engine = { Output = { Primary = out } },
+                State = { action = { spend_health = {}, heal = { cost = 15, cost_type = "rage" } } },
+            },
+        }
+        local q = { name = {}, time = {}, cost = {}, res = {} }
+        local function first(health)
+            loop.queue(H, q, 3, "rage", health)
+            return { q.name[1], q.time[1], q.cost[1], q.res[1] }
+        end
+        assert.are.same({ "ordinary", 0.1, 0, false }, first())
+        assert.are.same({ "spend_health", 0, 0, false }, first(1))
+        assert.are.same({ "spend_health", 0, 0, false }, first(0.65))
+        assert.are.same({ "heal", 0.5, 15, "rage" }, first(0.649))
+        assert.are.same({ "ordinary", 0.1, 0, false }, first(0))
     end)
 end)
 

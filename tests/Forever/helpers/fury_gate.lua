@@ -49,7 +49,11 @@ end
 --- refusals per 100, dps A/B, Overpower presses).
 function M.solo(level, floors)
     local label = "Fury L" .. level
-    local r, line = pack_gate.solo(label, M.content(level), 20)
+    local C = M.content(level)
+    C.OBSERVE = { plainPlayerHealth = true } -- the oracle reads the same world's current health
+    C.RENDER_PLAYER_HEALTH_CUES = true -- the player sees Bloodrage and Reckless Swings through the client's health layer
+    C.MATCHED_SHADOW_TARGET_TTD = true -- the shadow waits for observable evidence before judging field Shout and Rend
+    local r, line = pack_gate.solo(label, C, 20)
     -- the bars: asserted in the default arm, recorded in a provider arm (providers spec §4.1)
     ab.check(r.agreement >= floors.agreement, label, line)
     ab.check(r.reactP90 <= floors.reactP90, label, line)

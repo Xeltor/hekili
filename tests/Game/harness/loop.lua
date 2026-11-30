@@ -553,7 +553,7 @@ M.HOLD = os.getenv("HEKILI_LOOP_HOLD") == "1"
 -- The shipped steady icons (Engine/Output.lua, always on for players) on our instance: o.steady, else this switch
 -- (1, what players see, so the gates and make accuracy measure it; the oracle shadow stays plain). o.steady is true (hold 1) or the updates to hold (1 to 3); HEKILI_LOOP_STEADY=N sets the switch to N, 0 off.
 M.STEADY = tonumber(os.getenv("HEKILI_LOOP_STEADY")) or os.getenv("HEKILI_LOOP_HOLD") == "3" or 1
--- The oracle's facade rows answered by the client (§4's override): the target's health, and the debuff row Hekili's
+-- The oracle's facade rows answered by the client (§4's override): health, and the debuff row Hekili's
 -- aura scan reads (raw since VirtualState counted a modelled stack on top of a plain read that arrived before the
 -- cast's drain, fixed in Auras.lua's I.AuraModel and pinned in loop_warrior_spec). The buff row stays VirtualState's: our
 -- forms become buffs in the belief, and the client's list does not hold them.
@@ -587,7 +587,8 @@ end
 --- Boots the two instances for `content` (one boot per busted block, §1.3): { content, us, oracle }. `content`:
 --- character(), PACK, resolve(key, H, e) (`e`: the world's us at the press, its auras now), usable(H), gain(pt, hand, amount, flag, character) (what a landed wound of ours
 --- pays in power type `pt`, the character's), WORLD (scenario knobs), uptime(H); optional OBSERVE (observer knobs over
---- the loop's: another power's reads, the forms), beforeLogin (per-client setup), SCENARIO (default "sim": the harness's setting values, M.SETTINGS,
+--- the loop's: another power's reads, the forms), MATCH_PLAYER_HEALTH (both clients use the selected arm's player
+--- health evidence), beforeLogin (per-client setup), SCENARIO (default "sim": the harness's setting values, M.SETTINGS,
 --- wowsims's scenario; "game" leaves both instances on the in-game defaults).
 function M.new(content)
     local L = { content = content }
@@ -603,6 +604,7 @@ function M.new(content)
             pack = content.PACK,
             beforeLogin = content.beforeLogin,
             raw = raw,
+            opaquePlayerHealth = raw and content.MATCH_PLAYER_HEALTH,
         })
     end
     L.us, L.oracle = instance(), instance(M.RAW)
@@ -610,9 +612,6 @@ function M.new(content)
         M.applySettings(L.us)
         M.applySettings(L.oracle)
     end
-    -- the raw rows (M.RAW) take the player's health too, which State.lua does arithmetic on: the oracle reads the
-    -- truth, plain in combat (ours is secret there, owner L1461)
-    L.oracle.ctl.healthPlain = true
     -- the core's missable tracker (Spec/Abilities.lua trackMisses) off in the oracle: its raw debuff row is the truth,
     -- and a SPELL_MISSED its belief synthesized from another source's avoid would remove a debuff that row shows
     for _, spec in pairs(L.oracle.Hekili.Class.specs) do
@@ -678,8 +677,8 @@ M.feed = feed -- a spec with its own ticks over a world (a fight past a kill: te
 -- The first `n` entries of an instance's Primary queue into `q` (names, waits, costs in power `res`, else 0, the resource
 -- each spends now: the cost declaration's key, false none or free, as a Cat's Faerie Fire) and its focus entry into
 -- slot flicker.FOCUS (the display's focus: the best tier within the Timeline's 10 s horizon, then the soonest); returns
--- how many.
-local function queue(H, q, n, res)
+-- how many. When supplied, `playerHealth` resolves the player's visible health layer over the first ordinary icon.
+local function queue(H, q, n, res, playerHealth)
     local out = H.Hekili.Engine.Output.Primary
     local k = math.min(n, out.count)
     for i = 1, k do
@@ -689,6 +688,26 @@ local function queue(H, q, n, res)
     end
     for i = k + 1, n do
         q.name[i], q.time[i], q.cost[i], q.res[i] = false, 0, 0, false
+    end
+    local cues = out.healthCues
+    if playerHealth and playerHealth > 0 and cues and n > 0 then
+        for i = 1, cues.n do
+            local c = cues[i]
+            if
+                not c.unit
+                and c.texture
+                and playerHealth <= c.percent / 100
+                and playerHealth >= (c.playerFloor or 0) / 100
+            then
+                local a = H.Hekili.State.action[c.action]
+                local cost, resource = a.cost or 0, a.cost_type
+                q.name[1] = c.action
+                q.time[1] = c.gcdStart and math.max(0, c.gcdStart + c.gcdDuration - H.ctl.now) or 0
+                q.cost[1], q.res[1] = resource == res and cost or 0, cost > 0 and resource or false
+                k = math.max(k, 1)
+                break -- the first matching layer is painted on top (Truth.DrawHealthCue)
+            end
+        end
     end
     local F = flicker.FOCUS
     q.name[F], q.time[F], q.cost[F], q.res[F] = false, 0, 0, false
@@ -970,9 +989,11 @@ function M.run(L, seed, o, drivers)
         -- library it found), on the instance's clock, with its pushed truth (M.bandCheck); the switch is the debug
         -- session flag Hekili.bandOff, as cdmOff (with no library in the default arm it changes nothing)
         local bands = arm.bands and not d.plain or false
-        if bands and not ctl.lhv then
+        local oracleHealthBands = arm.bands and d.plain and content.MATCH_PLAYER_HEALTH
+        local bandSource = bands or oracleHealthBands
+        if bandSource and not ctl.lhv then
             local placed = nil -- (the aura-bands arm) the aura kind's placement (M.auraPlacement)
-            if arm.bandKnobs and arm.bandKnobs.auraBands then
+            if bands and arm.bandKnobs and arm.bandKnobs.auraBands then
                 placed = function(spell)
                     return M.auraPlacement(ctl.viewer, spell)
                 end
@@ -1009,7 +1030,7 @@ function M.run(L, seed, o, drivers)
             local stub = rawget(d.H.env, "LibStub")
             assert(stub.libs["LibHiddenValues-1.0"] == nil and stub.libs["LibTimeToDie-1.0"] == nil, "lib-absent")
         end
-        d.H.Hekili.bandOff = not (bands or absent)
+        d.H.Hekili.bandOff = not (bandSource or absent)
         d.H.Hekili:ProvidersChanged()
         local VI = d.H.ns.VirtualStateInternal
         if VI and VI.def then -- (loop_spec's fake drivers have no belief)
@@ -1093,6 +1114,10 @@ function M.run(L, seed, o, drivers)
         end
         if d.plain then
             k.plain, k.usableDelay = true, 0
+            if content.MATCH_PLAYER_HEALTH then
+                k.plainPlayerHealth = false
+                k.playerHealthBands = oracleHealthBands
+            end
         end
         if i == 1 and bands and arm.midPoll and not R then -- an order arm's driver (M.midPolls)
             mid = M.newMidPolls(arm.midPoll, k, us)
@@ -1135,7 +1160,7 @@ function M.run(L, seed, o, drivers)
             -- (L972, L1009) a later fight's map rebuilt just before the pull, out of combat, as live's pre-pull form shift
             rebuild = layout ~= nil and arm.rebuild and not first or false,
             lhv = bands and ctl.lhv or nil, -- a bands arm's driver: its fake library (M.bandCheck)
-            dropAt = bands and arm.bandDrop and wo.pull + arm.bandDrop or nil, -- bands-drop: the capability lost then
+            dropAt = bandSource and arm.bandDrop and wo.pull + arm.bandDrop or nil, -- bands-drop: the capability lost then
             ttd = bands and arm.ttd and ctl.ttdRig or nil, -- a ttd arm's driver: the library's rig (ttd_rig.poll)
             -- (L1805) the player-health band's holds and snaps before this fight (M.healthLine)
             holds0 = VI and VI.healthHolds or 0,
@@ -1219,6 +1244,9 @@ function M.run(L, seed, o, drivers)
     local rate = not R and arm.ttd and o.ttdRate
     if rate then
         local perS, mob = drivers[1].plain and rate.B or rate.A, firstMob(W)
+        -- Contextual field choices can require a witnessed lifetime. Match that evidence in the paired shadow,
+        -- then use its own world estimate. The separately driving oracle keeps that estimate from the pull.
+        local driver = content.MATCHED_SHADOW_TARGET_TTD and not steps[1].plain and steps[1].H.Hekili
         local function left()
             return math.max(0, math.min(mob.health / perS, W.stopAt - math.max(W.t, M.PULL)))
         end
@@ -1229,6 +1257,9 @@ function M.run(L, seed, o, drivers)
                 ttdTarget[i], st.H.Hekili.GetTTD =
                     own, function(self, unit, isGUID)
                         if unit == "target" and not isGUID then
+                            if driver and driver:GetTTD("target") == 3600 then
+                                return 3600
+                            end
                             return left()
                         end
                         return own(self, unit, isGUID)
@@ -1291,7 +1322,7 @@ function M.run(L, seed, o, drivers)
             feed(st.H, st.obs, tc, st.base, st.sink, nil, st.open)
             st.open = nil
             if st.dropAt and tc >= st.dropAt then -- bands-drop (ab.lua): the capability lost mid-fight
-                st.lhv:SetAvailable("unavailable", "error")
+                st.H.ctl.lhv:SetAvailable("unavailable", "error")
                 st.dropAt = nil
             end
             if st.ttd then -- the library's sinks and driver, outside the cycle's time and its sampled bytes
@@ -1336,7 +1367,9 @@ function M.run(L, seed, o, drivers)
                 r[#r + 1] = { hk:GetGreatestTTD(), hk:GetTTD("target"), tc, st.H.ctl.guid.target }
                 r.ens = math.max(r.ens or 0, hk.State.active_enemies or 0)
             end
-            queue(st.H, st.q, 3, res)
+            -- The game can reveal a published health cue on the icon without revealing a number to the addon.
+            local playerHealth = content.RENDER_PLAYER_HEALTH_CUES and us.health / us.healthMax
+            queue(st.H, st.q, 3, res, playerHealth)
             if st.edge then
                 edgestats.tick(st.H, st.H.ns.VirtualStateInternal, st.base + tc, tick, tc >= wo.pull)
             end

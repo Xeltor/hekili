@@ -5262,6 +5262,7 @@ describe("resource bands (lane B4)", function()
             I.Fold(11.45)
             I.ResourceShift(RAGE, 5, 11, Obs.SwingSettled, 1)
             I.Settle(11.7)
+            assert.are.same({ 27, 27, 27 }, { R.lo0[RAGE], R.est0[RAGE], R.hi0[RAGE] })
             assert.are.equal(1, R.scale[RAGE])
         end)
 

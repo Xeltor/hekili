@@ -48,6 +48,42 @@ describe("the rage forecast of a pending swing (GAP AK)", function()
         assert.are.equal(0, st.rage.regenModel.mainhand.pending)
     end)
 
+    it("keeps an overdue pending swing out of the current balance and outside the ready window", function()
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        assert(headless.cycle(H, H.ctl.now + 0.2))
+        assert(st.reset("Primary", true))
+
+        local p, speed = st.now - 0.215, 3.6
+        st.swings.mh_actual, st.swings.mh_pending = p - speed, p
+        st.swings.mh_speed, st.mainhand_speed = speed, speed
+        local rage = st.rage
+        rage.actual, rage.actual_lo, rage.actual_hi = 23, 23, 23
+
+        st:ForecastSwingbasedResources()
+
+        assert.are.equal(23, rage.forecast[1].l)
+        assert.are.equal(23, rage.lo)
+        assert.is_false(st:HasRequiredResources("mortal_strike"))
+        local wait = st:TimeToReady("mortal_strike")
+        assert.is_true(wait > H.Hekili.Engine.READY and wait < 0.1, tostring(wait))
+
+        local swingsAt = {}
+        for i = 1, rage.fcount do
+            if rage.forecast[i].e == "mainhand" then
+                swingsAt[#swingsAt + 1] = rage.forecast[i].t
+            end
+        end
+        assert.is_true(swingsAt[1] > st.now)
+        assert.are.near(p + speed, swingsAt[2], 1e-6)
+
+        st.swings.mh_pending = 0
+        rage.actual, rage.actual_lo, rage.actual_hi = 31, 31, 31
+        st:ForecastSwingbasedResources()
+        assert.is_true(st:HasRequiredResources("mortal_strike"))
+        assert.are.equal(0, st:TimeToReady("mortal_strike"))
+    end)
+
     -- L872 (2): in the opener the model's anchor is the combat start (no swing landed yet: the pseudo swing), and the
     -- fight's first swing lands after it; that pending swing is newer than the anchor, so its gain is forecast and the
     -- swings after it run off it, not off the combat start, however soon after the pull it lands (review I1: a gap

@@ -1,5 +1,5 @@
 local headless = require("Game.harness.headless")
-local mage = require("Forever.helpers.mage_world").Frost
+local mage = require("Forever.helpers.mage_world")
 local rogue = require("Forever.helpers.rogue_world").Combat
 local warlock = require("Forever.helpers.warlock_world").Affliction
 local warrior = require("Forever.helpers.warrior_world")
@@ -7,7 +7,7 @@ local warrior = require("Forever.helpers.warrior_world")
 local function warnings(world, level, spell, beforeLoad)
     local character = world.character()
     character.level, character.known, character.talents = level, { spell }, {}
-    local H = headless.new({ character = character, beforeLoad = beforeLoad })
+    local H = headless.new({ character = character, pack = world.PACK, beforeLoad = beforeLoad })
     assert.are.same({}, H.loadErrors)
     local seen = { level = 0, missing = 0 }
     H.Hekili.Notify = function(_, message)
@@ -29,6 +29,7 @@ describe("Forever class leveling warnings", function()
     for _, case in ipairs({
         { "Warrior", warrior, 78 },
         { "Rogue", rogue, 1752 },
+        { "Arcane Mage", mage.Arcane, 133 },
         { "Warlock", warlock, 686 },
     }) do
         it("keeps " .. case[1] .. " quiet at levels 1 and 59", function()
@@ -40,9 +41,9 @@ describe("Forever class leveling warnings", function()
         end)
     end
 
-    it("warns a Mage once below 60 and stays quiet at 60", function()
+    it("warns a Frost Mage once below 60 and stays quiet at 60", function()
         for _, level in ipairs({ 59, 60 }) do
-            local seen, initialized = warnings(mage, level, 133)
+            local seen, initialized = warnings(mage.Frost, level, 116)
             assert.is_true(initialized)
             assert.are.same({ level = level == 59 and 1 or 0, missing = 0 }, seen)
         end

@@ -1102,7 +1102,19 @@ M.FLICKER = {
     -- 200 / 177 / 198, flicker 0): heldReady 198 -> 200. First divergence: seed 5's last mob swing and the fight's kill
     -- event at 174.0000000000000x now fall at the 174.00 poll, so the fight ends a poll earlier (its in-combat ticks ran
     -- on to 175.2 before) and fight 6 starts on another pool (33.1 -> 16.6); fights 7-20 re-time
+    -- Stock upstream reference. The fork’s 20-fight Protection gate uses the outdoor elite fixture below.
     ["Protection"] = { flicker = 0, retracted = 0, heldReady = 200, cause = { heldReady = "L1376" } }, -- 0.02 / 0.02 / 0.02, 0 (oracle 0.38 / 0.00 / 0.00)
+    -- The fork's outdoor elite world measures 231 holds in both default and shipped, all on 20-mana Holy Strike.
+    -- The fresh pulls retain mana and clear old buffs. At seed 2 both revisions carry 478.9 mana into the new
+    -- world. The merged floor admits Righteous Fury at 0.2 s, matching the oracle. The older fork picked the free
+    -- aura first and paid for Fury at 1.8 s, after 26.4 more mana had regenerated. The two cast orders re-time the
+    -- low-mana crossings over the 20 fights. Both arms still have zero ready-short, over-truth, or flicker polls.
+    ["Protection outdoor elite"] = {
+        flicker = 0,
+        retracted = 0,
+        heldReady = 231,
+        cause = { heldReady = "forever@269c9693c" },
+    },
     -- new pack 2026-11-12 (R6 first measurement; seeds 1-20 / 21-40 / 41-60 flicker 0.00 / 0.00 / 0.00 (oracle 0 / 0 /
     -- 0.08), retracted 0, readyShort 0 / 0 / 0, heldReady 65 / 70 / 94, agreement .998 / .999 / .997): flicker 0.01 (the
     -- measured worst + 0.01: the line rounds to two decimals), heldReady 94 (the worst set)
@@ -1547,10 +1559,22 @@ M.FLICKER = {
 -- the stress arm, has none).
 M.ARM_FLOORS = {
     default = {
-        -- Fury L60's outdoor priority skips Sunder Armor on these ordinary mobs. The 20 outdoor fights span
-        -- 7,444 combat polls against upstream's 8,535. Upstream, the premerge fork and the merge each count two
-        -- countdown flips. The shorter outdoor run measures 0.0806/min against upstream's 0.0703/min.
-        ["Fury L60"] = { flicker = 0.09, cause = { flicker = "forever@5920eef1b" } },
+        -- Arcane's raid fixture uses the WoWSims request's 20 yd target, where Fire Blast can reach. The premerge
+        -- fork and merge match all 96 held polls (75 Fire Blast, 21 Arcane Blast), with zero ready-short or
+        -- floor-over-truth polls. At 25 yd the merged range checks exclude Fire Blast and the same loop holds 69.
+        ["Arcane"] = { heldReady = 96, cause = { heldReady = "forever@5b641477c" } },
+        -- Fury L60's outdoor runs include the rendered Bloodrage cue, observed Slam timing and true rage from
+        -- damage taken (L2019). The previous fork with those same observations and the merged engine each
+        -- have four flips in 20 fights (0.17092 and 0.17050/min). Held polls are 237 and 273, with 33 of the
+        -- 36 extra polls on optional Heroic Strike. The current floor falls short of its 25-Rage minimum
+        -- for all 184 held field strikes, and truth covers that minimum on 178. The reserve protects the
+        -- next global and accounts for the replaced white swing. The floor exceeds truth on 345 polls
+        -- against the prior fork's 635. Keep the upstream and shipped limits on their corresponding rows.
+        ["Fury L60"] = {
+            flicker = 0.18,
+            heldReady = 273,
+            cause = { flicker = "L2019 + forever@5b641477c", heldReady = "L2019 + forever@5b641477c" },
+        },
         -- Fury L24's solo fixture exercises the outdoor priority. With the same current engine, kit, world and
         -- teardown, the stock upstream list holds 675 times (679 on the upstream runtime), and the outdoor list
         -- holds 790. Of those, 658 are Heroic Strikes below the stock 40-Rage threshold, versus 13 on the stock list.

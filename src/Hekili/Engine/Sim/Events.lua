@@ -2153,20 +2153,19 @@ local function spellBindingAction( raw )
     if not Facade.issecretvalue( kind ) and not Facade.issecretvalue( id ) then return kind, id, slot end
 end
 
--- A literal, unranked /cast follows newly trained ranks. It can only bind the normal action.
--- For a fixed rank, match the client's localized subtext against the learned IDs in this family.
+-- Only a family that registers rank-aware bindings can verify a literal wand-stop macro.
+-- An unranked /cast follows newly trained ranks. A fixed rank must match one learned localized subtext.
 function Hekili:WandStopCastMacroSpell( slot )
-    if class.file ~= "MAGE" then return end
     local id, subtext, attempted = Facade.WandStopMacroCast( slot )
     if not id then return nil, nil, attempted end
     local spec = class.specs[ state.spec.id ]
     local family = spec and spec.abilities[ id ]
-    if not family or family.autoRepeat then return nil, nil, true end
-    local ranks = rawget( family, "rankIDs" )
+    local ranks = family and rawget( family, "rankIDs" )
+    if not ranks or family.autoRepeat then return nil, nil, true end
     if not subtext then
-        local highest = ranks and ranks[ Facade.KnownRank( ranks ) ] or id
-        if Facade.C_SpellBook.IsSpellKnown( highest ) == true then return highest, true, true end
-    elseif ranks then
+        local highest = ranks[ Facade.KnownRank( ranks ) ]
+        if highest and Facade.C_SpellBook.IsSpellKnown( highest ) == true then return highest, true, true end
+    else
         local match
         for _, candidate in ipairs( ranks ) do
             if Facade.C_SpellBook.IsSpellKnown( candidate ) == true then

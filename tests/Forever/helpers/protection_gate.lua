@@ -22,4 +22,11 @@ function M.content(level)
     })
 end
 
+--- Compare Rage estimates under identical player health evidence in the outdoor gate.
+function M.solo()
+    local content = M.content()
+    content.MATCH_PLAYER_HEALTH = true
+    return content
+end
+
 return M

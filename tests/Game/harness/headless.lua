@@ -258,7 +258,8 @@ end
 --- speed = { main, off }, ranges = { [spellID] = { min, max } yards }, items = { [slot] = { itemID, name, equipLoc } },
 --- forms = { spellID... }, form }; `o.pack` the
 --- priority to select; `o.now` the clock [1000]; `o.raw` facade rows answered by the raw client (names: the oracle's
---- secret-free client, §4), replaced as Facade.lua loads; `o.saved` the HekiliDB saved variables (default nil: a fresh
+--- secret-free client, §4), replaced as Facade.lua loads. `o.opaquePlayerHealth` keeps the normal player health reads
+--- even when other units' health is raw. `o.saved` the HekiliDB saved variables (default nil: a fresh
 --- profile); `o.cdmLayout` the HekiliCDMLayout saved table (nil: never opted in);
 --- `o.beforeLoad(H)` configures the raw client before the core loads. `o.beforeLogin(core, H)` runs before
 --- ADDON_LOADED. `o.beforePlayerLogin(H)` runs after it, before PLAYER_LOGIN.
@@ -271,7 +272,7 @@ function M.new(o)
     -- a raw UnitHealth row is the oracle's secret-free client: the player's health plain from the start (the core does
     -- arithmetic on that row as the priorities load; live hides it in and out of combat, L1710)
     for _, name in ipairs(o.raw or {}) do
-        ctl.healthPlain = ctl.healthPlain or name == "UnitHealth"
+        ctl.healthPlain = ctl.healthPlain or (name == "UnitHealth" and not o.opaquePlayerHealth)
     end
     local H = { api = api, ctl = ctl, frames = {}, timers = {}, errors = {}, loadErrors = {}, prints = {} }
     H.phase, H.misses = "load", { load = {}, login = {}, run = {} }
@@ -996,6 +997,14 @@ function M.new(o)
                 local space, key = name:match("^([%w_]+)%.([%w_]+)$")
                 if space then
                     ns.Facade[space][key] = env[space][key]
+                elseif o.opaquePlayerHealth and (name == "UnitHealth" or name == "UnitHealthMax") then
+                    local observed, raw = ns.Facade[name], env[name]
+                    ns.Facade[name] = function(unit)
+                        if unit == "player" then
+                            return observed(unit)
+                        end
+                        return raw(unit)
+                    end
                 else
                     ns.Facade[name] = env[name]
                 end

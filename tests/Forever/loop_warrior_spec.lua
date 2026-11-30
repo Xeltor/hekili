@@ -381,17 +381,16 @@ end)
 -- lane SET-D2 (translator rule 27): the Sunder Armor choice and Overpower Weaving, set as a player sets them
 describe("the Sunder Armor and Overpower Weaving settings", function()
     -- one 60 s fight of `content` with `values` set on its priority: presses by key, and the ticks Sunder Armor sat
-    -- below 5 stacks after it first reached 5
+    -- below 5 stacks after it first reached 5. Use sustained priorities: a field Arms pull may skip Sunder,
+    -- and a field Fury Warrior already in Battle Stance can use Overpower without weaving.
     local function fight(content, values)
         local L = loop.new(content)
-        local hk = L.us.Hekili
-        local pack = hk.DB.profile.packs[content.PACK]
-        local sp = rawget(hk.DB.profile.specs, pack.spec)
+        local H, hk = L.us, L.us.Hekili
+        assert.are.equal(content.PACK, hk:GetActivePack())
+        local specID = hk.State.spec.id
         for k, v in pairs(values) do
-            local entry = assert(L.us.ns.SettingEntry(pack.spec, k), "no setting " .. k)
-            assert(hk.Engine.SetSetting(sp, entry, L.us.ns.PackID(content.PACK), v))
+            assert.is_true(H.ns.SetSpecSetting(specID, k, v), k)
         end
-        hk:SettingsChanged()
         local id, full, dropped = hk.Class.auras.sunder_armor.id, false, 0
         local run = loop.run(L, 1, {
             duration = 60,
@@ -407,20 +406,30 @@ describe("the Sunder Armor and Overpower Weaving settings", function()
     end
 
     it("Arms: None never Sunders; Help stacks it to 5; Maintain also keeps it from running out", function()
-        local none = fight(ww, { sunder_armor = "none" })
-        local help, helpDrops = fight(ww, {})
-        local keep, keepDrops = fight(ww, { sunder_armor = "maintain" })
+        local none = fight(ww.Raid, { sunder_armor = "none" })
+        local help, helpDrops = fight(ww.Raid, {})
+        local keep, keepDrops = fight(ww.Raid, { sunder_armor = "maintain" })
         assert.is_nil(none.sunder_armor)
         assert.is_true((help.sunder_armor or 0) >= 5 and (keep.sunder_armor or 0) >= 5)
         assert.is_true(helpDrops > 0, "help: never ran out") -- stacked again from 1 once it ran out
         assert.are.equal(0, keepDrops)
     end)
 
-    it("Fury: Overpower Weaving off never weaves Overpower", function()
-        local content = require("Forever.helpers.fury_gate").content(60)
-        local on, off = fight(content, {}), fight(content, { overpower_weaving = false })
+    it("Fury: Overpower Weaving off permits Overpower while already in Battle Stance outdoors", function()
+        local field = require("Forever.helpers.fury_gate").content(60)
+        local raid = setmetatable({
+            character = function()
+                local c = field.character()
+                c.instanceType = "raid"
+                return c
+            end,
+        }, { __index = field })
+        local on, off = fight(raid, {}), fight(raid, { overpower_weaving = false })
         assert.is_true((on.overpower or 0) > 0, "on " .. tostring(on.overpower))
         assert.is_nil(off.overpower)
+
+        local fieldOff = fight(field, { overpower_weaving = false })
+        assert.is_true((fieldOff.overpower or 0) > 0)
     end)
 end)
 

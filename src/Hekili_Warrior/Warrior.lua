@@ -31,7 +31,7 @@ end
 local state = Hekili.State
 local IsSpellKnown, IsCurrentSpell, IsSpellUsable =
     C_SpellBook.IsSpellKnown, C_Spell.IsCurrentSpell, C_Spell.IsSpellUsable
-local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
+local abs, ceil, floor, max, min = math.abs, math.ceil, math.floor, math.max, math.min
 local BLOODRAGE_HEALTH_FLOOR = 65
 
 local function plain(value)
@@ -3707,6 +3707,41 @@ end)
 
 spec:RegisterStateExpr("prot_reckless_safe", function()
     return state.spec.protection and state.warrior_reckless_safe
+end)
+
+-- When the combat-log swing row is delayed, the current swing timer reads zero. A newer PLAYER_SWING on the
+-- same cadence can still schedule the field Slam weave. The APL and the resource forecast decide if it is usable.
+spec:RegisterHook("recheck", function(times)
+    if
+        state.this_action ~= "slam"
+        or not state.spec.fury
+        or not state.warrior_field
+        or now ~= query_time
+        or nextMH <= 0
+        or nextMH > now
+        or mainhand_speed <= 0
+    then
+        return
+    end
+
+    local _, _, _, _, pull, from, observed = Facade.UnitAttackSpeed("player")
+    if not observed or observed <= state.swings.mh_actual + 0.001 or observed > now then
+        return
+    end
+
+    local phase = (observed - nextMH) % mainhand_speed
+    if min(phase, mainhand_speed - phase) > GRID then
+        return -- the stock future swing clock cannot evaluate a different cadence
+    end
+
+    local remains = observed + mainhand_speed - now
+    if pull and pull > 0 and abs(from - observed) < 0.001 then
+        remains = remains - pull
+    end
+    if remains > 0 then
+        -- Recheck the existing 300 ms post-swing window, or just after the next swing opens it.
+        times[#times + 1] = (remains >= mainhand_speed - 0.3 and 0 or remains) + 0.01
+    end
 end)
 
 -- The time to the next main-hand swing, ported from Hekili's Classic profile (Classic/Warrior.lua:462-575, without its

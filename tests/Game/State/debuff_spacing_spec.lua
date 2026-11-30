@@ -28,7 +28,7 @@ describe("debuff recommendation spacing", function()
         api, ctl = fake.new()
         ctl.now = 1
         saved = {}
-        for _, key in ipairs({ "GetTime", "UnitGUID", "CreateFrame", "issecretvalue", "debugprofilestop" }) do
+        for _, key in ipairs({ "GetTime", "UnitGUID", "CreateFrame", "issecretvalue", "debugprofilestop", "Hekili" }) do
             saved[key] = rawget(_G, key) or false
         end
         _G.GetTime, _G.UnitGUID, _G.CreateFrame, _G.issecretvalue =
@@ -45,7 +45,11 @@ describe("debuff recommendation spacing", function()
             return false
         end
         h.State.spec = { id = 1 }
-        h.Engine = { settings = { specs = { [1] = { settings = { spacing = 30 } } } } }
+        h.Engine, _G.Hekili = {}, h
+        assert(loadfile(load.ROOT .. "Engine/Settings.lua"))("Hekili", ns)
+        assert(loadfile(load.ROOT .. "Engine/Schema/Spec/Packs.lua"))("Hekili", ns)
+        h.Engine.settings.specs = { [1] = { settings = {} } }
+        h.Class.specs = { [1] = { settings = { { name = "spacing", default = 30, common = true } } } }
         for _, key in ipairs({ "spender_a", "spender_c" }) do
             local aura = h.Class.auras[key]
             aura.debuffRepeatGroup, aura.debuffRepeatDelay = "control", 30

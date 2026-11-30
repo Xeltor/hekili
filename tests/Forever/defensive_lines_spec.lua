@@ -2,6 +2,7 @@
 -- under `health.known`) fires on a low band, is silent while the health is unknown (the first prime, the capability
 -- lost) and holds through a re-prime shorter than the hold bound (owner "Hold last reading"). The harness's fights
 -- rarely lower our health, so the loops cannot show these lines working; this spec does, line by line.
+-- Guardian, Feral and Protection Warrior require a readable client health pair for ordinary combat recommendations.
 local headless = require("Game.harness.headless")
 local fake_lhv = require("Game.harness.fake_lhv")
 local dlw = require("Forever.helpers.druid_loop_world")
@@ -25,6 +26,7 @@ local PACKS = {
     {
         name = "Guardian (wowsims.com)",
         character = dlw.Guardian.character,
+        readableHealth = true,
         -- sorted; (L1808) with the Healthstone and healing potion lines and the imported cat lists' Barkskin
         want = {
             "barkskin",
@@ -39,6 +41,7 @@ local PACKS = {
     { -- Feral imports Guardian's lists for Bear Form (APLs/packs.lua `imports`): the same lines
         name = "Feral (wowsims.com)",
         character = dlw.Feral.character,
+        readableHealth = true,
         want = {
             "barkskin",
             "barkskin",
@@ -52,6 +55,7 @@ local PACKS = {
     {
         name = "Protection (wowsims.com)",
         character = ww.Protection.character,
+        readableHealth = true,
         want = { "healing_potion", "healthstone", "last_stand", "shatter_curse", "shield_wall", "stoneform" },
     },
     { -- (owner 2026-11-24) rule 13's Stoneform waits for low health, as Protection Warrior's own line
@@ -134,13 +138,31 @@ for _, P in ipairs(PACKS) do
             end
         end)
 
+        if P.readableHealth then
+            it("requires readable combat health even when the health band still reports low", function()
+                H.ctl.combat = true
+                H.ctl.Fire("PLAYER_REGEN_DISABLED")
+                push(200)
+                assert.are.same(all(false), frames(14))
+                H.ctl.unitHealth.player, H.ctl.unitHealthMax.player = 200, 1000
+                assert.are.same(all(true), frames(3))
+                H.ctl.unitHealth.player = 1000
+                assert.are.same(all(false), frames(3))
+                H.ctl.unitHealth.player = nil -- combat health is hidden again
+                lhv:Prime("player", H.ctl.now)
+                assert.are.same(all(false), frames(3))
+                assert.are.same({}, H.errors)
+            end)
+            return
+        end
+
         it("is silent while unknown, fires on a low band, holds through a short re-prime, silent once lost", function()
             push(1000)
             assert.are.same(all(false), frames(2)) -- the first prime: unknown, full
             assert.are.same(all(false), frames(12)) -- a reading, at full
             H.ctl.combat = true
             H.ctl.Fire("PLAYER_REGEN_DISABLED")
-            push(P.low or 200) -- 20%, the Paladin row 10%: under every threshold (the lowest, Frenzied Regeneration's, < 25)
+            push(P.low or 200) -- below every configured threshold
             assert.are.same(all(true), frames(3))
             lhv:Prime("player", H.ctl.now) -- about 10 frames unknown, under the 1 s bound
             for i = 1, 12 do
@@ -261,6 +283,7 @@ local LINES = {
 
 for _, P in ipairs(LINES) do
     local C, pack, action, key = P[1], P[2], P[3], P[4]
+    local readableHealth = C == dlw.Feral or C == ww.Protection
     describe("the " .. action .. " line of " .. pack .. (P.label or ""), function()
         local H, lhv, S
 
@@ -312,6 +335,9 @@ for _, P in ipairs(LINES) do
 
         local function push(pct)
             lhv:Push("health", "player", nil, pct * 10, 1000, H.ctl.now)
+            if readableHealth then
+                H.ctl.unitHealth.player, H.ctl.unitHealthMax.player = pct * 10, 1000
+            end
         end
 
         -- n frames; then whether the line is shown in Defensives (its first icon) and anywhere in Primary
@@ -365,6 +391,9 @@ for _, P in ipairs(LINES) do
             H.Hekili:ResetSpellCaches()
             assert.is_true(frames(2))
             lhv:SetAvailable("unavailable", "error", "health") -- the health kind lost
+            if readableHealth then
+                H.ctl.unitHealth.player = nil
+            end
             assert.is_false(frames(2))
             assert.are.same({}, H.errors)
         end)

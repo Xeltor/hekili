@@ -31,6 +31,7 @@ describe("the custom-line health.known warning", function()
             assert.is_false(unguarded("health.known&group_health<60"))
             assert.is_false(unguarded("stat.health_regen>5")) -- another name, not the health
             assert.is_false(unguarded("health.known&health.pct<40"))
+            assert.is_false(unguarded("!health.known|combat>0&!health.readable"))
             assert.is_false(unguarded("target.health.pct<20"))
             assert.is_false(unguarded("pet.health.pct<20"))
             assert.is_false(unguarded("mana.pct<30"))

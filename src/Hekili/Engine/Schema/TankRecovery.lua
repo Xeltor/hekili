@@ -179,6 +179,41 @@ function Hekili:NewTankRecovery(spec, config)
         return false
     end
 
+    local sampledAt, sampledInstance, bossUnitsClear
+    local function forgetBossUnits()
+        sampledAt = nil
+    end
+    spec:RegisterEvent("NAME_PLATE_UNIT_ADDED", forgetBossUnits)
+    spec:RegisterEvent("NAME_PLATE_UNIT_REMOVED", forgetBossUnits)
+    spec:RegisterEvent("PLAYER_TARGET_CHANGED", forgetBossUnits)
+    spec:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT", forgetBossUnits)
+    spec:RegisterEvent("PLAYER_ENTERING_WORLD", forgetBossUnits)
+
+    -- The encounter flag survives a reload. Boss units also cover a scripted handoff before
+    -- ENCOUNTER_START, and an engaged world boss may have neither an encounter nor a boss token.
+    local function outsideBossEncounter(instance, requireKnown, reuseSample)
+        local encounter = plain(Facade.C_InstanceEncounter.IsEncounterInProgress())
+        if encounter == true or (requireKnown and encounter ~= false) then
+            return false
+        end
+        local time = GetTime()
+        -- Threat recovery also calls this during events and target navigation; those callers
+        -- need a fresh account of which group the boss is fighting even within the same frame.
+        if not reuseSample or sampledAt ~= time or sampledInstance ~= instance then
+            sampledAt, sampledInstance, bossUnitsClear = time, instance, true
+            for _, bossUnit in ipairs(bossUnits) do
+                if plain(Facade.UnitExists(bossUnit)) ~= false then
+                    bossUnitsClear = false
+                    break
+                end
+            end
+            if bossUnitsClear and instance == "none" then
+                bossUnitsClear = not fightingWorldBoss()
+            end
+        end
+        return bossUnitsClear
+    end
+
     local function recoveryGroup(area)
         local size = plain(Facade.GetNumGroupMembers())
         if type(size) ~= "number" or size < 2 or (not area and config.safePack and not config.safePack()) then
@@ -194,22 +229,9 @@ function Hekili:NewTankRecovery(spec, config)
         then
             return
         end
-        -- The encounter flag survives a reload on a boss add. A visible boss token also protects
-        -- the approach to a scripted handoff, before an encounter-start event has reached the UI.
-        local encounter = Facade.C_InstanceEncounter.IsEncounterInProgress()
-        if encounter == true or (raid and encounter ~= false) then
-            return
-        end
-        for _, bossUnit in ipairs(bossUnits) do
-            if plain(Facade.UnitExists(bossUnit)) ~= false then
-                return
-            end
-        end
         local role = Facade.GroupRole("player")
-        if role == "TANK" or (not raid and role == "NONE") then
-            if instance ~= "none" or not fightingWorldBoss() then
-                return raid, role
-            end
+        if (role == "TANK" or not raid and role == "NONE") and outsideBossEncounter(instance, raid) then
+            return raid, role
         end
     end
 
@@ -256,7 +278,16 @@ function Hekili:NewTankRecovery(spec, config)
         return member and member ~= "player" and Facade.GroupRole(member) == "TANK" or false
     end
 
-    local function currentThreat(raid, key, spell, area)
+    local function reaches(unit, plate, spell, melee)
+        local inRange = unitFact(unit, plate, C_Spell.IsSpellInRange, spell)
+        return inRange == true
+            or inRange == nil
+                and melee
+                and melee ~= spell
+                and unitFact(unit, plate, C_Spell.IsSpellInRange, melee) == true
+    end
+
+    local function currentThreat(raid, key, spell, area, melee)
         if raid == nil or not spell then
             return
         end
@@ -264,10 +295,7 @@ function Hekili:NewTankRecovery(spec, config)
         if type(key) == "number" and not plate then
             return
         end
-        if
-            not eligibleEnemy("target", raid, plate, area)
-            or unitFact("target", plate, C_Spell.IsSpellInRange, spell) ~= true
-        then
+        if not eligibleEnemy("target", raid, plate, area) or not reaches("target", plate, spell, melee) then
             return
         end
         return unitFact("target", plate, Facade.UnitThreatSituation, "player"), currentMember(raid, plate), plate
@@ -280,19 +308,34 @@ function Hekili:NewTankRecovery(spec, config)
             return false
         end
         local raid = recoveryGroup()
-        local status, member = currentThreat(raid, key, rangeSpell())
+        local status, member = currentThreat(raid, key, rangeSpell(), false, config.rangeSpell and config.meleeSpell())
         return (status == 2 or status == 3) and member == "player"
             or (status == 0 or status == 1) and looseMember(member, raid) ~= nil
     end
 
-    local function liveVictim()
+    local function liveVictim(spell)
         local raid = recoveryGroup()
-        local status, member = currentThreat(raid, Facade.TargetMemoryKey(), rangeSpell())
+        local melee = not spell and config.rangeSpell and config.meleeSpell()
+        local status, member = currentThreat(raid, Facade.TargetMemoryKey(), spell or rangeSpell(), false, melee)
         return (status == 0 or status == 1) and looseMember(member, raid) or nil
     end
 
     local function activeSpec()
         return state.spec[config.specKey] or config.alternateSpecKey and state.spec[config.alternateSpecKey]
+    end
+
+    -- A numeric target key identifies a remembered enemy, not a nameplate index.
+    local function otherPlate(unit, key, matchedPlate, guid)
+        if matchedPlate then
+            return unit ~= matchedPlate
+        end
+        if type(key) ~= "string" then
+            return false
+        end
+        if guid then
+            return guid ~= key
+        end
+        return plain(Facade.UnitIsUnit("target", unit)) == false
     end
 
     -- Area abilities use the same recovery witnesses without the single-target crowd-control filters.
@@ -328,7 +371,7 @@ function Hekili:NewTankRecovery(spec, config)
         end
         local spell = rangeSpell()
         local melee = config.rangeSpell and config.meleeSpell() or nil
-        local status, member, plate = currentThreat(raid, key, spell, area)
+        local status, member, plate = currentThreat(raid, key, spell, area, melee)
         local held = status == 3 and member == "player"
         local victim = (status == 0 or status == 1) and looseMember(member, raid)
         if not held and not victim then
@@ -346,15 +389,13 @@ function Hekili:NewTankRecovery(spec, config)
                 return sample
             end
         end
-        local currentPlate = type(key) == "number" and "nameplate" .. key
+        local currentPlate = plate
         for plate, targetOfPlate in pairs(plates) do
             local guid = plain(Facade.UnitGUID(plate))
-            local other = currentPlate and plate ~= currentPlate
-                or type(key) == "string" and type(guid) == "string" and guid ~= key
             if
-                other
+                otherPlate(plate, key, currentPlate, guid)
                 and eligibleEnemy(plate, raid, nil, area)
-                and plain(C_Spell.IsSpellInRange(spell, plate)) == true
+                and reaches(plate, nil, spell, melee)
             then
                 local threat = plain(Facade.UnitThreatSituation("player", plate))
                 local loose = (held or seekCritical)
@@ -363,12 +404,16 @@ function Hekili:NewTankRecovery(spec, config)
                 local urgent = loose and config.urgentVictim and config.urgentVictim(loose)
                 if loose and (held or urgent) then
                     sample.other = true
-                    sample.otherTauntable = sample.otherTauntable or not config.canTaunt or config.canTaunt(guid, time)
                     local inMelee = not config.rangeSpell
                         or (melee ~= nil and plain(C_Spell.IsSpellInRange(melee, plate)) == true)
+                    sample.otherTauntable = sample.otherTauntable
+                        or not config.canTaunt
+                        or config.canTaunt(guid, time, inMelee)
                     sample.otherMelee = sample.otherMelee or inMelee
                     sample.criticalMelee = sample.criticalMelee or urgent and inMelee or false
-                    sample.builder = sample.builder or not config.usableBuilder or config.usableBuilder(guid, time)
+                    sample.builder = sample.builder
+                        or not config.usableBuilder
+                        or config.usableBuilder(guid, time, plate)
                     sample.criticalOther = sample.criticalOther or urgent or false
                     if
                         (held or sample.loose)
@@ -515,6 +560,11 @@ function Hekili:NewTankRecovery(spec, config)
     end
     return {
         plates = plates,
+        otherPlate = otherPlate,
+        outsideBossEncounter = function()
+            local _, instance = Facade.IsInInstance()
+            return outsideBossEncounter(plain(instance), true, true)
+        end,
         evidence = threatEvidence,
         looseVictim = liveVictim,
         lastResort = lastResort,

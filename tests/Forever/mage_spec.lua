@@ -16,6 +16,7 @@ local KIT = {
     arcane_blast = { { 400574, 1239696, 1239697, 1239699, 1239700 }, 0.15, 0, "spell" },
     arcane_missiles = { { 5143, 5144, 5145, 8416, 8417, 10211, 10212, 25345 }, 655, 0, "spell" },
     arcane_wrath = { { 1326079, 1326080, 1326081, 1326082 }, 395, 6, "spell" },
+    frostbolt_rank_1 = { { 116 }, 25, 0, "spell" },
     frostbolt = { { 116, 205, 837, 7322, 8406, 8407, 8408, 10179, 10180, 10181, 25304 }, 290, 0, "spell" },
     fireball = { { 133, 143, 145, 3140, 8400, 8401, 8402, 10148, 10149, 10150, 10151, 25306 }, 410, 0, "spell" },
     scorch = { { 2948, 8444, 8445, 8446, 10205, 10206, 10207 }, 150, 0, "spell" },
@@ -34,6 +35,7 @@ local KIT = {
     ice_barrier_defensive = { { 11426, 13031, 13032, 13033 }, 480, 30, "spell" }, -- (L1808) the same spell, Defensives
     cold_snap = { { 12472 }, 0, 600, "off" },
     blizzard = { { 10, 6141, 8427, 10185, 10186, 10187 }, 1400, 0, "spell" },
+    frost_nova_rank_1 = { { 122 }, 55, 25, "spell" },
     frost_nova = { { 122, 865, 6131, 10230 }, 145, 25, "spell" },
     ice_block = { { 11958 }, 15, 300, "spell" },
     -- the rest of the kit (coverage lane; the pin's spell rows): AoE, Blink, wards, Mana Shield, Frost Blast, buffs
@@ -45,6 +47,8 @@ local KIT = {
     fire_ward = { { 543, 8457, 8458, 10223, 10225 }, 320, 30, "spell" },
     frost_ward = { { 6143, 8461, 8462, 10177, 28609 }, 320, 30, "spell" },
     frost_blast = { { 1326053, 1326054, 1326055 }, 90, 0, "spell" },
+    shoot = { { 5019 }, 0, 0, "off" },
+    polymorph_rank_1 = { { 118 }, 60, 0, "spell" },
     polymorph = { { 118, 12824, 12825, 12826 }, 150, 0, "spell" },
     arcane_intellect = { { 1459, 1460, 1461, 10156, 10157 }, 1510, 0, "spell" },
     dampen_magic = { { 604, 8450, 8451, 10173, 10174 }, 500, 0, "spell" },
@@ -136,11 +140,49 @@ describe("Forever Mage", function()
             )
             assert.are.equal("function", type(a.known), key)
         end
-        assert.are.equal(37, n)
+        assert.are.equal(41, n)
         for _, key in ipairs({ "arcane_power", "presence_of_mind", "combustion", "cold_snap" }) do
             assert.are.equal("cooldowns", w.abilities[key].toggle, key)
         end
         assert.are.equal("defensives", w.abilities.ice_block.toggle)
+    end)
+
+    it("uses the cast rank for Frostbolt timing, chill, Permafrost and Master of Elements", function()
+        w.game.known[116], w.game.known[25304] = true, true
+        local e = ld.env(w)
+        e.haste = 1
+        e.talent.improved_frostbolt = { rank = 5 }
+        e.talent.permafrost = { rank = 3 }
+        e.talent.master_of_elements = { rank = 3 }
+        local high, low = w.abilities.frostbolt, w.abilities.frostbolt_rank_1
+        assert.are.same({ 2.5, 1 }, { ld.run(high.cast, e), ld.run(low.cast, e) })
+        e.buff = buffs({ presence_of_mind = 1 })
+        assert.are.equal(0, ld.run(low.cast, e))
+        for _, row in ipairs({ { 116, low, 5, 25 }, { 25304, high, 9, 290 } }) do
+            e.cast_id = row[1]
+            ld.run(high.now, e)
+            assert.are.equal(near(row[3] * 1.33), near(e.durations.frostbolt_slow))
+            ld.run(row[2].handler, e)
+            assert.are.equal(near(row[3] * 1.33), near(e.durations.frostbolt_slow))
+            ld.run(high.onCrit, e)
+            assert.are.equal(near(row[4] * 0.3), near(e.gained[#e.gained][1]))
+        end
+    end)
+
+    it("shares the Frost Nova cooldown between ranks and clears both on Cold Snap", function()
+        for _, key in ipairs({ "frost_nova", "frost_nova_rank_1" }) do
+            local e = ld.env(w)
+            e.talent.improved_frost_nova = { rank = 2 }
+            local other = key == "frost_nova" and "frost_nova_rank_1" or "frost_nova"
+            ld.run(w.abilities[key].handler, e)
+            assert.are.same({ { other, 21 } }, e.cooldowns)
+            assert.are.same({ "frost_nova" }, e.applied)
+            assert.are.equal(8, w.auras.frost_nova.duration)
+            ld.run(w.abilities.cold_snap.handler, e)
+            local reset = {}
+            for _, cd in ipairs(e.cooldowns) do reset[cd[1]] = cd[2] end
+            assert.are.same({ 0, 0 }, { reset.frost_nova, reset.frost_nova_rank_1 })
+        end
     end)
 
     it("places every talent in its tree (Forever's)", function()
@@ -575,6 +617,157 @@ describe("Forever Mage through the engine", function()
         end
     )
 
+    it("keeps exact-rank buttons, emitted IDs and labels distinct while learning a higher rank", function()
+        local slots = { [1] = 116 }
+        local c = character()
+        c.known = { 116 }
+        local H = headless.new({ character = c, beforeLoad = function(h)
+            h.env.GetActionInfo = function(slot)
+                if slots[slot] then return "spell", slots[slot] end
+            end
+            h.env.GetBindingAction = function(key)
+                return ({ ["1"] = "ACTIONBUTTON1", ["2"] = "ACTIONBUTTON2" })[key]
+            end
+            h.env.GetBindingKey = function(command)
+                return ({ ACTIONBUTTON1 = "1", ACTIONBUTTON2 = "2" })[command]
+            end
+        end })
+        assert.are.same({}, H.loadErrors)
+        local class, S = H.Hekili.Class, H.Hekili.State
+        local display = H.Hekili.DB.profile.displays.Primary
+        H.env.ActionButton1, H.env.ActionButton2 = { action = 1 }, { action = 2 }
+        local function bindings()
+            H.ns.ReadKeybindings()
+            return { H.Hekili:GetBindingForAction("frostbolt", display, 1),
+                (H.Hekili:GetBindingForAction("frostbolt_rank_1", display, 1)) }
+        end
+        assert.are.same({ "1", "1" }, bindings())
+        assert.is_nil((H.ns.ResolveAction("macro", 116)), "macro feedback cannot verify either shared binding")
+        H.ctl.known[205] = true
+        H.Fire("SPELLS_CHANGED")
+        assert.are.same({ "", "1" }, bindings())
+        slots[1], slots[2] = 205, 116
+        assert.are.same({ "1", "2" }, bindings())
+        slots[2] = nil
+        assert.are.same({ "1", "" }, bindings())
+        slots[13] = 116
+        assert.are.same({ "1", "" }, bindings(), "a different Frostbolt on an inactive page has no main-bar key")
+        H.env.ActionButton1.action = 13
+        assert.are.same({ "", "1" }, bindings(), "the number key follows the visible rank on the new page")
+        assert.is_true(H.Hekili:BindingCastsRecommendedRank("frostbolt_rank_1", "1"))
+        assert.is_false(H.Hekili:BindingCastsRecommendedRank("frostbolt", "1"))
+        slots[25], H.env.ActionButton1.action = 205, 25
+        assert.are.same({ "1", "" }, bindings(), "the main bar can page to an unbound multibar slot")
+        assert.is_nil((H.ns.ResolveAction("macro", 116)), "the base ID in macro feedback cannot prove a downrank")
+        assert.is_nil((H.ns.ResolveAction("macro", 205)), "the highest rank in feedback cannot verify a native button")
+        for _, action in ipairs({ "frostbolt", "frost_nova", "polymorph" }) do
+            assert.are.equal("R1", class.abilities[action .. "_rank_1"].rankLabel)
+            assert.is_nil(class.abilities[action].rankLabel)
+        end
+        assert.are.equal("R1", class.abilities.frostbolt_rank_1.caption)
+        assert.are.equal(205, H.ns.RecommendedSpellID(class.abilities.frostbolt))
+        assert.are.equal(116, H.ns.RecommendedSpellID(class.abilities.frostbolt_rank_1))
+        H.ctl.known[116] = false
+        H.Fire("SPELLS_CHANGED")
+        S.reset("Primary", true)
+        assert.is_true(S:IsKnown("frostbolt"))
+        assert.is_false(S:IsKnown("frostbolt_rank_1"))
+        assert.are.same({}, H.errors)
+    end)
+
+    it("shows Fireball's highest trained rank on a native button or resolved macro, leaving lower ranks out", function()
+        local c = character()
+        c.known = { 133 }
+        local H = headless.new({ character = c, beforeLoad = function(h)
+            h.env.GetMacroSpell = function(i)
+                return i == 7 and 143 or nil
+            end
+            h.env.GetBindingAction = function(key)
+                return ({ ["ALT-1"] = "MULTIACTIONBAR1BUTTON1", ["2"] = "MULTIACTIONBAR1BUTTON2" })[key]
+            end
+            h.env.GetActionInfo = function(slot)
+                if slot == 61 then return "macro", 7 end
+                if slot == 62 then return "spell", 133 end
+            end
+        end })
+        local fireball = H.Hekili.Class.abilities.fireball
+        assert.are.equal("fireball", (H.ns.ResolveAction("spell", 133)))
+        assert.are.equal(133, H.ns.RecommendedSpellID(fireball))
+        H.ctl.known[143] = true
+        H.Fire("SPELLS_CHANGED")
+        assert.are.equal(143, H.ns.RecommendedSpellID(fireball))
+        assert.is_nil((H.ns.ResolveAction("spell", 133)))
+        assert.is_nil((H.ns.ResolveAction("macro", 133)))
+        assert.are.equal("fireball", (H.ns.ResolveAction("spell", 143)))
+        assert.are.equal("fireball", (H.ns.ResolveAction("macro", 143)))
+        assert.are.equal("fireball", (H.ns.ResolveAction("macro", 7)))
+        assert.is_true(H.Hekili:BindingCastsRecommendedRank("fireball", "ALT-1"))
+        assert.is_false(H.Hekili:BindingCastsRecommendedRank("fireball", "2"))
+        assert.is_false(H.Hekili:BindingCastsRecommendedRank("fireball", "3"))
+        assert.are.same({}, H.errors)
+    end)
+
+    it("moves the exact-rank glow when the two Frostbolt buttons trade slots", function()
+        local slots = { 116, 25304 }
+        local H = headless.new({ character = character(), beforeLoad = function(h)
+            h.env.GetActionInfo = function(slot)
+                if slots[slot] then return "spell", slots[slot] end
+            end
+        end })
+        local BG, lit = H.ns.UI.BarGlow, {}
+        BG.Glower = {
+            ProcGlow_Start = function(button) lit[button] = true end,
+            ProcGlow_Stop = function(button) lit[button] = nil end,
+        }
+        local cfg = H.Hekili.DB.profile.barGlow
+        cfg.enabled, cfg.combatOnly = true, false
+        BG.Apply()
+        local b1, b2 = { action = 1 }, { action = 2 }
+        H.env.ActionButton1, H.env.ActionButton2 = b1, b2
+        local function paint()
+            BG.Rescan()
+            local o = H.ns.Output.Begin("Primary")
+            o[1].actionName, o[1].actionID, o[1].texture = "frostbolt_rank_1", 116, "tex"
+            o[1].time, o[1].exact_time = 0, H.ctl.now
+            H.ns.Output.steady = false
+            H.ns.Output.Publish("Primary", 1)
+        end
+        paint()
+        assert.are.same({ [b1] = true }, lit)
+        slots[1], slots[2] = slots[2], slots[1]
+        paint()
+        assert.are.same({ [b2] = true }, lit)
+        slots[2] = nil
+        paint()
+        assert.are.same({}, lit)
+    end)
+
+    it("charges the actual exact-rank cast and its foreseen counterpart at the same price", function()
+        local H = headless.new({ character = character() })
+        assert.are.same({}, H.loadErrors)
+        local I, VS, S = H.ns.VirtualStateInternal, H.ns.VirtualState, H.Hekili.State
+        local observed
+        I.On(VS.Obs.CastSuccess, function(o) observed = o.b end)
+        for _, row in ipairs({
+            { "frostbolt_rank_1", 116, 25 }, { "frostbolt", 25304, 290 },
+            { "frost_nova_rank_1", 122, 55 }, { "frost_nova", 10230, 145 },
+            { "polymorph_rank_1", 118, 60 }, { "polymorph", 12826, 150 },
+        }) do
+            local key, id, price = unpack(row)
+            local t = H.ctl.now + 1
+            H.ctl.now = t
+            S.reset("Primary", true)
+            assert.are.equal(price, S.action[key].cost, key)
+            assert.are.equal(id, H.ns.RecommendedSpellID(H.Hekili.Class.abilities[key]), key)
+            observed = nil
+            H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. id, id)
+            VS.Drain(t + 0.1)
+            assert.are.equal(price, observed, key)
+        end
+        assert.are.equal(0, I.nowErrors, tostring(I.nowError))
+        assert.are.same({}, H.errors)
+    end)
+
     -- (ledger L1415 as reworded L1418, part a) Fireball's and Pyroblast's DoTs are tick schedules the belief composes
     -- (wowsims pin spelldata: Fireball 2 s ticks over 4/6/8 s by rank, Pyroblast 3 s over 12 s), so a tick's crit row
     -- is a candidate beside a direct ticket (Events/Tickets.lua T.Divergent) and never reads as a cast's own crit.
@@ -802,6 +995,7 @@ describe("Forever Mage priorities", function()
         -- file's Read Ley Line and Energized, and the racials rule 13 adds (Hekili_Shared/Races/); Robe of the Archmage
         -- (Hekili_Shared/Shared/Consumables.lua, rule 13's autocastOtherCooldowns line)
         local shared = {
+            cannibalize = true,
             use_items = true,
             mana_gem = true,
             robe_of_the_archmage = true,

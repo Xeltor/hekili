@@ -52,7 +52,7 @@ S.On("UNIT_SPELLCAST_SUCCEEDED", "player", function(api, t, unit, castGUID, spel
             debuffTarget = 0
         end
     end
-    Stage(Obs.CastSuccess, t, a, I.CostOf(a), I.ab.idPos[spellID] or 1, debuffTarget)
+    Stage(Obs.CastSuccess, t, a, I.CostOf(a, spellID), I.ab.idPos[spellID] or 1, debuffTarget)
     if area then
         I.StageAreaDebuffs(api, t, a, area)
     end

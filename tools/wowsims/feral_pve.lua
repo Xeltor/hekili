@@ -1,15 +1,20 @@
 -- Both packs import the other form's list. Put the shared decisions in both sources so
 -- entering combat in Cat, Bear or caster form always reaches the same role and recovery rules.
 return function(recipe)
+    local hiddenHealth = "(!health.known|!health.readable)&toggle.defensives&feral_defense"
+    -- The form import selects this same priority for both the normal Barkskin line and its health cue.
+    local barkskinHealth = recipe.spec == "guardian" and "settings.barkskin_health" or "settings.barkskin_cat_health"
     local first = {
         "aquatic_form,if=combat=0&druid_form_intent",
         "bear_form,if=combat=0&druid_form_intent",
         "cat_form,if=combat=0&druid_form_intent",
-        "frenzied_regeneration,display_below=25,if=!health.known&toggle.defensives&feral_defense&rage.lo>=10&buff.frenzied_regeneration.down",
+        "frenzied_regeneration,display_below=settings.frenzied_regeneration_health,if="
+            .. hiddenHealth
+            .. "&rage.lo>=10&buff.frenzied_regeneration.down",
         "frenzied_regeneration,display_below=55,if=toggle.defensives&feral_regeneration_pressure&buff.frenzied_regeneration.down",
-        "healthstone,use_off_gcd=1,display_below=30,if=!health.known&toggle.defensives&feral_defense",
-        "healing_potion,use_off_gcd=1,display_below=40,if=!health.known&toggle.defensives&feral_defense",
-        "barkskin,display_below=60,if=!health.known&toggle.defensives&feral_defense&buff.barkskin.down",
+        "healthstone,use_off_gcd=1,display_below=settings.healthstone_health,if=" .. hiddenHealth,
+        "healing_potion,use_off_gcd=1,display_below=settings.healing_potion_health,if=" .. hiddenHealth,
+        "barkskin,display_below=" .. barkskinHealth .. ",if=" .. hiddenHealth .. "&buff.barkskin.down",
         "healing_touch,display_below=40,if=toggle.defensives&(feral_caster_heal|feral_prepare_heal)",
         "rejuvenation,display_below=55,if=toggle.defensives&feral_caster_heal&buff.rejuvenation.down",
         "cancel_buff,buff_name=bear_form,display_below=75,if=toggle.defensives&feral_unshift_heal&feral_resting_target",
@@ -29,6 +34,7 @@ return function(recipe)
         "bash,if=feral_interrupt&!boss&!target.is_boss&feral_spell_range",
         "challenging_roar,if=toggle.defensives&feral_challenging_roar&debuff.challenging_roar.down",
         "growl,use_off_gcd=1,if=feral_loose_target&debuff.growl.down",
+        "faerie_fire,if=feral_faerie_fire_pickup",
         "recover_threat,use_off_gcd=1,if=combat>0&feral_recover_threat",
         "enrage,use_off_gcd=1,if=feral_tank_opener&feral_enrage",
         "faerie_fire,if=(feral_tank_opener|(feral_pull|feral_group_enemy)&target.outside5)&feral_spell_range&buff.feral_form.up&(!action.prowl.known|buff.prowl.down)&debuff.faerie_fire.down",
@@ -41,6 +47,8 @@ return function(recipe)
         guard[key] = guard[key] and "(" .. guard[key] .. ")&(" .. expr .. ")" or "(" .. expr .. ")"
     end
 
+    addGuard("healthstone", "health.readable")
+    addGuard("healing_potion", "health.readable")
     if recipe.spec == "guardian" then
         first[#first + 1] = "bear_form,if=feral_primary&!buff.bear_form.up&feral_sustained_form"
         first[#first + 1] = "demoralizing_roar,if=feral_defensive_roar&debuff.demoralizing_roar.down"
@@ -53,7 +61,7 @@ return function(recipe)
         recipe.extra = {
             {
                 first = true,
-                line = "frenzied_regeneration,if=health.known&health.pct<settings.frenzied_regeneration_health"
+                line = "frenzied_regeneration,if=health.known&health.readable&health.pct<=settings.frenzied_regeneration_health"
                     .. "&rage.lo>=10&buff.frenzied_regeneration.down",
             },
             {
@@ -65,6 +73,13 @@ return function(recipe)
                     .. "&debuff.lacerate.up)",
             },
             { before = "primal_bite", translated = true, line = "berserk,use_off_gcd=1,if=feral_bear_burst" },
+            {
+                before = "primal_bite",
+                translated = true,
+                line = "recover_threat,use_off_gcd=1,if=feral_reinforce_other",
+            },
+            { before = "primal_bite", translated = true, line = "recover_threat,use_off_gcd=1,if=feral_refresh_other" },
+            { before = "primal_bite", translated = true, line = "maul,use_off_gcd=1,focus=2,if=feral_threat_maul" },
             {
                 before = "lacerate",
                 translated = true,

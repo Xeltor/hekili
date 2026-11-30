@@ -377,6 +377,18 @@ describe("action bar glow", function()
         assert.is_nil(glow.on(e.ActionButton2))
     end)
 
+    it("glows for the selected projectile target and clears on a switch before the next forecast", function()
+        local e, status = bars(), H.ns.Output.status
+        cfg.combatOnly = true
+        status.pullTargetRevision = status.targetRevision
+        put("mortal_strike")
+        assert.are.same(NOW, (glow.on(e.ActionButton1)))
+        H.Fire("PLAYER_TARGET_CHANGED")
+        assert.is_nil(glow.on(e.ActionButton1))
+        put("mortal_strike")
+        assert.is_nil(glow.on(e.ActionButton1))
+    end)
+
     it(
         "loads and draws a profile that still holds SpellFlash's old settings, and the per-style glow keys, and offers no such tab",
         function()

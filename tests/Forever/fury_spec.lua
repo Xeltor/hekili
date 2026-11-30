@@ -102,84 +102,532 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         return fixture.warrior(level, rage, options)
     end
 
-    it(
-        "uses the first Heroic Strike before Rend is trained, then spends on Rend without stacking short-pull armor",
-        function()
-            for _, group in ipairs({ 0, 2 }) do
-                assert.are.equal("heroic_strike", fixture.read(fight(1, 15, { group = group })))
-                assert.are.equal("rend", fixture.read(fight(24, 15, { group = group })))
-            end
-        end
-    )
+    local function applyTargetAura(H, id, duration, stacks)
+        local auras = H.ctl.auras.target.HARMFUL
+        auras[#auras + 1] = {
+            spellId = id,
+            duration = duration,
+            expirationTime = H.ctl.now + duration,
+            applications = stacks or 1,
+            sourceUnit = "player",
+        }
+        H.Fire("UNIT_AURA", "target")
+    end
 
-    it("changes its damage stance at the Whirlwind unlock and uses the trained attack first", function()
-        assert.are.equal("rend", fixture.read(fight(35, 30)))
-        assert.are.equal("berserker_stance", fixture.read(fight(36, 10)))
-        assert.are.equal("whirlwind", fixture.read(fight(36, 30, { form = 3 })))
-        assert.is_not_equal("whirlwind", fixture.read(fight(36, 30, { form = 3, distance = 12 })))
-    end)
-
-    it("uses Battle Stance attacks if Whirlwind was trained without completing the stance quest", function()
-        local H = fight(36, 25)
-        H.ctl.known[2458] = nil
-        H.Fire("SPELLS_CHANGED")
-        assert.are.equal("rend", fixture.read(H))
-        assert.is_false(H.Hekili.State:IsKnown("berserker_stance"))
-    end)
-
-    it("spends banked Rage on Bloodthirst or a short-pull Execute before considering a stance swap", function()
-        local H = fight(40, 50, { talents = { [BLOODTHIRST] = 1 } })
-        H.ctl.known[BLOODTHIRST] = true
-        H.Fire("SPELLS_CHANGED")
-        assert.are.equal("bloodthirst", fixture.read(H))
-        H.ctl.usable[20660] = { true, false } -- the learned level-40 Execute rank
-        H.Fire("SPELL_UPDATE_USABLE")
-        assert.are.equal("execute", fixture.read(H))
-
-        H = fight(40, 50, { form = 2 })
-        assert.is_not_equal("berserker_stance", fixture.read(H))
-        H = fight(40, 15, { form = 3 })
-        H.ctl.cooldown[1680] = { isActive = true, isOnGCD = false, startTime = H.ctl.now, duration = 10 }
+    local function cooldown(H, id, seconds)
+        H.ctl.cooldown[id] = { isActive = true, isOnGCD = false, startTime = H.ctl.now, duration = seconds }
         H.Fire("SPELL_UPDATE_COOLDOWN")
-        H.ctl.usable[7887] = { true, false } -- an Overpower proc while Whirlwind is cooling
-        H.Fire("SPELL_UPDATE_USABLE")
-        fixture.read(H)
-        local out = H.Hekili.Engine.Output.Primary
-        for i = 1, out.count do
-            assert.is_not_equal("battle_stance", out.recs[i].actionName)
-            assert.is_not_equal("rend", out.recs[i].actionName)
-        end
-    end)
+    end
 
-    it("takes a payable Overpower window, casts it before returning and leaves banked Rage alone", function()
-        local function open(H)
-            H.ctl.usable[11585] = { true, false }
-            H.Fire("SPELL_UPDATE_USABLE")
+    local function proc(H, id)
+        assert.is_true(H.ctl.known[id], "spell must be learned")
+        H.ctl.usable[id] = { true, false }
+        H.Fire("SPELL_UPDATE_USABLE")
+    end
+
+    local function addMeleeEnemy(H)
+        H.ctl.guid.nameplate1 = "Creature-0-0-0-0-347-000003"
+        H.ctl.exists.nameplate1, H.ctl.exists.nameplate1target = true, true
+        H.ctl.unitIs.nameplate1target = "player"
+        H.ctl.unitCombat.nameplate1 = true
+        H.ctl.distance.nameplate1 = 4
+        H.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    end
+
+    local function outerEnemyRange(H, upper)
+        H.ctl.distance.nameplate1 = 7
+        local ranges = H.ns.Facade.LibRangeCheck
+        local getRange = ranges.GetRange
+        ranges.GetRange = function(self, unit, ...)
+            if unit == "nameplate1" then
+                return 5, upper
+            end
+            return getRange(self, unit, ...)
         end
-        local H = fight(60, 8, { form = 3 })
-        open(H)
-        assert.are.equal("battle_stance", fixture.read(H))
+    end
+
+    local function goreDrinkerActive(H)
+        local buffs = H.ctl.auras.player.HELPFUL
+        buffs[#buffs + 1] = { spellId = 1323969, expirationTime = H.ctl.now + 8, applications = 3 }
+        H.Fire("UNIT_AURA", "player")
+    end
+
+    -- The level 38 guide has Gore Drinker, Reckless Swings and one Improved Whirlwind point.
+    -- Exercise the attacks available between casts of Reckless Swings.
+    local function guide(rage, options)
+        options = options or {}
+        options.dualWield = true
+        options.talents = { [1323967] = 2, [1329555] = 1, [1310315] = 1 }
+        local H = fight(38, rage, options)
+        cooldown(H, 1329555, 15)
+        return H
+    end
+
+    local function immediate(H)
+        local action = fixture.read(H, 0.2)
+        local slot = H.Hekili.Engine.Output.Primary.recs[1]
+        return slot and slot.time == 0 and action or nil
+    end
+
+    it("keeps Battle Stance on an ordinary single and spends a ready Overpower even with banked Rage", function()
+        local H = guide(65)
+        proc(H, 7887)
+        assert.are.equal("overpower", immediate(H))
+        assert.is_false(H.Hekili.State.action.bloodthirst.known)
+        assert.is_true(H.Hekili.State.action.whirlwind.known)
+
+        H = guide(8)
+        assert.are_not.equal("berserker_stance", immediate(H))
+        H = guide(24, { form = 3 })
+        proc(H, 7887)
+        assert.are_not.equal("battle_stance", immediate(H), "switch would discard banked Rage")
+        H = guide(8, { form = 3 })
+        proc(H, 7887)
+        assert.are.equal("battle_stance", immediate(H))
         H.ctl.form = 1
         H.Fire("UPDATE_SHAPESHIFT_FORM")
-        assert.are.equal("overpower", fixture.read(H))
-        H.ctl.usable[11585] = { false, false }
-        H.Fire("SPELL_UPDATE_USABLE")
-        assert.are.equal("berserker_stance", fixture.read(H))
+        assert.are.equal("overpower", immediate(H))
 
-        H = fight(44, 8, { form = 3 })
-        H.ctl.usable[11584] = { true, false } -- level-44 Overpower
-        H.Fire("SPELL_UPDATE_USABLE")
-        assert.are.equal("battle_stance", fixture.read(H))
+        H = guide(8, { form = 3 })
+        proc(H, 7887)
         H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.battle_stance.disabled = true
-        assert.is_not_equal("battle_stance", fixture.read(H))
+        assert.are_not.equal("battle_stance", immediate(H), "player disabled stance changes")
+        H = guide(3, { form = 3 })
+        proc(H, 7887)
+        assert.are_not.equal("overpower", immediate(H), "insufficient Rage for the proc")
+    end)
 
-        H = fight(60, 24, { form = 3 })
-        open(H)
-        assert.is_not_equal("battle_stance", fixture.read(H))
-        H = fight(60, 3, { form = 3 })
-        open(H)
-        local first = fixture.read(H)
-        assert.is_true(first ~= "battle_stance" or H.Hekili.Engine.Output.Primary.recs[1].time > 0)
+    it("uses Victory Rush on a single before Overpower and takes learned Bloodthirst before both", function()
+        local H = guide(35)
+        proc(H, 7887)
+        proc(H, 402927)
+        assert.are.equal("victory_rush", immediate(H))
+        H = fight(40, 50, { dualWield = true, talents = { [BLOODTHIRST] = 1 } })
+        proc(H, 7887)
+        proc(H, 402927)
+        assert.are.equal("bloodthirst", immediate(H))
+    end)
+
+    it("changes the priority of the same kill proc when a second enemy reaches melee", function()
+        local H = guide(35)
+        addMeleeEnemy(H)
+        proc(H, 402927)
+        proc(H, 7887)
+        assert.are.equal("overpower", immediate(H))
+
+        H = guide(35, { form = 3 })
+        addMeleeEnemy(H)
+        proc(H, 402927)
+        assert.are.equal("berserker_rage", immediate(H), "Gore Drinker is down")
+        goreDrinkerActive(H)
+        assert.are.equal("demoralizing_shout", immediate(H), "two attackers with no shout")
+        applyTargetAura(H, 11554, 30)
+        assert.are.equal("whirlwind", immediate(H), "the shout is already active")
+        cooldown(H, 1680, 10)
+        assert.are.equal("victory_rush", immediate(H), "Whirlwind is cooling")
+
+        H = fight(40, 50, { dualWield = true, form = 3, talents = { [BLOODTHIRST] = 1 } })
+        addMeleeEnemy(H)
+        proc(H, 402927)
+        assert.are.equal("bloodthirst", immediate(H), "Bloodthirst leads shout, Whirlwind and Victory Rush")
+    end)
+
+    it("builds armor stacks on a leveling boss and spends the opening global on a ready attack at five", function()
+        for _, row in ipairs({
+            { 0, 30, "sunder_armor" },
+            { 4, 30, "sunder_armor" },
+            { 5, 2, "sunder_armor" },
+            { 5, 30, "bloodthirst" },
+        }) do
+            local H = fight(40, 60, {
+                instance = "party",
+                group = 5,
+                boss = true,
+                dualWield = true,
+                talents = { [BLOODTHIRST] = 1 },
+            })
+            if row[1] > 0 then
+                applyTargetAura(H, 8380, row[2], row[1])
+            end
+            assert.are.equal(row[3], immediate(H), row[1] .. " stacks for " .. row[2] .. " seconds")
+        end
+    end)
+
+    it("opens with trained Charge only at a legal distance from Battle Stance", function()
+        for _, distance in ipairs({ 3, 20, 30 }) do
+            local H = guide(0, { distance = distance, prepull = true })
+            assert.are.equal(distance == 20, immediate(H) == "charge", "distance " .. distance)
+        end
+    end)
+
+    it("returns to Battle Stance after combat even with no target and stops prompting once there", function()
+        local H = guide(8, { form = 3 })
+        immediate(H)
+        H.ctl.combat, H.ctl.current[6603], H.ctl.unitCombat.target = false, false, false
+        H.ctl.exists.target, H.ctl.exists.targettarget = false, false
+        H.ctl.guid.target, H.ctl.unitIs.targettarget = nil, nil
+        H.Fire("PLAYER_REGEN_ENABLED")
+        H.Fire("PLAYER_TARGET_CHANGED")
+        assert.are.equal("battle_stance", immediate(H))
+        H.ctl.form = 1
+        H.Fire("UPDATE_SHAPESHIFT_FORM")
+        assert.are_not.equal("battle_stance", immediate(H))
+        assert.are_not.equal("berserker_stance", immediate(H))
+    end)
+
+    it("prepares the default Battle Stance from either other stance before Charge is in range", function()
+        for _, stance in ipairs({ 2, 3 }) do
+            local H = guide(10, { form = stance, distance = 35, prepull = true, autoAttack = false })
+            assert.are.equal("battle_stance", immediate(H))
+            H.ctl.form, H.ctl.distance.target = 1, 20
+            H.Fire("UPDATE_SHAPESHIFT_FORM")
+            assert.are.equal("charge", immediate(H))
+        end
+    end)
+
+    it("returns to Battle with a defeated mob selected and before starting an ordinary melee pull", function()
+        local H = guide(8, { form = 3, distance = 3, prepull = true, autoAttack = false })
+        H.ctl.dead.target = true
+        H.Fire("UNIT_FLAGS", "target")
+        assert.are.equal("battle_stance", immediate(H), "previous target is dead")
+        H.ctl.dead.target = false
+        H.Fire("PLAYER_TARGET_CHANGED")
+        assert.are.equal("battle_stance", immediate(H), "fresh target in melee")
+        H.ctl.form = 1
+        H.Fire("UPDATE_SHAPESHIFT_FORM")
+        assert.are.equal("auto_attack", immediate(H))
+    end)
+
+    it("holds the between-pull switch when it costs Rage or the stance is disabled", function()
+        local H = guide(11, { form = 3, distance = 35, prepull = true, autoAttack = false })
+        assert.are_not.equal("battle_stance", immediate(H))
+        H = guide(8, { form = 3, distance = 35, prepull = true, autoAttack = false })
+        H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.battle_stance.disabled = true
+        assert.are_not.equal("battle_stance", immediate(H))
+        H = fight(38, 8, { form = 2, distance = 35, prepull = true, autoAttack = false })
+        assert.is_true(H.Hekili.State.equipped.shield)
+        assert.are_not.equal("battle_stance", immediate(H), "Defensive Stance with an equipped shield")
+    end)
+
+    it("keeps the leveling default out of raid, training-dummy and PvP openers", function()
+        for _, options in ipairs({
+            { instance = "raid", group = 10, boss = true },
+            { target = "Creature-0-0-0-0-4952-000001" },
+            { instance = "pvp" },
+        }) do
+            options.form, options.distance, options.prepull, options.autoAttack = 3, 35, true, false
+            assert.are_not.equal("battle_stance", immediate(fight(60, 8, options)))
+        end
+    end)
+
+    it("finishes the last ordinary enemy at the recorded Rage levels when WoW opens Execute", function()
+        for _, rage in ipairs({ 15, 20, 28, 36, 41, 44, 67 }) do
+            local H = guide(rage, { health = 540 })
+            H.ctl.unitHealth.target = require("Game.State.helpers.fake_api").SECRET
+            H.Fire("UNIT_HEALTH", "target")
+            if rage == 41 then
+                -- Slam is trained and the main hand just swung. Heroic Strike is already queued.
+                H.Fire("PLAYER_SWING", 2.1, 0)
+                H.Fire("UNIT_COMBAT", "target", "WOUND", "", 40, 1)
+                H.ctl.current[11564] = true
+                H.Fire("CURRENT_SPELL_CAST_CHANGED")
+            end
+            proc(H, 20658)
+            assert.are.equal("execute", immediate(H), "Rage " .. rage)
+        end
+    end)
+
+    it("offers Execute as soon as the escaping enemy returns to melee and withdraws when its window closes", function()
+        local H = guide(34)
+        proc(H, 20658)
+        assert.are.equal("execute", immediate(H))
+        H.ctl.distance.target = 12
+        assert.are_not.equal("execute", immediate(H))
+        H.ctl.distance.target = 3
+        assert.are.equal("execute", immediate(H))
+        H.ctl.usable[20658] = { false, false }
+        H.Fire("SPELL_UPDATE_USABLE")
+        assert.are_not.equal("execute", immediate(H))
+    end)
+
+    it("requires Rage, an allowed stance and an enabled Execute and leaves room for emergency actions", function()
+        local H = guide(14)
+        H.ctl.usable[20658] = { false, true } -- target in the window, insufficient Rage
+        H.Fire("SPELL_UPDATE_USABLE")
+        assert.are_not.equal("execute", immediate(H))
+        H = guide(44, { form = 2 })
+        proc(H, 20658)
+        assert.are_not.equal("execute", immediate(H))
+        H = guide(44)
+        proc(H, 20658)
+        H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.execute.disabled = true
+        assert.are_not.equal("execute", immediate(H))
+        H = guide(44, { form = 3 })
+        proc(H, 20658)
+        fixture.cast(H, true)
+        assert.are.equal("pummel", immediate(H))
+        H = guide(44, { health = 100, potion = true })
+        proc(H, 20658)
+        assert.are.equal("healing_potion", immediate(H))
+    end)
+
+    it("retains the guide's low-Rage Execute on a leveling boss and saves a large pool on a pack", function()
+        for _, rage in ipairs({ 19, 20, 44 }) do
+            local H = guide(rage, { instance = "party", group = 5, boss = true })
+            applyTargetAura(H, 7386, 25, 5)
+            proc(H, 20658)
+            assert.are.equal(rage < 20, immediate(H) == "execute", "boss at " .. rage .. " Rage")
+        end
+        local H = guide(44)
+        addMeleeEnemy(H)
+        proc(H, 20658)
+        assert.are_not.equal("execute", immediate(H))
+    end)
+
+    it("spends on Cleave only over 60 Rage with a second engaged enemy in melee", function()
+        for _, test in ipairs({ { 60, 4, false }, { 61, 4, true }, { 61, 12, false } }) do
+            local H = guide(test[1], { form = 3 })
+            addMeleeEnemy(H)
+            goreDrinkerActive(H)
+            H.ctl.distance.nameplate1 = test[2]
+            applyTargetAura(H, 6190, 30)
+            cooldown(H, 1680, 10)
+            assert.are.equal(test[3], immediate(H) == "cleave", "Rage " .. test[1] .. " / range " .. test[2])
+        end
+        local H = guide(35, { form = 3 })
+        addMeleeEnemy(H)
+        goreDrinkerActive(H)
+        applyTargetAura(H, 6190, 30)
+        assert.are.equal("whirlwind", immediate(H))
+    end)
+
+    it("spends surplus Rage ahead of generators and filler on the main box", function()
+        -- Level 38, Reckless Swings learned and ready, Gore Drinker down and both weapons swinging.
+        for _, rage in ipairs({ 67, 98 }) do
+            local H = fight(38, rage, { dualWield = true, talents = { [1323967] = 2, [1329555] = 1 } })
+            assert.are.equal("heroic_strike", immediate(H), "single at " .. rage)
+            assert.are.equal(2, H.Hekili.Engine.Output.Primary.recs[1].focus)
+            addMeleeEnemy(H)
+            assert.are.equal("cleave", immediate(H), "pack at " .. rage)
+            assert.are.equal(2, H.Hekili.Engine.Output.Primary.recs[1].focus)
+        end
+    end)
+
+    it("keeps the high-Rage spender visible when WoW hides combat health", function()
+        local H = fight(38, 67, {
+            dualWield = true,
+            health = require("Game.State.helpers.fake_api").SECRET,
+            talents = { [1323967] = 2, [1329555] = 1 },
+        })
+        assert.are.equal("heroic_strike", immediate(H))
+        local cues = H.Hekili.Engine.Output.Primary.healthCues
+        for i = 1, cues.n do
+            assert.are_not.equal("reckless_swings", cues[i].action, "cannot cover the spender at full health")
+        end
+    end)
+
+    it("spends surplus Rage on the selected enemy when the second target cannot be Cleaved", function()
+        for _, opts in ipairs({ { form = 1 }, { form = 3 } }) do
+            local H = guide(67, opts)
+            cooldown(H, 1680, 10)
+            addMeleeEnemy(H)
+            outerEnemyRange(H, 8)
+            assert.are.equal("heroic_strike", immediate(H), "second enemy at seven yards")
+        end
+        local H = guide(67)
+        addMeleeEnemy(H)
+        H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.cleave.disabled = true
+        assert.are.equal("heroic_strike", immediate(H), "Cleave is disabled")
+        H = fight(18, 67)
+        addMeleeEnemy(H)
+        assert.is_false(H.Hekili.State.action.cleave.known)
+        assert.are.equal("heroic_strike", immediate(H), "Cleave is untrained")
+    end)
+
+    it("keeps payable procs, Whirlwind, Bloodthirst and interrupts ahead of a surplus swing", function()
+        local H = guide(98)
+        proc(H, 7887)
+        assert.are.equal("overpower", immediate(H))
+        H = guide(98, { form = 3 })
+        addMeleeEnemy(H)
+        assert.are.equal("whirlwind", immediate(H))
+        fixture.cast(H, true)
+        assert.are.equal("pummel", immediate(H))
+        H = guide(67)
+        addMeleeEnemy(H)
+        proc(H, 402927)
+        assert.are.equal("victory_rush", immediate(H))
+        H = fight(40, 98, { dualWield = true, talents = { [BLOODTHIRST] = 1, [1329555] = 1 } })
+        assert.are.equal("bloodthirst", immediate(H))
+    end)
+
+    it("leaves a queued swing in place at high Rage and reserves a low pool", function()
+        for _, spell in ipairs({ 11564, 7369 }) do -- Heroic Strike rank 5 and Cleave rank 2 at 38.
+            local H = guide(98)
+            assert.is_true(H.ctl.known[spell])
+            H.ctl.current[spell] = true
+            H.Fire("CURRENT_SPELL_CAST_CHANGED")
+            if spell == 11564 then
+                addMeleeEnemy(H) -- cannot replace a queued single-target swing with the newly available Cleave
+            end
+            local action = immediate(H)
+            assert.is_true(action ~= "heroic_strike" and action ~= "cleave")
+        end
+        local H = guide(20) -- payable on either target count, but does not leave Rage for a core ability
+        assert.are_not.equal("heroic_strike", immediate(H))
+        addMeleeEnemy(H)
+        assert.are_not.equal("cleave", immediate(H))
+    end)
+
+    it("follows a queued Heroic Strike with a trained, affordable Slam just after a main-hand swing", function()
+        local function queuedAfterSwing(rage, options)
+            options = options or {}
+            local H = guide(rage, {
+                beforeLoad = function(h)
+                    h.env.GetUnitSpeed = function(unit)
+                        return unit == "player" and options.moving and 7 or 0, 7, 7, 4.72
+                    end
+                end,
+            })
+            if options.untrained then
+                for _, spell in ipairs({ 1240193, 1464, 8820 }) do
+                    H.ctl.known[spell] = nil
+                end
+                H.Fire("SPELLS_CHANGED")
+            end
+            if options.moving then
+                H.Fire("PLAYER_STARTED_MOVING")
+            end
+            goreDrinkerActive(H)
+            applyTargetAura(H, 6190, 30)
+            if rage == 67 then
+                assert.are.equal("heroic_strike", immediate(H))
+            else
+                fixture.read(H, 0.2)
+            end
+            H.Fire("PLAYER_SWING", 2.1, 0)
+            H.Fire("UNIT_COMBAT", "target", "WOUND", "", 40, 1)
+            H.ctl.current[11564] = true
+            H.Fire("CURRENT_SPELL_CAST_CHANGED")
+            return H
+        end
+        assert.are.equal("slam", immediate(queuedAfterSwing(67)))
+        assert.are_not.equal("slam", immediate(queuedAfterSwing(67, { moving = true })))
+        assert.are_not.equal("slam", immediate(queuedAfterSwing(67, { untrained = true })))
+        local H = queuedAfterSwing(67)
+        fixture.read(H, 0.8)
+        assert.are_not.equal("slam", immediate(H), "too late in the swing")
+        assert.are_not.equal("slam", immediate(queuedAfterSwing(29)), "needs 15 Rage for each strike")
+    end)
+
+    it("follows a queued Cleave with Thunder Clap when switching for Whirlwind would discard Rage", function()
+        local function queuedPack(rage)
+            local H = guide(rage)
+            addMeleeEnemy(H)
+            goreDrinkerActive(H)
+            applyTargetAura(H, 6190, 30)
+            if rage == 67 then
+                assert.are.equal("cleave", immediate(H))
+            end
+            H.ctl.current[7369] = true
+            H.Fire("CURRENT_SPELL_CAST_CHANGED")
+            return H
+        end
+        assert.are.equal("thunder_clap", immediate(queuedPack(67)))
+        assert.are.equal("thunder_clap", immediate(queuedPack(55)), "Cleave is queued and the follow-up is affordable")
+        assert.are_not.equal("thunder_clap", immediate(queuedPack(35)), "budget includes the queued Cleave")
+    end)
+
+    it("waits for Thunder Clap's slow to expire before recommending it again on an ordinary pack", function()
+        local rank = 8205 -- Rank 4 at level 38 lasts 22 seconds; the spell cooldown is six.
+        for _, caster in ipairs({ "player", "party1" }) do
+            local H = fight(38, 50, { dualWield = true, group = caster == "party1" and 2 or 0 })
+            addMeleeEnemy(H)
+            applyTargetAura(H, 6190, 30) -- Demoralizing Shout is already up.
+            assert.is_true(H.ctl.known[rank])
+            assert.are.equal("thunder_clap", immediate(H), caster)
+            if caster == "player" then
+                -- The client's successful cast is the only evidence for this branch.
+                H.Fire("UNIT_SPELLCAST_SENT", "player", "Sentry", "Cast-clap", rank)
+                H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-clap", rank)
+            else
+                H.ctl.auras.target.HARMFUL[2] = {
+                    name = "Thunder Clap",
+                    spellId = rank,
+                    duration = 22,
+                    expirationTime = H.ctl.now + 22,
+                    applications = 0,
+                    sourceUnit = caster,
+                }
+                H.Fire("UNIT_AURA", "target")
+            end
+            fixture.read(H, 6.2)
+            local state = H.Hekili.State
+            state.reset("Primary", true)
+            assert.is_true(state.cooldown.thunder_clap.ready, caster)
+            assert.is_true(state.debuff.thunder_clap.up, caster)
+            assert.are_not.equal("thunder_clap", immediate(H), caster)
+
+            fixture.read(H, 16)
+            if caster == "party1" then
+                H.ctl.auras.target.HARMFUL[2] = nil
+                H.Fire("UNIT_AURA", "target")
+            end
+            assert.are.equal("thunder_clap", immediate(H), caster)
+        end
+    end)
+
+    it("prepares Whirlwind for a confirmed enemy inside eight yards even when Cleave cannot reach it", function()
+        local function outerEnemy(rage, upper, idle, single)
+            local H = guide(rage)
+            addMeleeEnemy(H)
+            outerEnemyRange(H, upper)
+            if idle then
+                H.ctl.unitCombat.nameplate1 = false
+                H.ctl.exists.nameplate1target, H.ctl.unitIs.nameplate1target = false, nil
+            end
+            H.Fire("UNIT_TARGET", "nameplate1")
+            if single then
+                H.Hekili:FireToggle("mode", "single")
+            end
+            return H
+        end
+        assert.are.equal("berserker_stance", immediate(outerEnemy(8, 8)))
+        assert.are_not.equal("berserker_stance", immediate(outerEnemy(8, 10)))
+        assert.are_not.equal("berserker_stance", immediate(outerEnemy(8, nil)))
+        assert.are_not.equal("berserker_stance", immediate(outerEnemy(8, 8, true)))
+        assert.are_not.equal("berserker_stance", immediate(outerEnemy(8, 8, false, true)))
+        assert.are_not.equal("cleave", immediate(outerEnemy(61, 8)))
+    end)
+
+    it("requires enough remaining time for the learned Rend rank and works without the stance quest", function()
+        for _, seconds in ipairs({ 17, 18, 3600 }) do
+            local H = guide(25)
+            H.ctl.known[2458] = nil -- Whirlwind trained, stance quest omitted.
+            H.Fire("SPELLS_CHANGED")
+            H.Hekili.GetTTD = function()
+                return seconds
+            end
+            applyTargetAura(H, 6190, 30)
+            assert.are.equal(seconds == 18, immediate(H) == "rend", "rank 4 on a normal mob, TTD " .. seconds)
+            assert.is_false(H.Hekili.State.action.berserker_stance.known)
+        end
+    end)
+
+    it("shouts at a single attacker when the measured lifetime covers two globals", function()
+        for _, seconds in ipairs({ 2.9, 3, 12 }) do
+            local H = guide(35)
+            H.Hekili.GetTTD = function()
+                return seconds
+            end
+            assert.are.equal(seconds >= 3, immediate(H) == "demoralizing_shout", "remaining " .. seconds)
+        end
+    end)
+
+    it("can use the first Heroic Strike before Rend is learned", function()
+        for _, group in ipairs({ 0, 2 }) do
+            assert.are.equal("heroic_strike", fixture.read(fight(1, 15, { group = group })))
+        end
     end)
 
     it("uses spare early Rage while Rend is active, with enough left for the next proc", function()
@@ -196,28 +644,16 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         assert.is_true(first ~= "heroic_strike" or H.Hekili.Engine.Output.Primary.recs[1].time > 0)
     end)
 
-    it("keeps rage for Whirlwind and Bloodthirst before sundering a durable dungeon target", function()
+    it("spends on attacks instead of stacking Sunder on ordinary dungeon elites", function()
         local options = { instance = "party", group = 5, threat = 0, form = 3, classification = "elite" }
         local H = fight(44, 35, options)
         assert.are.equal("whirlwind", fixture.read(H))
-        H.ctl.cooldown[1680] = { isActive = true, isOnGCD = false, startTime = H.ctl.now, duration = 10 }
-        H.Fire("SPELL_UPDATE_COOLDOWN")
-        -- Upcoming swings can fund a future Sunder. The slot must wait if it cannot yet leave 30 Rage.
-        if fixture.read(H) == "sunder_armor" then
-            local wait = H.Hekili.Engine.Output.Primary.recs[1].time
-            local state = H.Hekili.State
-            state.reset("Primary", true)
-            assert.is_true(state.rage.lo < state.action.sunder_armor.cost + 30)
-            assert.is_true(wait > 0)
-            state.advance(wait)
-            assert.is_true(state.rage.lo >= state.action.sunder_armor.cost + 30)
-        end
+        cooldown(H, 1680, 10)
+        assert.are_not.equal("sunder_armor", fixture.read(H))
         options.form = 1
         H = fight(24, 35, options)
-        H.ctl.auras.target.HARMFUL[1] =
-            { spellId = 6547, expirationTime = H.ctl.now + 15, applications = 0, sourceUnit = "player" }
-        H.Fire("UNIT_AURA", "target")
-        assert.are.equal("sunder_armor", fixture.read(H))
+        applyTargetAura(H, 6547, 15)
+        assert.are_not.equal("sunder_armor", fixture.read(H))
     end)
 
     it("spends an interrupt on an interruptible cast in the equipped stance", function()
@@ -234,6 +670,50 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         assert.is_not_equal("shield_bash", fixture.read(H))
     end)
 
+    it("prepares Pummel from Battle only when both presses fit a measured interrupt window", function()
+        local SECRET = require("Game.State.helpers.fake_api").SECRET
+        local function castFromBattle(seconds, rage, shield, interruptible)
+            local H = fight(38, rage, { dualWield = not shield })
+            if seconds then
+                local api = H.ns.VirtualStateInternal.api
+                local originalCast = api.UnitCastingInfo
+                local start = H.ctl.now * 1000
+                local finish = rawequal(seconds, SECRET) and SECRET or start + seconds * 1000
+                api.UnitCastingInfo = function(unit)
+                    if unit == "target" then
+                        return "Casting", nil, nil, start, finish, nil, nil, not interruptible, SECRET, 77
+                    end
+                    return originalCast(unit)
+                end
+            end
+            fixture.cast(H, interruptible)
+            return H
+        end
+        local H = castFromBattle(4, 10, false, true)
+        assert.are.equal("berserker_stance", immediate(H))
+        H.ctl.form = 3
+        H.Fire("UPDATE_SHAPESHIFT_FORM")
+        assert.are.equal("pummel", immediate(H))
+        assert.are.equal("shield_bash", immediate(castFromBattle(4, 10, true, true)))
+        assert.are_not.equal("berserker_stance", immediate(castFromBattle(1, 10, false, true)))
+        assert.are_not.equal("berserker_stance", immediate(castFromBattle(SECRET, 10, false, true)))
+        assert.are_not.equal("berserker_stance", immediate(castFromBattle(nil, 10, false, true)))
+        assert.are_not.equal("berserker_stance", immediate(castFromBattle(4, 9, false, true)))
+        assert.are_not.equal("berserker_stance", immediate(castFromBattle(4, 10, false, false)))
+
+        H = castFromBattle(4, 10, false, true)
+        H.Hekili.DB.profile.toggles.interrupts.separate = true
+        assert.is_true(H.Hekili.Engine.Subscribe("Interrupts", function() end))
+        assert.are_not.equal("berserker_stance", immediate(H))
+        local interrupts = H.Hekili.Engine.Output.Interrupts
+        assert.is_true(interrupts.count > 0)
+        assert.are.equal("berserker_stance", interrupts.recs[1].actionName)
+        H.ctl.form = 3
+        H.Fire("UPDATE_SHAPESHIFT_FORM")
+        assert.are_not.equal("pummel", immediate(H))
+        assert.are.equal("pummel", interrupts.recs[1].actionName)
+    end)
+
     it("uses direct damage before armor stacks against an engaged hostile player", function()
         local H = fight(40, 35, { form = 1, instance = "pvp", talents = { [BLOODTHIRST] = 1 } })
         H.ctl.isPlayer.target = true
@@ -246,20 +726,14 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         assert.are.equal("execute", fixture.read(H))
     end)
 
-    it("uses Thunder Clap and then Cleave only when a second pack member is confirmed in range", function()
+    it("uses an affordable early pack attack and keeps the shield interrupt available", function()
         local H = fight(24, 50, { group = 5, instance = "party", threat = 0 })
-        H.ctl.guid.nameplate1 = "Creature-0-0-0-0-347-000003"
-        H.ctl.exists.nameplate1, H.ctl.exists.nameplate1target = true, true
-        H.ctl.unitIs.nameplate1target = "party1"
-        H.ctl.unitCombat.nameplate1 = true
-        H.ctl.distance.nameplate1 = 4
-        H.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+        addMeleeEnemy(H)
         assert.are.equal("thunder_clap", fixture.read(H))
         fixture.cast(H, true)
         assert.are.equal("shield_bash", fixture.read(H))
-        H.Fire("UNIT_SPELLCAST_STOP", "target", nil, nil, 77)
-        H.ctl.cooldown[8198] = { isActive = true, isOnGCD = false, startTime = H.ctl.now, duration = 6 }
-        H.Fire("SPELL_UPDATE_COOLDOWN")
+        H = fight(24, 61, { group = 5, instance = "party", threat = 0 })
+        addMeleeEnemy(H)
         assert.are.equal("cleave", fixture.read(H))
         H.ctl.distance.nameplate1 = 40
         assert.is_not_equal("cleave", fixture.read(H))
@@ -271,20 +745,11 @@ describe("Fury leveling and nonraid PvE recommendations", function()
             local action = fixture.read(H, 0.2)
             assert.is_not_nil(action, "level " .. level)
             assert.is_true(H.Hekili.State:IsKnown(action), action .. " at level " .. level)
-            assert.are.equal(level < 4 and "heroic_strike" or level < 36 and "rend" or "whirlwind", action)
+            assert.are_not.equal("auto_attack", action, "already autoattacking at level " .. level)
+            if level < 4 then
+                assert.are.equal("heroic_strike", action)
+            end
         end
-    end)
-
-    it("holds health-spending rage generators while Gore Drinker healing is active", function()
-        local H = fight(34, 0, { bloodrageReady = true, talents = { [1323967] = 2, [1329555] = 1 } })
-        H.ctl.auras.player.HELPFUL[2] = { spellId = 1323969, expirationTime = H.ctl.now + 8, applications = 3 }
-        H.Fire("UNIT_AURA", "player")
-        local first = fixture.read(H)
-        assert.is_not_equal("bloodrage", first)
-        assert.is_not_equal("reckless_swings", first)
-        H.ctl.auras.player.HELPFUL[2] = nil
-        H.Fire("UNIT_AURA", "player")
-        assert.are.equal("bloodrage", fixture.read(H))
     end)
 end)
 

@@ -69,15 +69,25 @@ describe("Rogue PvE priorities", function()
         assert.are.equal("sinister_strike", pick(rogue("Assassination", 10, o)).actionName)
     end)
 
-    it("prioritizes Stealth and Cheap Shot for an outdoor opener and leaves idle dungeon pulls alone", function()
+    it("prepares Stealth for outdoor and idle dungeon targets, and opens from it in melee", function()
         assert.are.equal("stealth", pick(rogue("Combat", 26, { prepull = true })).actionName)
         assert.are.equal("cheap_shot", pick(rogue("Combat", 26, { prepull = true, stealthed = true })).actionName)
-        assert.are.equal(nil, pick(rogue("Combat", 26, { prepull = true, instance = "party", group = 5 })).actionName)
+        assert.are.equal(
+            "stealth",
+            pick(rogue("Combat", 26, { prepull = true, instance = "party", group = 5 })).actionName
+        )
     end)
 
     it("offers a finisher at full points in Stealth and prompts Attack after Stealth ends", function()
         for _, spec in ipairs({ "Assassination", "Combat", "Subtlety" }) do
-            local o = { prepull = true, stealthed = true, attack = false, spells = { 6603 }, points = 5 }
+            local o = {
+                prepull = true,
+                stealthed = true,
+                stealthUsable = false,
+                attack = false,
+                spells = { 6603 },
+                points = 5,
+            }
             local H = rogue(spec, 20, o)
             assert.are.equal("eviscerate", pick(H).actionName, spec)
             H.ctl.stealthed = false
@@ -105,7 +115,7 @@ describe("Rogue PvE priorities", function()
     end)
 
     it("prompts Attack only with an eligible target and the current spell explicitly off", function()
-        local o = { spells = { 6603 }, attack = false, prepull = true }
+        local o = { spells = { 6603 }, attack = false, prepull = true, stealthUsable = false }
         local H = rogue("Combat", 1, o)
         assert.are.equal("auto_attack", pick(H).actionName)
         local out = H.Hekili.Engine.Output.Primary
@@ -157,7 +167,7 @@ describe("Rogue PvE priorities", function()
     end)
 
     it("offers poison for an empty equipped hand before combat and skips it in combat", function()
-        local o = { prepull = true, poison = true }
+        local o = { prepull = true, poison = true, noTarget = true }
         local H = rogue("Combat", 20, o)
         H.Hekili:FireToggle("potions", "on")
         local main = pick(H)
@@ -168,6 +178,7 @@ describe("Rogue PvE priorities", function()
         H = rogue("Combat", 20, o)
         H.Hekili:FireToggle("potions", "on")
         assert.are.equal("Off Hand", pick(H).label)
+        o.noTarget, o.stealthUsable = false, false
         o.kind, o.deadly = "elite", true
         H = rogue("Combat", 30, o)
         H.Hekili:FireToggle("potions", "on")

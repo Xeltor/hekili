@@ -90,13 +90,17 @@ function ns.UI.Resolve( d, conf, out, now )
 
         if def and exact_time and not rec.targetSwap then
             local name = def.rangeSpell or def.itemSpellName or def.actualName or def.name
-            r.inRange = not ( hostile and name and LSR.IsSpellInRange( name, "target" ) == 0 )
-
             local _, unusable
-            if def.itemCd or rec.item then
-                unusable = not IsUsableItem( def.itemCd or rec.item )
+            if rawget( def, "exactRank" ) then
+                r.inRange = not ( hostile and Facade.SpellRankInRange( rec.actionID, "target" ) == false )
+                _, unusable = Facade.SpellRankUsable( rec.actionID )
             else
-                _, unusable = IsUsableSpell( def.actualName or def.name )
+                r.inRange = not ( hostile and name and LSR.IsSpellInRange( name, "target" ) == 0 )
+                if def.itemCd or rec.item then
+                    unusable = not IsUsableItem( def.itemCd or rec.item )
+                else
+                    _, unusable = IsUsableSpell( def.actualName or def.name )
+                end
             end
             r.usable = not unusable
 

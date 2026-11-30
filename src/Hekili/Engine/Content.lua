@@ -79,7 +79,8 @@ local format = string.format
 -- 21 (2026-11-26, lane 6, L1827): spec:RegisterTotemSlots and a resource meta's `onTarget`, `rest` and `points`, which
 -- the core no longer guesses from key names: an older core raises on the call, and this core gives an older pack's
 -- combo points no target binding, its energy and mana no rest at the maximum and its element names no slot.
-local CONTENT_API = 21
+-- 22: exactRank variants can recommend a particular trained spell rank with its own action-bar binding.
+local CONTENT_API = 22
 
 local done, notice = false, nil
 

@@ -25,7 +25,7 @@ end
 
 describe("Protection's start-autoattack reminder", function()
     it("starts swinging before spending opening Rage on Battle Shout", function()
-        local H = boot(10, { noBattleShout = true })
+        local H = boot(10, { noBattleShout = true, shieldBlock = true })
         assert.are.equal("auto_attack", read(H, 0.2))
         local out = H.Hekili.Engine.Output.Primary
         assert.are.equal(6603, out.recs[1].actionID)

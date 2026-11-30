@@ -47,16 +47,20 @@
 -- the Heroic Strike queue (25286 Tag 1) is an aura the client never shows; the main hand's 2.1 s period (the log's
 -- first two main-hand swings are 4.2 s apart: Heroic Strike replaced one).
 -- Automatic cooldowns (rule 13): cd_trinkets's castAllStatBuffCooldowns cast nothing in the log: no lines.
--- Icy Veins' Forever Fury leveling guide (November 16, 2026) uses Battle Stance and Rend before
--- Whirlwind, then Berserker Stance and the trained direct attacks. The raid build keeps its WoWSims weaves.
+-- Wowhead's Forever Fury leveling priority (Babyhoof): Battle Stance, a full-duration Rend, and
+-- a separate attack order for packs. The translated WoWSims priority runs on sustained encounters.
 local field = "warrior_field&warrior_attack_target&combat>0"
 local melee = field .. "&target.within5&!target.outside5"
+local area = field .. "&target.within8&!target.outside8"
+local single = melee .. "&warrior_nearby_enemies<=1"
+local pack = melee .. "&warrior_nearby_enemies>1"
+local heroic = melee
+    .. "&(fury_cleave_targets<=1|!action.cleave.known|action.cleave.disabled)"
+    .. "&rage.lo>=action.heroic_strike.cost+fury_heroic_reserve"
 local interrupt = "warrior_pvp_interrupt|(arms_pve_target&warrior_attack_target&combat>0"
     .. "&target.within5&!target.outside5&debuff.casting.up&debuff.casting.v2=0&pve_priority_interrupt)"
 local burst = "!warrior_field|(" .. melee .. "&(warrior_durable|warrior_nearby_enemies>1))"
-local healingSpent = "(!talent.gore_drinker.enabled|buff.gore_drinker.down)"
-local holdBattle = "(fury_whirlwind_available&fury_overpower_opportunity&fury_overpower_window)"
-local battle = "action.battle_stance.known&(!action.battle_stance.known|buff.battle_stance.up)"
+local hiddenHealth = "(!health.known|!health.readable)&combat>0"
 
 return require("tools.wowsims.warrior_dps")({
     class = "WARRIOR",
@@ -89,8 +93,9 @@ return require("tools.wowsims.warrior_dps")({
     -- player-facing lines of the in-game description (the user's audit rulings, 2026-10-21)
     notes = {
         "Cooldowns toggle hides: Death Wish, Recklessness (also behind its pack setting, off by default), Sweeping Strikes and the racials (Blood Fury, Berserking, Eureka, Elune's Light).",
-        "Before Whirlwind, use Rend and low-Rage Overpower. After training Whirlwind, favor Berserker Stance. Take a low-Rage Overpower window when the switch retains your Rage and your main attacks have to wait.",
-        "During nonraid pulls, save Sunder Armor for durable targets and stagger health-spending Rage abilities with Gore Drinker healing.",
+        "On leveling pulls, Battle Stance supports Overpower and Rend. Use Bloodthirst when learned and Whirlwind in Berserker Stance when the switch preserves Rage.",
+        "Maintain Sunder Armor on bosses. On one ordinary enemy, finish with Execute as soon as it is usable in melee. On tougher targets, save Execute for below 20 Rage. Above 60 Rage, queue Cleave for two enemies in melee or Heroic Strike for one. A queued swing leaves room for a trained Slam or, on a pack, Thunder Clap if the target lacks its slow.",
+        "Reckless Swings uses its health threshold on ordinary pulls. Bloodrage and Berserker Rage can trigger Gore Drinker when its healing is down.",
         "Shield Bash and Pummel follow Interrupts. Recovery items and Demoralizing Shout follow Defensives.",
     },
     executePhase = "execute_phase",
@@ -110,30 +115,30 @@ return require("tools.wowsims.warrior_dps")({
     -- improvement's 5 a rank) pays for Overpower, and Overpower is ready before the window closes. A deviation
     -- (docs/dev/wowsims-packs.md).
     guard = {
-        -- A field stance swap for Overpower should not discard Rage. The raid dance retains its own bounds.
-        battle_stance = "(!warrior_field|("
-            .. melee
-            .. "&fury_overpower_opportunity&fury_overpower_window&rage.hi<=stance_rage_limit"
-            .. "&action.berserker_stance.known&(!action.berserker_stance.known|buff.berserker_stance.up)))"
-            .. "&(!action.overpower.known|(stance_rage_kept>=action.overpower.cost"
+        -- The raid Overpower dance still needs a payable proc after switching.
+        battle_stance = "!warrior_field&(!action.overpower.known|(stance_rage_kept>=action.overpower.cost"
             .. "&cooldown.overpower.remains<buff.overpower_ready.remains))",
-        overpower_weaving = "!warrior_field|(" .. melee .. "&fury_overpower_opportunity)",
+        overpower_weaving = "!warrior_field",
         berserker_stance = "!warrior_field",
-        whirlwind = "!warrior_field|(combat>0&target.within8&!target.outside8)",
+        whirlwind = "!warrior_field",
+        bloodthirst = "!warrior_field",
+        execute = "!warrior_field",
         rend = "!warrior_field",
         sunder_armor = "!warrior_field&!warrior_pvp_target",
         death_wish = burst,
         recklessness = burst,
         cd_racials = burst,
         sweeping_strikes = "!warrior_field|(" .. melee .. "&warrior_nearby_enemies>1)",
-        heroic_strike = "!warrior_field|("
-            .. melee
-            .. "&(fury_whirlwind_available|action.bloodthirst.known)&rage.lo>=65)",
+        heroic_strike = "!warrior_field",
         cleave = "!warrior_field",
-        reckless_swings = "warrior_attack_target&(!warrior_field|(warrior_reckless_safe&" .. healingSpent .. "))",
-        bloodrage = "!warrior_field|(warrior_field_bloodrage_safe&" .. healingSpent .. ")",
-        -- Recover when below a Cleave's 25 Rage, reusing that exact observation threshold.
-        berserker_rage = "!warrior_field|(" .. field .. "&rage.lo<25&" .. healingSpent .. ")",
+        reckless_swings = "!warrior_field&warrior_attack_target",
+        bloodrage = "!warrior_field",
+        berserker_rage = "!warrior_field",
+        healthstone = "health.readable",
+        healing_potion = "health.readable",
+    },
+    levelingFirst = {
+        "battle_stance,use_off_gcd=1,if=fury_prepull_stance",
     },
     leveling = {
         "sunder_armor,if=!warrior_field&!warrior_pvp_target&warrior_attack_target&!action.bloodthirst.known&debuff.sunder_armor.stack<5",
@@ -141,84 +146,118 @@ return require("tools.wowsims.warrior_dps")({
     extra = {
         { before = "call_action_list", line = "shield_bash,if=" .. interrupt },
         { before = "call_action_list", line = "pummel,if=" .. interrupt },
+        { before = "call_action_list", line = "berserker_stance,use_off_gcd=1,if=fury_pummel_stance" },
         {
             before = "call_action_list",
-            line = "healthstone,use_off_gcd=1,display_below=30,if=!health.known&arms_pve_target&combat>0",
+            line = "healthstone,use_off_gcd=1,display_below=settings.healthstone_health,if=" .. hiddenHealth,
         },
         {
             before = "call_action_list",
-            line = "healing_potion,use_off_gcd=1,display_below=40,if=!health.known&" .. field,
+            line = "healing_potion,use_off_gcd=1,display_below=settings.healing_potion_health,if=" .. hiddenHealth,
         },
-        { before = "call_action_list", line = "victory_rush,focus=1,if=" .. melee },
+        { before = "call_action_list", line = "piercing_howl,display_below=25,if=fury_retreat" },
+        { before = "call_action_list", line = "intimidating_shout,display_below=15,if=fury_retreat&fury_lone_pursuer" },
         {
             before = "call_action_list",
+            line = "execute,if="
+                .. single
+                .. "&execute_phase&arms_short_pull&!boss&!target.is_boss&true_active_enemies=1",
+        },
+        {
+            before = "call_action_list",
+            line = "sunder_armor,if="
+                .. melee
+                .. "&target.is_boss&(debuff.sunder_armor.stack<5|debuff.sunder_armor.remains<=3)",
+        },
+        {
+            before = "call_action_list",
+            line = "reckless_swings,display_below=100,if=" .. melee .. "&fury_reckless_window",
+        },
+        -- After eligible offensive cooldowns, service the single-target or pack priority for the current pull.
+        { before = "whirlwind", translated = true, line = "bloodthirst,if=" .. melee },
+        { before = "whirlwind", translated = true, line = "victory_rush,focus=1,if=" .. single },
+        { before = "whirlwind", translated = true, line = "overpower,focus=1,if=" .. melee },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "battle_stance,use_off_gcd=1,focus=1,if="
+                .. melee
+                .. "&buff.berserker_stance.up&fury_overpower_window&rage.hi<=stance_rage_limit"
+                .. "&stance_rage_kept>=action.overpower.cost&cooldown.overpower.remains<buff.overpower_ready.remains",
+        },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "whirlwind,if=" .. area .. "&rage.lo>60",
+        },
+        { before = "whirlwind", translated = true, line = "victory_rush,focus=1,if=" .. pack .. "&rage.lo>60" },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "cleave,use_off_gcd=1,focus=2,if=" .. melee .. "&fury_cleave_targets>1&rage.lo>60",
+        },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "heroic_strike,use_off_gcd=1,focus=2,if=" .. heroic .. "&rage.lo>60",
+        },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "berserker_rage,if="
+                .. melee
+                .. "&buff.gore_drinker.down&(talent.gore_drinker.enabled|talent.improved_berserker_rage.enabled&rage.lo<25)",
+        },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "bloodrage,use_off_gcd=1,display_below=100,if=" .. melee .. "&buff.gore_drinker.down&rage.lo<=25",
+        },
+        {
+            before = "whirlwind",
+            translated = true,
             line = "demoralizing_shout,if="
                 .. field
                 .. "&toggle.defensives&target.is_targeting_player&debuff.casting.down&!execute_phase"
-                .. "&target.within10&!target.outside10&(warrior_durable|warrior_nearby_enemies>1)&debuff.demoralizing_shout.down",
+                .. "&target.within10&!target.outside10&fury_shout_worthwhile&debuff.demoralizing_shout.down",
+        },
+        { before = "whirlwind", translated = true, line = "whirlwind,if=" .. area },
+        {
+            before = "whirlwind",
+            translated = true,
+            line = "berserker_stance,use_off_gcd=1,if=" .. area .. "&fury_whirlwind_stance",
         },
         {
-            before = "call_action_list",
+            before = "whirlwind",
+            translated = true,
+            line = "rend,focus=2,if=" .. single .. "&fury_maintains_rend&fury_rend_worthwhile&debuff.rend.down",
+        },
+        { before = "whirlwind", translated = true, line = "execute,if=" .. single .. "&execute_phase&rage.hi<20" },
+        { before = "whirlwind", translated = true, line = "victory_rush,focus=1,if=" .. pack },
+        {
+            before = "whirlwind",
+            translated = true,
             line = "thunder_clap,if="
-                .. field
-                .. "&!fury_whirlwind_available&target.within8&!target.outside8&warrior_nearby_enemies>1"
-                .. "&!fury_wait_for_bash",
-        },
-        -- Shift immediately if the swap keeps all confirmed Rage. With excess Rage, take an available
-        -- Bloodthirst or Execute in Battle Stance before shifting to gain access to Whirlwind.
-        {
-            before = "call_action_list",
-            line = "berserker_stance,use_off_gcd=1,if="
-                .. field
-                .. "&fury_whirlwind_available&"
-                .. battle
-                .. "&!execute_phase&rage.lo<=stance_rage_kept&!"
-                .. holdBattle,
+                .. area
+                .. "&warrior_nearby_enemies>1&debuff.thunder_clap.down&!fury_wait_for_bash&fury_filler_rage>=action.thunder_clap.cost"
+                .. "&(!fury_whirlwind_available|(!fury_whirlwind_stance&fury_filler_rage>=action.thunder_clap.cost+fury_gcd_reserve))",
         },
         {
-            before = "execute",
-            line = "whirlwind,if=" .. field .. "&target.within8&!target.outside8&(!execute_phase|warrior_durable)",
-        },
-        { before = "execute", line = "bloodthirst,if=" .. melee .. "&(!execute_phase|warrior_durable)" },
-        {
-            before = "heroic_strike",
-            line = "berserker_stance,use_off_gcd=1,if="
-                .. field
-                .. "&fury_whirlwind_available&"
-                .. battle
-                .. "&!"
-                .. holdBattle,
+            before = "whirlwind",
+            translated = true,
+            line = "battle_stance,use_off_gcd=1,if="
+                .. single
+                .. "&buff.berserker_stance.up&rage.hi<=stance_rage_limit&!execute_phase",
         },
         {
-            before = "heroic_strike",
-            line = "cleave,use_off_gcd=1,focus=2,if="
+            before = "whirlwind",
+            translated = true,
+            line = "slam,if="
                 .. melee
-                .. "&warrior_nearby_enemies>1&rage.lo>=40&(!fury_whirlwind_available|rage.lo>=65)",
+                .. "&!moving&fury_filler_rage>=action.slam.cost+fury_gcd_reserve"
+                .. "&(talent.improved_slam.rank=2|(mainhand_speed>0&mainhand_remains>=mainhand_speed-0.3))",
         },
-        {
-            before = "heroic_strike",
-            line = "rend,focus=2,if="
-                .. melee
-                .. "&"
-                .. battle
-                .. "&settings.wowsims_rend_weave&!fury_whirlwind_available&!arms_skip_rend&!execute_phase&debuff.rend.down",
-        },
-        {
-            before = "heroic_strike",
-            line = "sunder_armor,if="
-                .. melee
-                .. "&!execute_phase&((warrior_durable&debuff.sunder_armor.stack<5)|"
-                .. "warrior_sustained_target&!fury_whirlwind_available&(debuff.sunder_armor.stack<2|debuff.sunder_armor.remains<=3))"
-                .. "&rage.lo>=action.sunder_armor.cost+fury_sunder_reserve",
-        },
-        {
-            before = "heroic_strike",
-            line = "heroic_strike,use_off_gcd=1,focus=2,if="
-                .. melee
-                .. "&!fury_whirlwind_available&!action.bloodthirst.known&!execute_phase&warrior_nearby_enemies<=1"
-                .. "&(!action.rend.known|(!fury_maintains_rend|debuff.rend.remains>gcd.max))"
-                .. "&rage.lo>=action.heroic_strike.cost+fury_heroic_reserve",
-        },
+        { before = "whirlwind", translated = true, line = "heroic_strike,use_off_gcd=1,focus=2,if=" .. heroic },
         -- The kill window is absent in the simulator. Preserve its original placement on sustained fights.
         {
             before = "bloodthirst",

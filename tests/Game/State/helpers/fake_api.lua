@@ -221,6 +221,7 @@ function M.new()
         classID = 0, -- UnitClass's third return
         unitClass = {}, -- [unit] = UnitClass's token for a unit other than the player (unset: the player's class)
         roles = {}, -- [unit] = UnitGroupRolesAssigned (unset: "NONE")
+        raidMarks = {}, -- [unit] = selected raid target marker (5 is moon)
         specID = nil, -- C_SpecializationInfo.GetSpecializationInfo(1)'s ID (nil: no specialization)
         powerType = { 0, "MANA" }, -- UnitPowerType("player")
         role = "DAMAGER",
@@ -684,6 +685,9 @@ function M.new()
     end
     function api.UnitGroupRolesAssigned(unit)
         return ctl.groupRoles[unit] or ctl.roles[unit] or "NONE"
+    end
+    function api.GetRaidTargetIndex(unit)
+        return ctl.raidMarks[unit]
     end
     function api.UnitRace() -- ctl.race: the race token (the second return), e.g. the harness character's
         return ctl.race or "Race", ctl.race or "Race", 1
@@ -1374,6 +1378,7 @@ function M.new()
     function C.GetSpellDescription()
         return ""
     end
+    C.GetSpellSubtext = none
     C.GetSpellCharges, C.RequestLoadSpellData, C.IsSpellPassive, C.IsSpellHelpful = none, none, no, no
     C.GetSpellCooldownDuration = none -- MayReturnNothing: the fake client has no duration objects (display class)
     function C.IsSpellHarmful()

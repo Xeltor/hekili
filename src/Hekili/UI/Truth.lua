@@ -113,7 +113,7 @@ local function clearOv( ov )
     reset( ov.mark, false, 0, 0, 0 )
     if ov.cd then ov.cd:Hide() end
     if ov.cdShown then ov.b.Cooldown:Show() end
-    ov.spell, ov.press, ov.charged = 0, false, false
+    ov.spell, ov.press, ov.charged, ov.exactRank = 0, false, false, false
     ov.real, ov.dur, ov.cdShown, ov.dirty, ov.hid = false, nil, false, false, false
 end
 
@@ -212,11 +212,14 @@ function Truth.Draw( d, conf, out )
         if rec and rec.actionName and rec.exact_time and not rec.item and ( rec.actionID or 0 ) > 0 then spell = rec.actionID end
         -- spell > 0: a published spell record (i within out.count); a slot past it keeps a stale resolved glow
         ov.glow = conf.truth.confirm and spell > 0 and ( press or b.isFocus == true ) and d.resolved[ i ].glow or false
-        if spell ~= ov.spell then
+        local def = spell > 0 and abilities[ rec.actionName ]
+        local exact = def and rawget( def, "exactRank" ) or false
+        if spell ~= ov.spell or exact ~= ov.exactRank then
             -- only a spell change shows its state undebounced; a press-only change keeps the settle (no blink)
-            ov.spell = spell
-            ov.charged = spell > 0 and charged( abilities[ rec.actionName ] )
-            ov.usable = spell == 0 or ( C_Spell.IsSpellUsable( spell ) ) and true or false
+            ov.spell, ov.exactRank = spell, exact
+            ov.charged = spell > 0 and charged( def )
+            local usable = exact and Facade.SpellRankUsable or C_Spell.IsSpellUsable
+            ov.usable = spell == 0 or ( usable( spell ) ) and true or false
             local now = Facade.GetTime()
             reset( ov.dim, ov.usable, now, out.version, out.acts )
             reset( ov.mark, ov.glow and ov.usable, now, out.version, out.acts )
@@ -243,7 +246,8 @@ function Truth.OnGameEvent( d, conf, event, ... )
         for c = 1, #set do
             local ov = set[ c ]
             if ov.spell > 0 then
-                ov.usable = ( C_Spell.IsSpellUsable( ov.spell ) ) and true or false
+                local usable = ov.exactRank and Facade.SpellRankUsable or C_Spell.IsSpellUsable
+                ov.usable = ( usable( ov.spell ) ) and true or false
                 settle( ov.dim, ov.usable, now, out.version, out.acts )
                 settle( ov.mark, ov.glow and ov.usable, now, out.version, out.acts )
                 applyDim( ov, conf )
@@ -423,6 +427,7 @@ function Truth.DrawUpkeep( d, out, conf, upkeep, now )
         if button.texCoords then layer.icon:SetTexCoord( unpack( button.texCoords ) )
         else layer.icon:SetTexCoord( button.Texture:GetTexCoord() ) end
     end
+    Hekili:SetRankBadge( layer, rec.actionName, layer.icon )
     d.style.DrawHealthCueDetails( layer, button, layer, conf, changed )
     layer:Show()
 end
@@ -500,6 +505,7 @@ function Truth.DrawHealthCue( d, out, conf, allowed )
                 layer:Show()
                 changed = true
             end
+            Hekili:SetRankBadge( layer, choice.action, layer.icon )
             d.style.DrawHealthCueDetails( layer, button, choice, conf, changed )
         end
     end

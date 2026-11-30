@@ -1,7 +1,7 @@
 -- Class packs share an event-driven view of the control effects that affect their abilities.
 local Client = Hekili.Client
 local class = Client.UnitClassBase("player")
-if class ~= "ROGUE" and class ~= "WARLOCK" and class ~= "PALADIN" then
+if class ~= "ROGUE" and class ~= "WARLOCK" and class ~= "PALADIN" and class ~= "MAGE" then
     return
 end
 

@@ -134,7 +134,7 @@ end
 -- health reads full, so an unguarded line (`health.pct>80`, or a `|` branch beside the term) passes on no reading.
 -- `s`: a condition, or a whole APL line (`actions=x,if=...`: its `if=` is the condition). Guarded: the condition is
 -- `health.known&R`, R one group or free of a top-level `|`, or `(G)&T` with G guarded and T free of a top-level `|`.
--- Reads: `health.<field>` but `health.known` (not another unit's `<unit>.health.`), and the other names of the
+-- Reads: `health.<field>` except the availability flags `known` and `readable` (not another unit's `<unit>.health.`), and the other names of the
 -- player's health (State.lua): `stat.health`, `stat.health_pct`, `stat.maximum_health` (the `health.max` read),
 -- `group_health` (the player's with the party's), `raid_health` (its twin in the state's list), `at_risk`.
 -- Allocates: load only (gsub/sub on the text).
@@ -149,7 +149,7 @@ local ALIASES = {
 
 local function readsHealth(t)
     for field in t:gmatch("[^%w_.]health%.([%a_][%w_]*)") do
-        if field ~= "known" then
+        if field ~= "known" and field ~= "readable" then
             return true
         end
     end

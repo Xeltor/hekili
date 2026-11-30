@@ -115,8 +115,9 @@ through it.
 - Read it in a subscriber, or between publishes. Records are reused: copy a field you need to keep.
 
 **`Engine.Output.status`**: the engine's own record, published once (`count` is 1) when one of its fields changes:
-`combat`, `combatStart` (0 out of combat), `numTargets`, `specID`, `specKey`, `specName`, `packName`. Combat, target
-count, spec and pack are read here and nowhere else.
+`combat`, `combatStart` (0 out of combat), `pullTargetRevision`, `numTargets`, `specID`, `specKey`, `specName`, `packName`.
+While an opening projectile travels to the selected enemy before combat, `pullTargetRevision` holds that target's
+revision. Otherwise it is false. Combat, target count, spec and pack are read here and nowhere else.
 
 **`Engine.Subscribe(name, fn, passive, needs)`** returns true, or false when the display's 4 outside slots are full. `fn(name, version,
 output)` runs after each publish of `name` (`name` may be `"status"`). Subscribing the same `fn` again only updates its
@@ -707,9 +708,12 @@ lists the health cues that may appear when combat or target visibility normally 
 threshold uses readable player health. Its combat cues can use the client's protected health curves.
 The optional `upkeep` entry identifies a personal buff by action and spell ranks. When a trained buff is
 missing, a combat-only Primary can show it once the rotation selects it as the next usable action.
+An upkeep entry can supply `eligible()` to limit when the hidden display subscribes. Fury checks
+the current stance and whether the Warrior is between pulls.
 Version 19 adds `Shared:RegisterPriorityInterrupts`, which registers a Forever NPC and spell catalog and the
 state expressions that use it. Interrupt actions declare their range and stopping requirements in the class packs.
 Version 20 adds shared settings, per-spec health sliders and ability variants that inherit the original spell’s keybind.
+Version 22 adds exact-rank actions and a range query for a specified spell rank. A caller of `Hekili.Client.UnitHasObservedDebuff` can request the observed aura expiration time as a second return value. It receives a time only when the client exposes it. The tank recovery observer can identify a distinct live nameplate through the selected target’s remembered identity.
 `tests/Forever/content_spec.lua` checks the TOCs and the constant agree.
 
 Protection Warrior and Paladin supply the observer with their class’s range probes and spells that can recover
@@ -763,7 +767,14 @@ and toggle; the original keeps the spell's IDs, its name and the belief's record
 `Tracked.lua`), the options list shows the variant with its toggle's name, and the pack sets each key's cooldown in
 the other's handler (Warlock `death_coil_defensive`, Mage `ice_barrier_defensive`, Shaman `earth_shock_interrupt`).
 A bar holds the spell once, as the original, so the variant joins the original's `bind`: it shows the original's
-keybind and glows its button.
+keybind and glows its button. An exact-rank variant adds `exactRank = true` and the rank’s spell ID. Its
+recommendation uses that rank’s cost and binding, which lets a player put two ranks of the same spell on separate
+buttons. The variant's rank number comes from its ID's position in the family's rank list. Classic and Timeline
+draw that number and a translucent tint under the cooldown swipe. Addons that preview recommendations can use
+`Hekili:SetRankBadge(frame, action, icon)` with the native icon or a texture override. Both ranks bind to native
+spell buttons on the active main page or a fixed bar. A spell with `highestRank = true` binds to the highest
+trained rank even when it has no downranked variant. Calibration helpers can check the actual binding with
+`Hekili:BindingCastsRecommendedRank(action, rawKey)` using WoW's key format, such as `CTRL-1`.
 A separate display whose active priority has no line for it is not walked (`Engine/Sim/Core.lua` `packHasLine`, read
 every update: an entry, not switched off, whose ability's toggle, the player's per-ability choice first, is the
 display's filter and which the player has not disabled; the engine's internal verbs, `use_items` among them, count for

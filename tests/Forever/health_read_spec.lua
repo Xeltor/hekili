@@ -81,6 +81,28 @@ describe("a player health read in a priority", function()
     end)
 end)
 
+describe("the simulated player's health at display reset", function()
+    it("uses a fresh pair before the next belief poll and scales hidden health with the same maximum", function()
+        local H = headless.new({ character = dlw.Guardian.character(), pack = dlw.Guardian.PACK })
+        local state, ctl = H.Hekili.State, H.ctl
+        ctl.unitHealth.player, ctl.unitHealthMax.player = 250, 1000
+        assert(headless.cycle(H, ctl.now + 1))
+        local function reset(display, current, maximum)
+            ctl.unitHealth.player, ctl.unitHealthMax.player = current, maximum
+            state.reset(display)
+            local hp = state.health
+            return { hp.actual, hp.max, hp.pct, hp.readable }
+        end
+        for _, display in ipairs({ "Primary", "Defensives" }) do
+            assert.are.same({ 1300, 1300, 100, true }, reset(display, 1300, 1300))
+            assert.are.same({ 325, 1300, 25, false }, reset(display, fake.SECRET, 1300))
+            assert.are.same({ 260, 1300, 20, true }, reset(display, 260, 1300))
+            assert.are.same({ 250, 1000, 25, false }, reset(display, 260, fake.SECRET))
+        end
+        assert.are.same({}, H.errors)
+    end)
+end)
+
 -- Lane B3: the band source (Sources/Bands.lua) on the harness's fake library (fake_lhv.lua, in the instance's LibStub as
 -- the loop's bands arms install it); the band answers 11 frames after the watch, a change 2 frames after it fires.
 describe("a player health read in a priority, with the hidden-value band (lane B3)", function()
@@ -129,6 +151,8 @@ describe("a player health read in a priority, with the hidden-value band (lane B
         H.ctl.Fire("PLAYER_REGEN_DISABLED")
         push(455)
         assert.are.same({ true, 45.5 }, { frames(3) })
+        assert.is_true(H.Hekili.State.health.known)
+        assert.is_false(H.Hekili.State.health.readable)
         push(505) -- a heal
         assert.are.same({ false, 50.5 }, { frames(3) })
         push(495)

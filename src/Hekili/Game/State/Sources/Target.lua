@@ -284,6 +284,43 @@ local function same(castGUID, spellID, cast, spell)
     end
     return cast == nil and spellID == spell
 end
+
+-- A named spell sent through a focus or mouseover macro can leave a different mob selected.
+-- An indistinguishable alternate recipient cannot establish a pull on that selected mob.
+local function possibleRecipient(api, unit, name)
+    local exists = api.UnitExists(unit)
+    if api.issecretvalue(exists) then
+        return true
+    end
+    if
+        not exists
+        or Plain(api, api.UnitIsUnit(unit, "target")) == true
+        or Plain(api, api.UnitCanAttack("player", unit)) == false
+    then
+        return false
+    end
+    local other = Plain(api, api.UnitName(unit))
+    return other == nil or other == name
+end
+
+function I.PullRecipientGeneration(api, name, targetGUID)
+    local slot = I.targetSlot
+    local key = guid[slot]
+    if not key or key == "" or (targetGUID and key ~= targetGUID) or (not targetGUID and type(key) ~= "number") then
+        return
+    end
+    if
+        type(name) == "string"
+        and name ~= ""
+        and name == Plain(api, api.UnitName("target"))
+        and (targetGUID or plateID[plateOfTarget(api)] == key)
+        and not possibleRecipient(api, "focus", name)
+        and not possibleRecipient(api, "mouseover", name)
+    then
+        return generation[slot]
+    end
+end
+
 S.On("UNIT_SPELLCAST_SENT", "player", function(api, t, unit, _, castGUID, spellID)
     if unit == "player" then
         local s = I.targetSlot

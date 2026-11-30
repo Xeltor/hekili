@@ -687,6 +687,7 @@ local function assign( d, T, tl, conf, out, now, combat )
         if ability then
             local queued = i > 1
             ns.UI.SetRecTexture( b.Texture, r ) -- the APL line's icon= first (a style may ignore it)
+            local rank = Hekili:SetRankBadge( b, action, b.Texture )
             b.Label:SetText( r.label )
             local indicator = r.indicator
             local showIndicator = ind.enabled and ( not queued or ind.queued )
@@ -697,7 +698,7 @@ local function assign( d, T, tl, conf, out, now, combat )
             else
                 b.Icon:Hide()
             end
-            if ( r.caption and cap.enabled or abilities[ action ].caption ) and ( not queued or cap.queued ) then
+            if r.caption ~= rank and ( r.caption and cap.enabled or abilities[ action ].caption ) and ( not queued or cap.queued ) then
                 b.Caption:SetText( r.caption )
             else
                 b.Caption:SetText( nil )
@@ -722,8 +723,10 @@ local function assign( d, T, tl, conf, out, now, combat )
                     local t = b.Alts[ k ]
                     if show and k <= list.n and k <= a.max then
                         t:SetTexture( list[ k ].texture )
+                        Hekili:SetRankBadge( b, list[ k ].actionName, t )
                         t:Show()
                     else
+                        Hekili:SetRankBadge( b, nil, t )
                         t:Hide()
                     end
                 end
@@ -968,6 +971,10 @@ function Timeline.Clear( d )
     for _, b in ipairs( T.cells ) do
         glowOff( b )
         readyGlow( b, false )
+        Hekili:SetRankBadge( b, nil, b.Texture )
+        if b.Alts then
+            for _, t in ipairs( b.Alts ) do Hekili:SetRankBadge( b, nil, t ) end
+        end
         b.Action, b.Ability, b.ExactTime, b.Key, b.cdAction = nil, nil, nil, nil, nil
         b.recIndex, b.isFocus = 0, false
     end

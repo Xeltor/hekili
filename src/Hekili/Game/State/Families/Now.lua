@@ -1059,7 +1059,9 @@ I.On(Obs.Crit, function(o)
     local a = o.a
     if A.onCrit[a] and A.key[a] and not A.extra[a] then
         journal = false
+        rawset(NAMES, "cast_id", o.c) -- the rank on the attributed spell ticket
         call(A.onCrit[a], a, o.t)
+        rawset(NAMES, "cast_id", 0)
         journal = true
     end
 end)

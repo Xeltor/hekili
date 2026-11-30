@@ -36,15 +36,78 @@ describe("the Protection leveling priority", function()
         assert.are.equal(0, H.Hekili.Engine.Output.Primary.recs[1].time)
     end)
 
-    it("prefers a live Revenge proc at low rage and Shield Slam when both are affordable", function()
+    it("spends a live Revenge before Shield Slam on ordinary pulls and falls back to Slam without a proc", function()
         assert.are.equal("revenge", read(warrior(14, 8, { revenge = true })))
         local talents = { [23922] = 1 }
-        assert.are.equal("revenge", read(warrior(40, 20, { talents = talents, revenge = true, demo = true })))
-        local H = warrior(40, 30, { talents = talents, revenge = true })
-        H.Hekili:FireToggle("defensives", "off")
-        assert.are.equal("shield_slam", read(H))
-        H = warrior(40, 30, { talents = talents, noShield = true })
+        assert.are.equal("revenge", read(warrior(40, 20, { talents = talents, revenge = true, shieldBlock = true })))
+        for _, options in ipairs({ {}, { instance = "party", group = 5, threat = 3 } }) do
+            options.talents, options.shieldBlock, options.classification = talents, true, "normal"
+            for _, level in ipairs({ 59, 60 }) do
+                options.revenge = true
+                assert.are.equal("revenge", read(warrior(level, 30, options)))
+                options.revenge = false
+                assert.are.equal("shield_slam", read(warrior(level, 30, options)))
+            end
+        end
+        local H = warrior(40, 30, { talents = talents, noShield = true })
         assert.is_not_equal("shield_slam", read(H))
+    end)
+
+    it("uses a live Revenge on healthy pulls and blocks melee to open Revenge or protect a wounded tank", function()
+        for _, options in ipairs({ {}, { instance = "party", group = 5, threat = 3 } }) do
+            options.talents, options.classification = { [23922] = 1 }, "normal"
+            for _, level in ipairs({ 59, 60 }) do
+                options.revenge, options.health = true, 1000
+                assert.are.equal("revenge", read(warrior(level, 40, options)))
+                assert.are.equal("revenge", read(warrior(level, 12, options)))
+                options.health = 500
+                assert.are.equal("shield_block", read(warrior(level, 40, options)))
+                options.revenge, options.health = false, 1000
+                assert.are.equal("shield_block", read(warrior(level, 40, options)))
+            end
+            local H = warrior(59, 40, options)
+            H.Hekili:FireToggle("defensives", "off")
+            assert.are.equal("shield_slam", read(H))
+        end
+    end)
+
+    it("opens a controlled melee pack with Thunder Clap when Revenge and Shield Block are both ready", function()
+        local H =
+            warrior(59, 40, { instance = "party", group = 5, threat = 3, revenge = true, talents = { [23922] = 1 } })
+        H.ctl.exists.nameplate1, H.ctl.exists.nameplate1target = true, true
+        H.ctl.guid.nameplate1 = "Creature-0-0-0-0-347-000003"
+        H.ctl.unitIs.nameplate1target, H.ctl.unitCombat.nameplate1 = "player", true
+        H.ctl.distance.nameplate1, H.ctl.threat.nameplate1 = 4, 3
+        H.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+        assert.are.equal("thunder_clap", read(H))
+    end)
+
+    it("keeps the previous priority on a dungeon add when the boss encounter is active or unreadable", function()
+        local options =
+            { instance = "party", group = 5, threat = 3, classification = "normal", talents = { [23922] = 1 } }
+        local H = warrior(60, 30, options)
+        for _, encounter in ipairs({ true, SECRET }) do
+            H.ctl.encounterInProgress = encounter
+            assert.are.equal("shield_slam", read(H, 0.2))
+        end
+        H.ctl.encounterInProgress = nil
+        assert.are.equal("shield_slam", read(H, 0.2))
+        H.ctl.encounterInProgress = false
+        assert.are.equal("shield_block", read(H, 0.2))
+    end)
+
+    it("retains the dungeon boss and sustained raid and dummy priorities on either side of level 60", function()
+        for _, level in ipairs({ 59, 60 }) do
+            local options = { instance = "party", group = 5, boss = true, threat = 3, talents = { [23922] = 1 } }
+            assert.are.equal("shield_slam", read(warrior(level, 30, options)))
+            options.revenge = true
+            assert.are.equal("shield_slam", read(warrior(level, 30, options)))
+            options.instance, options.group = "raid", 10
+            assert.are.equal("revenge", read(warrior(level, 30, options)))
+            options.instance, options.group, options.boss = "none", 0, false
+            options.target = "Creature-0-0-0-0-4952-000001"
+            assert.are.equal("revenge", read(warrior(level, 30, options)))
+        end
     end)
 
     it("switches to Defensive Stance in combat with a shield and uses Vanguard Charge from that stance", function()
@@ -227,8 +290,12 @@ describe("the Protection leveling priority", function()
     end)
 
     it("opens on confirmed nearby dungeon mobs even with idle or controlled enemies", function()
-        local H = warrior(60, 25, { group = 5, instance = "party", threat = 3, talents = { [23922] = 1 } })
-        H.ctl.auras.player.HELPFUL[1] = nil
+        local H = warrior(
+            60,
+            25,
+            { group = 5, instance = "party", threat = 3, talents = { [23922] = 1 }, shieldBlock = true }
+        )
+        table.remove(H.ctl.auras.player.HELPFUL, 1) -- Battle Shout expires while Shield Block remains active.
         H.Fire("UNIT_AURA", "player")
         H.ctl.exists.nameplate1 = true
         H.ctl.exists.nameplate1target = true
@@ -358,13 +425,17 @@ describe("the Protection leveling priority", function()
     it("reserves Shield Block for nearby melee pressure", function()
         local H = warrior(16, 10, { demo = true })
         assert.are.equal("shield_block", read(H))
-        for _, options in ipairs({ { creature = "elemental" }, { noShield = true }, { bashCooldown = true } }) do
-            options.demo = true
-            H = warrior(16, 10, options)
-            if options.bashCooldown then
-                cast(H, true)
-            end
-            assert.is_not_equal("shield_block", read(H, 0.2))
+        H = warrior(16, 10, { creature = "elemental", demo = true })
+        assert.is_not_equal("shield_block", read(H, 0.2), "an elemental without observed melee")
+        H = warrior(16, 10, { noShield = true, demo = true })
+        assert.is_not_equal("shield_block", read(H, 0.2), "no shield equipped")
+        H = warrior(16, 10, { bashCooldown = true, demo = true })
+        cast(H, true)
+        if read(H, 0.2) == "shield_block" then
+            local delay = H.Hekili.Engine.Output.Primary.recs[1].time
+            H.Hekili.State.reset("Primary")
+            assert.is_true(H.Hekili.State.debuff.casting.up, "the selected caster is still casting")
+            assert.is_true(delay + 0.05 >= H.Hekili.State.debuff.casting.remains, "Block must wait for the cast to end")
         end
     end)
 
@@ -373,7 +444,7 @@ describe("the Protection leveling priority", function()
             { creature = "humanoid", group = 2 },
             { creature = "humanoid", classification = "elite" },
         }) do
-            options.threat = 3
+            options.threat, options.shieldBlock = 3, true
             local H = warrior(18, 25, options)
             if options.group then
                 H.Hekili:FireToggle("mode", "aoe")
@@ -382,7 +453,7 @@ describe("the Protection leveling priority", function()
             assert.is_true(H.Hekili.State:IsKnown("disarm"))
             assert.is_false(H.Hekili.State.prot_disarm_target) -- old priorities still resolve this condition
             for _ = 1, 3 do
-                assert.are.equal(options.group and "thunder_clap" or "demoralizing_shout", read(H, 0.2))
+                assert.are.equal("thunder_clap", read(H, 0.2))
                 local out = H.Hekili.Engine.Output.Primary
                 for i = 1, out.count do
                     assert.is_not_equal("disarm", out.recs[i].actionName)
@@ -407,9 +478,9 @@ describe("the Protection leveling priority", function()
         assert.are.equal("sunder_armor", read(H))
     end)
 
-    it("opens with Demoralizing Shout on melee pulls even with raid maintenance off", function()
+    it("uses Demoralizing Shout on melee pulls with Block active even with raid maintenance off", function()
         for _, group in ipairs({ 0, 2 }) do
-            local H = warrior(16, 25, { group = group, threat = 3 })
+            local H = warrior(16, 25, { group = group, threat = 3, shieldBlock = true })
             H.ctl.unitIs.targettarget = "player"
             assert.are.equal("demoralizing_shout", read(H))
             H.Hekili:FireToggle("defensives", "off")
@@ -426,7 +497,7 @@ describe("the Protection leveling priority", function()
         read(H)
         local out = H.Hekili.Engine.Output.Primary
         assert.are.equal(1, out.healthCues.n)
-        assert.are.same({ action = "healing_potion", percent = 40, texture = 134829 }, out.healthCues[1])
+        assert.are.same({ action = "healing_potion", percent = 25, texture = 134829 }, out.healthCues[1])
         H = warrior(30, 20, { health = SECRET, talents = { [12975] = 1 }, potion = true })
         read(H)
         out = H.Hekili.Engine.Output.Primary
@@ -435,7 +506,11 @@ describe("the Protection leveling priority", function()
         H.Fire("SPELL_UPDATE_COOLDOWN")
         read(H)
         assert.are.equal("shield_wall", out.healthCues[1].action)
-        assert.are.equal("healing_potion", out.healthCues[2].action)
+        assert.are.equal(1, out.healthCues.n) -- Shield Wall covers the default potion threshold.
+        H.ctl.cooldown[871] = { isActive = true, isOnGCD = false }
+        H.Fire("SPELL_UPDATE_COOLDOWN")
+        read(H)
+        assert.are.equal("healing_potion", out.healthCues[1].action)
         H.Hekili:FireToggle("defensives", "off")
         read(H)
         assert.are.equal(0, out.healthCues.n)
@@ -450,14 +525,20 @@ describe("the Protection leveling priority", function()
             assert.are.equal(pack, H.Hekili.Engine.Output.status.packName)
         end
         local H = warrior(60, 35, { instance = "raid", talents = { [23922] = 1 }, potion = true, health = SECRET })
+        H.ctl.cooldown[871] = { isActive = true, isOnGCD = false }
+        H.Fire("SPELL_UPDATE_COOLDOWN")
         local action = read(H)
         local cues = H.Hekili.Engine.Output.Primary.healthCues
         assert.is_false(H.Hekili.State.prot_leveling)
         assert.is_false(H.Hekili.State.prot_adventuring)
         assert.is_not_equal("healing_potion", action)
+        local potion
         for i = 1, cues.n do
-            assert.is_not_equal("healing_potion", cues[i].action)
+            if cues[i].action == "healing_potion" then
+                potion = cues[i]
+            end
         end
+        assert.are.equal(25, potion and potion.percent)
         assert.is_false(H.Hekili.State.prot_threat_spend)
     end)
 

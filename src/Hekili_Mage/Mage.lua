@@ -41,6 +41,7 @@ local spec = Hekili:NewClass("MAGE", {
     specs = {
         {
             key = "arcane",
+            supportsLeveling = true,
             name = L["Arcane"],
             tree = 1,
             icon = 135932,
@@ -81,6 +82,7 @@ local ARCANE_WRATH = { 1326079, 1326080, 1326081, 1326082 } -- Forever-only, wow
 local ARCANE_WRATH_COST = { 140, 220, 305, 395 }
 local FROSTBOLT = { 116, 205, 837, 7322, 8406, 8407, 8408, 10179, 10180, 10181, 25304 }
 local FROSTBOLT_COST = { 25, 35, 50, 65, 100, 130, 160, 195, 225, 260, 290 }
+local FROSTBOLT_CHILL = { 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9 }
 local FROSTBOLT_CAST = { 1.5, 1.8, 2.2, 2.6, 3, 3, 3, 3, 3, 3, 3 }
 local FIREBALL = { 133, 143, 145, 3140, 8400, 8401, 8402, 10148, 10149, 10150, 10151, 25306 }
 local FIREBALL_COST = { 30, 45, 65, 95, 140, 185, 220, 260, 305, 350, 395, 410 }
@@ -93,6 +95,8 @@ local PYROBLAST_COST = { 125, 150, 195, 240, 285, 335, 385, 440 }
 -- Forever spell a Mage learns (research §0) and is not registered.
 local FIRE_BLAST = { 2136, 2137, 2138, 8412, 8413, 10197, 10199 }
 local FIRE_BLAST_COST = { 40, 75, 115, 165, 220, 280, 340 }
+-- Lower end of the trainer-level damage roll, before spellpower, crits or resists (WoWSims's pinned spell data).
+local FIRE_BLAST_MIN = { 24, 52, 90, 148, 215, 303, 402 }
 local FROSTFIRE_BOLT = { 401502, 1237312, 1237313 }
 local FROSTFIRE_BOLT_COST = { 205, 285, 370 }
 -- Frost's (the DB2's ranks and costs; Ice Lance's and Ice Barrier's ladders as wowsims's spell data lists them).
@@ -133,6 +137,460 @@ local function knows(ids)
     end
 end
 
+local function plain(value)
+    if not Facade.issecretvalue(value) then
+        return value
+    end
+end
+
+local function mageInstance()
+    local _, instance = Facade.IsInInstance()
+    return plain(instance)
+end
+
+local function sustainedTarget(instance)
+    return state.target.is_dummy or instance == "raid" or state.level >= 60 and (state.boss or state.target.is_boss)
+end
+
+local function attackableTarget(allowControl)
+    return plain(Facade.UnitIsDeadOrGhost("player")) == false
+        and plain(Facade.UnitExists("target")) == true
+        and plain(Facade.UnitCanAttack("player", "target")) == true
+        and plain(Facade.UnitIsDeadOrGhost("target")) == false
+        and not state.mage_incapacitated
+        and (allowControl or not state.mage_leveling_hold_cc)
+end
+
+local function attackableNPC(allowControl)
+    return plain(Facade.UnitIsPlayer("target")) == false and attackableTarget(allowControl)
+end
+
+local function groupEngaged()
+    return Facade.TargetInPlayerCombat() == true
+end
+
+spec:RegisterStateExpr("mage_leveling_damage", function()
+    local instance = mageInstance()
+    if instance ~= "none" and instance ~= "party" and instance ~= "scenario" then
+        return false
+    end
+    if not attackableNPC() or sustainedTarget(instance) then
+        return false
+    end
+    return groupEngaged()
+        or instance == "none"
+            and (state.combat == 0 or state.false_start > 0)
+            and plain(Facade.UnitAffectingCombat("target")) == false
+end)
+
+spec:RegisterStateExpr("mage_leveling_sustained", function()
+    local instance = mageInstance()
+    -- This PvE guide leaves active player combat and battleground objectives on the regular Arcane priority.
+    local playerTarget = plain(Facade.UnitIsPlayer("target"))
+    if playerTarget == true or instance == "pvp" or instance == "arena" then
+        return (instance == "none" or instance == "pvp" or instance == "arena")
+            and playerTarget ~= nil
+            and attackableTarget()
+            and state.combat > 0
+            and plain(Facade.UnitAffectingCombat("target")) == true
+    end
+    if instance ~= "none" and instance ~= "party" and instance ~= "raid" and instance ~= "scenario" then
+        return false
+    end
+    if not attackableNPC() or not sustainedTarget(instance) then
+        return false
+    end
+    if instance == "party" or instance == "scenario" then
+        return target.is_dummy
+            or groupEngaged()
+            or state.encounter and plain(Facade.UnitAffectingCombat("target")) == true
+    end
+    return target.is_dummy
+        or target.is_boss
+        or groupEngaged()
+        or instance == "raid" and state.combat > 0 and plain(Facade.UnitAffectingCombat("target")) == true
+end)
+
+spec:RegisterStateExpr("mage_leveling_opener", function()
+    return time == 0 and not Facade.TargetPullInFlight() and state.mage_leveling_damage
+end)
+
+spec:RegisterStateExpr("mage_leveling_spell_in_range", function()
+    if state.this_action == "frostbolt_rank_1" then
+        return Facade.SpellRankInRange(116, "target") == true
+    end
+    return plain(Facade.C_Spell.IsSpellInRange(action[state.this_action].id, "target")) == true
+end)
+
+spec:RegisterStateExpr("mage_leveling_slow", function()
+    -- A pursuing enemy targeting the Mage is a reason to slow it. A caster at range or a mob on the tank is not.
+    local speed = plain(Facade.GetUnitSpeed("target"))
+    return target.is_targeting_player
+        and type(speed) == "number"
+        and speed > 0
+        and debuff.casting.down
+        and debuff.frostbolt_slow.down
+        and not target.is_boss
+end)
+
+spec:RegisterStateExpr("mage_leveling_burst", function()
+    local kind = plain(Facade.UnitClassification("target"))
+    return time > 0 and (target.is_boss or kind == "elite" or kind == "rareelite") and not state.mage_leveling_finisher
+end)
+
+spec:RegisterStateExpr("mage_leveling_wrath_ready", function()
+    return action.arcane_wrath.known
+        and not action.arcane_wrath.disabled
+        and state.cooldown.arcane_wrath.ready
+        and not locked_out_arcane
+        and state.mana.lo >= action.arcane_wrath.cost
+        and plain(Facade.C_Spell.IsSpellInRange(ARCANE_WRATH[1], "target")) == true
+end)
+
+spec:RegisterStateExpr("mage_leveling_can_fish", function()
+    return (talent.missile_barrage.enabled or talent.arcane_concentration.enabled)
+        and action.arcane_missiles.known
+        and not action.arcane_missiles.disabled
+        and not locked_out_arcane
+        and plain(Facade.C_Spell.IsSpellInRange(ARCANE_MISSILES[1], "target")) == true
+end)
+
+-- Both Shoot and the triggered Arcane Missiles (7268–25346) fly at 20 yd/s. Both range checks cap at 30 yd.
+local finishWindow = 3
+local min = math.min
+-- Choose the first spell against the target's current death estimate. The GCD delays the
+-- button, but it is not evidence that the target lost health or that a wand shot fired.
+-- Later queue slots still use the remaining lifetime at their predicted cast time.
+local function finishingLifetime()
+    return state.index == 1 and state.target.real_ttd or state.target.time_to_die
+end
+
+local function projectileTravel()
+    local _, upper = Facade.LibRangeCheck:GetRange("target")
+    return min(upper or 30, 30) / 20
+end
+
+local function lowNormalTarget()
+    -- Only use a health fraction alone when the target is an ordinary mob and its death clock is unknown.
+    if
+        state.target.real_ttd ~= 3600
+        or state.target.is_boss
+        or plain(Facade.UnitClassification("target")) ~= "normal"
+    then
+        return false
+    end
+    local upper = Facade.TargetHealthUpperFraction()
+    return upper ~= nil and upper > 0 and upper <= 0.03
+end
+
+-- Barrage halves the interval between missiles at every rank. Each tick still has to reach the target.
+local function freeMissilesFit(window, ticks)
+    local barrage = state.buff.missile_barrage.up
+    if
+        not (barrage or state.buff.clearcasting.up)
+        or state.moving
+        or state.locked_out_arcane
+        or not state.action.arcane_missiles.known
+        or state.action.arcane_missiles.disabled
+        or plain(Facade.C_Spell.IsSpellInRange(ARCANE_MISSILES[1], "target")) ~= true
+    then
+        return false
+    end
+    return ticks * (barrage and 0.5 or 1) * state.haste + projectileTravel() <= window
+end
+spec:RegisterStateExpr("mage_leveling_two_missiles", function()
+    return freeMissilesFit(finishingLifetime(), 2)
+end)
+spec:RegisterStateExpr("mage_leveling_one_missile", function()
+    return freeMissilesFit(finishingLifetime(), 1)
+end)
+
+spec:RegisterStateExpr("mage_leveling_wand_finish", function()
+    if
+        time <= 0
+        or not groupEngaged()
+        or moving
+        or not state.ranged.wand
+        or not action.shoot.known
+        or action.shoot.disabled
+        or plain(Facade.C_Spell.IsSpellUsable(5019)) ~= true
+        or plain(Facade.C_Spell.IsSpellInRange(5019, "target")) ~= true
+    then
+        return false
+    end
+    -- The observed character-sheet damage already includes ranged modifiers. Never compare a health percentage
+    -- to the wand's damage, or use the simulation's default wand speed as a measured shot.
+    local speed, low, high = Facade.ObservedStat("UnitRangedDamage")
+    if not speed or speed <= 0 or low <= 0 or high < low then
+        return false
+    end
+    local untilShot = speed
+    if state.mage_wand.shooting and (state.swings.ranged_actual or 0) > 0 and state.swings.ranged_speed > 0 then
+        untilShot = state.index == 1 and state.swings.ranged_projected - state.now or state.swing.ranged.remains
+    end
+    local first, lifetime = untilShot + projectileTravel(), finishingLifetime()
+    if first > lifetime then
+        return false
+    end
+    local hp = Facade.TargetHealthCurrent()
+    if hp then
+        if hp <= low then
+            return hp > 0
+        end
+        local second = first + speed
+        return hp <= 2 * low and second <= min(finishWindow, lifetime) and not freeMissilesFit(second, 2)
+    end
+    return first <= finishWindow
+        and (lifetime <= finishWindow or lowNormalTarget())
+        and not freeMissilesFit(min(lifetime, finishWindow), 2)
+end)
+
+spec:RegisterStateExpr("mage_leveling_finisher", function()
+    if time <= 0 or not groupEngaged() then
+        return false
+    end
+    if finishingLifetime() <= finishWindow or state.mage_leveling_wand_finish then
+        return true
+    end
+    local hp = Facade.TargetHealthCurrent()
+    if hp then
+        return hp > 0 and hp <= (FIRE_BLAST_MIN[knownRank(FIRE_BLAST)] or 0)
+    end
+    return lowNormalTarget()
+end)
+
+-- The press gate uses the floor. A hidden pool can guarantee Rank 1 even while the highest rank's cost
+-- is between its bounds. Earlier damage entries still take priority whenever they are affordable.
+spec:RegisterStateExpr("mage_leveling_downrank", function()
+    local floor = state.mana.lo
+    return floor >= action.frostbolt_rank_1.cost and floor < action.frostbolt.cost and groupEngaged()
+end)
+
+local manaPower = Enum.PowerType.Mana
+spec:RegisterStateExpr("mage_leveling_fire_blast_mana", function()
+    local cost = action.fire_blast.cost
+    if state.index ~= 1 or cost <= 0 then
+        return true
+    end
+    -- The first icon already looks past the GCD. A regen forecast can cross the cost before a mana tick arrives.
+    local _, short = Facade.C_Spell.IsSpellUsable(FIRE_BLAST[1])
+    local _, floor = Facade.UnitPower("player", manaPower)
+    return plain(short) ~= true and floor >= cost
+end)
+
+local manaFillers = { "arcane_blast", "frostbolt", "fireball" }
+spec:RegisterStateExpr("mage_leveling_oom", function()
+    if not groupEngaged() then
+        return false
+    end
+    local trained = false
+    for _, key in ipairs(manaFillers) do
+        local ability = action[key]
+        if ability.known and not ability.disabled then
+            trained = true
+            if state.mana.hi >= ability.cost then
+                return false
+            end
+        end
+    end
+    return trained
+end)
+
+spec:RegisterStateExpr("mage_leveling_fireball", function()
+    -- Fireball's next trainer rank precedes Frostbolt's next one (6 vs 8, 12 vs 14, and so on).
+    return knownRank(FIREBALL) > knownRank(FROSTBOLT)
+end)
+
+local function within(unit, yards)
+    local _, upper = Facade.RangeLib(unit)
+    return type(upper) == "number" and upper <= yards
+end
+
+local function canSheep()
+    local kind = state.target.creature_type
+    return not state.target.is_boss and (kind == "beast" or kind == "humanoid" or kind == "critter")
+end
+
+-- The cast ranks and the separate Forever aura ranks seen on other players' targets.
+local sheepIDs = {
+    [118] = true,
+    [12824] = true,
+    [12825] = true,
+    [12826] = true,
+    [1320379] = true,
+    [1324187] = true,
+    [1324188] = true,
+    [1324189] = true,
+}
+local sheepReadAt, sheepOn = {}, {}
+local function observedSheep(unit)
+    local t = Facade.GetTime()
+    if sheepReadAt[unit] ~= t then
+        sheepReadAt[unit] = t
+        sheepOn[unit] = Facade.UnitHasObservedDebuff(unit, sheepIDs) == true
+    end
+    return sheepOn[unit]
+end
+spec:RegisterEvent("PLAYER_TARGET_CHANGED", function()
+    sheepReadAt.target = nil
+end)
+
+local function assignedSheep()
+    local instance = mageInstance()
+    return plain(Facade.GetRaidTargetIndex("target")) == 5
+        and (instance == "none" or instance == "party" or instance == "scenario")
+        and plain(Facade.UnitIsPlayer("target")) == false
+        and canSheep()
+end
+
+-- The player selects a marked target deliberately. An observed sheep is protected even if its marker is removed.
+spec:RegisterStateExpr("mage_leveling_hold_cc", function()
+    return debuff.polymorph.up or observedSheep("target") or assignedSheep()
+end)
+
+spec:RegisterStateExpr("mage_leveling_polymorph", function()
+    return assignedSheep()
+        and attackableNPC(true)
+        and debuff.polymorph.down
+        and not observedSheep("target")
+        and debuff.fireball.down
+        and debuff.pyroblast.down
+        and debuff.ignite.down
+        and state.active_dot.polymorph == 0
+        and (not moving or buff.presence_of_mind.up)
+        and Facade.SpellRankInRange(118, "target") == true
+        and not Facade.DebuffImmunity("polymorph", Facade.UnitGUID("target"), now)
+end)
+
+-- Both selected and additional mobs must be attacking the same group tank in ground-target range.
+-- The player places the spell. Distances between enemies are unavailable.
+do
+    local plates, victims = {}, {}
+    for i = 1, 40 do
+        plates[i] = "nameplate" .. i
+        victims[i] = plates[i] .. "target"
+    end
+    local members = { "party1", "party2", "party3", "party4" }
+    local function tankOnTarget()
+        for _, member in ipairs(members) do
+            if plain(Facade.UnitIsUnit("targettarget", member)) == true and Facade.GroupRole(member) == "TANK" then
+                return member
+            end
+        end
+    end
+    local function couldBreakSheep(unit, radius)
+        if plain(Facade.GetRaidTargetIndex(unit)) ~= 5 and not observedSheep(unit) then
+            return false
+        end
+        local near = Facade.RangeLib(unit)
+        return type(near) ~= "number" or near <= radius
+    end
+    local function clearNova()
+        for i = 1, #plates do
+            local unit = plates[i]
+            if
+                plain(Facade.UnitExists(unit)) == true
+                and plain(Facade.UnitCanAttack("player", unit)) == true
+                and plain(Facade.UnitIsDeadOrGhost(unit)) == false
+                and couldBreakSheep(unit, 10)
+            then
+                return false
+            end
+        end
+        return true
+    end
+    local checkedAt, pack = -1, false
+    local function checkPack(t)
+        if checkedAt == t then
+            return pack
+        end
+        checkedAt, pack = t, false
+        local tank = tankOnTarget()
+        if not tank or not within("target", 30) then
+            return false
+        end
+        for i = 1, #plates do
+            local unit = plates[i]
+            if
+                plain(Facade.UnitExists(unit)) == true
+                and plain(Facade.UnitIsDeadOrGhost(unit)) == false
+                and plain(Facade.UnitCanAttack("player", unit)) == true
+            then
+                if
+                    couldBreakSheep(unit, 40)
+                    or plain(Facade.UnitIsUnit(victims[i], "player")) == true and within(unit, 30)
+                then
+                    pack = false
+                    return false
+                end
+                if
+                    not pack
+                    and plain(Facade.UnitIsPlayer(unit)) == false
+                    and plain(Facade.UnitAffectingCombat(unit)) == true
+                    and plain(Facade.UnitIsUnit(unit, "target")) == false
+                    and plain(Facade.UnitIsUnit(victims[i], tank)) == true
+                    and within(unit, 30)
+                then
+                    pack = true
+                end
+            end
+        end
+        return pack
+    end
+    spec:RegisterStateExpr("mage_leveling_pack", function()
+        return state.combat > 0
+            and mageInstance() == "party"
+            and not solo
+            and state.toggle.mode ~= "single"
+            and state.max_targets ~= 1
+            and state.mage_leveling_damage
+            and state.active_dot.polymorph == 0
+            and checkPack(now)
+    end)
+    spec:RegisterStateExpr("mage_leveling_nova", function()
+        return state.combat > 0
+            and state.mage_leveling_damage
+            and not target.is_boss
+            and target.is_targeting_player
+            and debuff.casting.down
+            and debuff.frost_nova.down
+            and debuff.frostbite.down
+            and state.active_dot.polymorph == 0
+            and within("target", 10)
+            and clearNova()
+            and not Facade.DebuffImmunity("frost_nova", Facade.UnitGUID("target"), now)
+    end)
+end
+
+spec:RegisterStateExpr("mage_leveling_recover", function()
+    local instance = mageInstance()
+    return (instance == "none" or instance == "party" or instance == "scenario")
+        and state.combat == 0
+        and plain(Facade.UnitAffectingCombat("player")) == false
+        and plain(Facade.UnitIsDeadOrGhost("player")) == false
+        and plain(Facade.IsMounted()) == false
+        and Facade.PlayerEatingOrDrinking() ~= true
+        and not moving
+        and not state.mage_incapacitated
+        and not buff.casting.up
+        and (plain(Facade.UnitExists("target")) == false or plain(Facade.UnitIsDead("target")) == true)
+end)
+
+spec:RegisterStateExpr("mage_leveling_corpse", function()
+    if
+        not state.mage_leveling_recover
+        or plain(Facade.UnitExists("target")) ~= true
+        or plain(Facade.UnitIsDead("target")) ~= true
+        or plain(Facade.UnitCanAttack("player", "target")) ~= true
+        or not (target.creature_type == "humanoid" or target.is_undead)
+        or plain(Facade.C_Spell.IsSpellUsable(20577)) ~= true
+    then
+        return false
+    end
+    local inRange = plain(Facade.C_Spell.IsSpellInRange(20577, "target"))
+    return inRange == true or inRange == nil and within("target", 5)
+end)
+
 -- The value of the highest known rank (the first rank's before any is known).
 local function byRank(values, ids)
     return function()
@@ -153,11 +611,22 @@ end
 -- refunds 10% a rank of its base cost (the rank's cost before Frost Channeling). Crits are seen only through the cast's
 -- own (`onCrit`, Families/Now.lua), so the belief is a lower bound where none is seen: no expected value is added
 -- (a read of the crit chance would be, if it proves plain in combat: needs in-game check). A closure per ability.
+local function rankOfCast(ids, spellID)
+    for i = 1, #ids do
+        if ids[i] == spellID then
+            return i
+        end
+    end
+    return knownRank(ids)
+end
+
 local function mastered(costs, ids)
     return function()
         local r = talent.master_of_elements.rank
         if r > 0 then
-            gain(0.1 * r * (costs[knownRank(ids)] or costs[1]), "mana")
+            -- luacheck: push read globals cast_id
+            gain(0.1 * r * (costs[rankOfCast(ids, cast_id)] or costs[1]), "mana")
+            -- luacheck: pop
         end
     end
 end
@@ -203,11 +672,17 @@ end
 -- same as `casts`, and the stack.
 -- shortcut: the roll (20% a rank) is unseen, so ranks 1-4 add a stack on every Frostbolt as rank 5 (100%) does;
 -- upgrade if a pack reads the stack below 5/5.
-local function chilled(spends)
+local function chilled(spends, boltRanks)
     return function()
         removeBuff("presence_of_mind")
         if spends and buff.fingers_of_frost.up then
             removeStack("fingers_of_frost")
+        end
+        if boltRanks then
+            -- luacheck: push read globals cast_id
+            local rank = spends and knownRank(boltRanks) or rankOfCast(boltRanks, cast_id)
+            -- luacheck: pop
+            applyDebuff("target", "frostbolt_slow", (FROSTBOLT_CHILL[rank] or 5) * (1 + 0.11 * talent.permafrost.rank))
         end
         if talent.winters_chill_talent.rank > 0 then
             applyDebuff("target", "winters_chill", nil, min(5, debuff.winters_chill.stack + 1))
@@ -393,6 +868,39 @@ local function shares(other, aura)
     end
 end
 
+local function frostbolt(rankOne)
+    local ids = rankOne and { FROSTBOLT[1] } or FROSTBOLT
+    return {
+        id = 116,
+        expects = "travel",
+        velocity = 28,
+        school = "frost",
+        variantOf = rankOne and "frostbolt" or nil,
+        exactRank = rankOne,
+        suffix = rankOne and "(R1)" or nil,
+        caption = rankOne and "R1" or nil,
+        copy = not rankOne and rest(ids) or nil,
+        startsAtLanding = true,
+        cast = function()
+            local base = FROSTBOLT_CAST[knownRank(ids)] or FROSTBOLT_CAST[1]
+            return buff.presence_of_mind.up and 0 or (base - 0.1 * talent.improved_frostbolt.rank) * haste
+        end,
+        cooldown = 0,
+        gcd = "spell",
+
+        spend = frostChanneled(FROSTBOLT_COST, ids),
+        spendType = "mana",
+
+        startsCombat = true,
+        known = knows(ids),
+        usable = unlocked("frost"),
+
+        now = not rankOne and chilled(false, ids) or nil,
+        handler = chilled(true, ids),
+        onCrit = mastered(FROSTBOLT_COST, ids),
+    }
+end
+
 spec:RegisterAbilities({
     -- 15% of base mana, +100% a charge (0.15, 0.3, 0.45, 0.6, 0.75 of base at 0-4 charges; hotfix 113554):
     -- `spendBase` prices each a fraction of base (Spec.lua).
@@ -466,33 +974,12 @@ spec:RegisterAbilities({
         handler = casts(true),
     },
 
-    frostbolt = {
-        id = 116,
-        expects = "travel",
-        velocity = 28,
-        school = "frost",
-        copy = rest(FROSTBOLT),
-        cast = function()
-            local base = FROSTBOLT_CAST[knownRank(FROSTBOLT)] or FROSTBOLT_CAST[1]
-            return buff.presence_of_mind.up and 0 or (base - 0.1 * talent.improved_frostbolt.rank) * haste
-        end,
-        cooldown = 0,
-        gcd = "spell",
-
-        spend = frostChanneled(FROSTBOLT_COST, FROSTBOLT),
-        spendType = "mana",
-
-        startsCombat = true,
-        known = knows(FROSTBOLT),
-        usable = unlocked("frost"),
-
-        now = chilled(),
-        handler = chilled(true),
-        onCrit = mastered(FROSTBOLT_COST, FROSTBOLT),
-    },
+    frostbolt = frostbolt(false),
+    frostbolt_rank_1 = frostbolt(true),
 
     fireball = {
         id = 133,
+        highestRank = true,
         expects = "travel",
         velocity = 24,
         school = "fire",
@@ -717,6 +1204,8 @@ spec:RegisterAbilities({
 -- time reads Blink's aura duration, which the translator does not fold (the pack's `# Omitted:` line).
 spec:RegisterAuras({
     -- The target's (unreadable in combat), modelled from our Frostbolts: Winter's Chill, 5 at most, 15 s.
+    frostbolt_slow = { id = 116, copy = rest(FROSTBOLT), duration = 5, max_stack = 1 },
+    frost_nova = { id = 122, copy = rest(FROST_NOVA), duration = 8, max_stack = 1 },
     winters_chill = { id = 12579, duration = 15, max_stack = 5 },
     -- Ice Barrier's shield (60 s or until it breaks: no damage taken is modelled) and its Frigid Power (1326891, the
     -- full 60 s however soon the shield breaks: wowsims ice_barrier.go), which the pack's Ice Barrier line reads.
@@ -749,6 +1238,41 @@ local function coned()
         removeDebuff("target", "winters_chill")
     end
 end
+local function frostNova(rankOne)
+    local ids = rankOne and { FROST_NOVA[1] } or FROST_NOVA
+    local other = rankOne and "frost_nova" or "frost_nova_rank_1"
+    return {
+        id = 122,
+        school = "frost",
+        variantOf = rankOne and "frost_nova" or nil,
+        areaDebuff = not rankOne and { aura = "frost_nova", radius = 10 } or nil,
+        exactRank = rankOne,
+        suffix = rankOne and "(R1)" or nil,
+        caption = rankOne and "R1" or nil,
+        copy = not rankOne and rest(ids) or nil,
+        cast = 0,
+        cooldown = function()
+            return 25 - 2 * talent.improved_frost_nova.rank
+        end,
+        gcd = "spell",
+
+        spend = frostChanneled(FROST_NOVA_COST, ids),
+        spendType = "mana",
+
+        startsCombat = true,
+        known = knows(ids),
+        usable = unlocked("frost"),
+        now = not rankOne and function()
+            applyDebuff("target", "frost_nova")
+        end or nil,
+        handler = function()
+            applyDebuff("target", "frost_nova")
+            setCooldown(other, 25 - 2 * talent.improved_frost_nova.rank)
+        end,
+        onCrit = mastered(FROST_NOVA_COST, ids),
+    }
+end
+
 -- Cold Snap: every Frost-only cooldown ends (wowsims cold_snap.go: Frost Nova, Cone of Cold, Ice Block and Ice Barrier).
 -- `other` (the simulation's handler only): Ice Barrier's other key (L1808; the belief has one record, by ID).
 local function snapped(other)
@@ -758,6 +1282,7 @@ local function snapped(other)
         setCooldown("ice_block", 0)
         setCooldown("ice_barrier", 0)
         if other then
+            setCooldown("frost_nova_rank_1", 0)
             setCooldown(other, 0)
         end
     end
@@ -776,6 +1301,67 @@ local function blocked()
     return function()
         applyBuff("ice_block")
     end
+end
+
+-- Shoot starts wand auto-repeat. The swing timer supplies shot timing independently of spellcasting.
+do
+    local autoRepeating = false
+    local function stop()
+        autoRepeating = false
+    end
+    spec:RegisterStateTable("mage_wand", { shooting = false })
+    spec:RegisterEvent("START_AUTOREPEAT_SPELL", function()
+        autoRepeating = true
+    end)
+    spec:RegisterEvent("STOP_AUTOREPEAT_SPELL", stop)
+    spec:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        autoRepeating = Facade.SpellAutoRepeatActive(5019) == true
+    end)
+    local function shotInProgress()
+        return select(9, Facade.UnitCastingInfo("player")) == 5019
+            or select(8, Facade.UnitChannelInfo("player")) == 5019
+    end
+    spec:RegisterHook("reset_preauras", function()
+        state.mage_wand.shooting = state.ranged.wand
+            and (autoRepeating or plain(Facade.C_Spell.IsCurrentSpell(5019)) or shotInProgress())
+    end)
+    spec:RegisterHook("runHandler", function(key)
+        if state.mage_wand.shooting and action[key].gcd > 0 then
+            state.mage_wand.shooting = false
+        end
+    end)
+    spec:RegisterStateExpr("mage_leveling_wanding", function()
+        return state.ranged.wand
+            and state.mage_wand.shooting == true
+            and not moving
+            and plain(Facade.C_Spell.IsSpellInRange(5019, "target")) == true
+    end)
+    spec:RegisterAbilities({
+        shoot = {
+            id = 5019,
+            expects = "travel",
+            velocity = 20,
+            school = "physical",
+            cast = 0,
+            autoRepeat = true,
+            cooldown = 0,
+            gcd = "off",
+            startsCombat = true,
+            known = knows({ 5019 }),
+            usable = function()
+                return state.ranged.wand
+                    and not moving
+                    and not buff.casting.up
+                    and state.mage_wand.shooting == false
+                    and plain(Facade.C_Spell.IsSpellUsable(5019)) == true
+                    and plain(Facade.C_Spell.IsSpellInRange(5019, "target")) == true,
+                    "requires a stationary Mage with an idle, usable wand in range"
+            end,
+            handler = function()
+                state.mage_wand.shooting = true
+            end,
+        },
+    })
 end
 
 spec:RegisterAbilities({
@@ -895,26 +1481,8 @@ spec:RegisterAbilities({
         usable = unlocked("frost"),
     },
 
-    -- No pack line casts these two; a Frost player presses them (wowsims frost_nova.go, ice_block.go; the pin's rows:
-    -- Frost Nova 25 s, less Improved Frost Nova's 2 s a rank; Ice Block 300 s, 15 mana, its 10 s self aura).
-    frost_nova = {
-        id = 122,
-        school = "frost",
-        copy = rest(FROST_NOVA),
-        cast = 0,
-        cooldown = function()
-            return 25 - 2 * talent.improved_frost_nova.rank
-        end,
-        gcd = "spell",
-
-        spend = frostChanneled(FROST_NOVA_COST, FROST_NOVA),
-        spendType = "mana",
-
-        startsCombat = true,
-        known = knows(FROST_NOVA),
-        usable = unlocked("frost"),
-        onCrit = mastered(FROST_NOVA_COST, FROST_NOVA),
-    },
+    frost_nova = frostNova(false),
+    frost_nova_rank_1 = frostNova(true),
 
     ice_block = {
         id = 11958,
@@ -935,9 +1503,8 @@ spec:RegisterAbilities({
     },
 })
 
--- The rest of the kit (coverage lane: a manual press costs what it costs and starts its cooldown; no priority casts
--- these, wowsims's sim/mage/ casts none of the buffs): the AoE casts, Blink, the wards and Mana Shield, Frost Blast,
--- Polymorph and the buffs. Ranks, costs, cooldowns and durations from the pin's spell rows (spells_auto_gen.go).
+-- The remaining AoE, control and utility spells. Ranks, costs, cooldowns and durations come from the pinned spell rows
+-- (spells_auto_gen.go). The Arcane leveling priority uses Flamestrike and rank-one Polymorph.
 -- Frost Channeling (bit 19) reaches Frost Ward and Frost Blast; Clearcasting and Arcane Power reach Arcane Explosion,
 -- Flamestrike, Blast Wave and Frost Blast (the class masks, above). Improved Fire Ward / Frost Warding's reflect and the
 -- absorbs' sizes are unmodelled (no damage is predicted).
@@ -1020,6 +1587,16 @@ do
     local function buffed(aura)
         return function()
             applyBuff(aura)
+        end
+    end
+    local polyDuration = { [118] = 20, [12824] = 30, [12825] = 40, [12826] = 50 }
+    local function sheeped(rankOne, observed)
+        return function()
+            removeBuff("presence_of_mind")
+            -- luacheck: push read globals cast_id
+            local duration = observed and polyDuration[cast_id] or nil
+            -- luacheck: pop
+            applyDebuff("target", "polymorph", duration or (rankOne and 20 or 10 + 10 * knownRank(POLYMORPH)))
         end
     end
     local function blasted()
@@ -1205,7 +1782,8 @@ do
 
         polymorph = {
             id = 118,
-            school = "arcane",
+            debuffApplication = "polymorph",
+            expects = "debuff",
             copy = rest(POLYMORPH),
             cast = function()
                 return buff.presence_of_mind.up and 0 or 1.5 * haste
@@ -1220,8 +1798,28 @@ do
             known = knows(POLYMORPH),
             usable = unlocked("arcane"),
 
-            now = casts(),
-            handler = casts(),
+            now = sheeped(false, true),
+            handler = sheeped(false),
+        },
+
+        polymorph_rank_1 = {
+            id = 118,
+            variantOf = "polymorph",
+            exactRank = true,
+            suffix = "(R1)",
+            caption = "R1",
+            school = "arcane",
+            cast = function()
+                return buff.presence_of_mind.up and 0 or 1.5 * haste
+            end,
+            cooldown = 0,
+            gcd = "spell",
+            spend = 60,
+            spendType = "mana",
+            startsCombat = true,
+            known = knows({ 118 }),
+            usable = unlocked("arcane"),
+            handler = sheeped(true),
         },
 
         arcane_intellect = {
@@ -1431,8 +2029,8 @@ spec:RegisterSetting("ice_block_health", 15, spec:HealthOption("ice_block"))
 -- wowsims recipe (`make wowsims-packs`, tools/wowsims/specs/mage_*.lua).
 spec:RegisterPack(
     "Arcane (wowsims.com)",
-    20261123000,
-    [[Hekili:9I12UnUnq0VL8Ywludz7KTB3eSUaPO32IMGcO9zktjrzXAjsbsQy4cd)T3H6UPPCStQ9lgsKdNZzgoA4Hgnd9nKxewrqpF70B)0Sz3E30PtrEQn5eKxooCfEj8adNb)(OieZi7wmAnFTKMjDd5zoAR2KYXrApfuqtvFLHcS6uzoje590J)(V(aU0viVeAuePYEImCaiEy3cvcmy9ytI5cYleXUfrKyCrQA3Ih)7)A3cyy4PghuqNOXtojdIGjr5Yj48u4NY5DHND)hjN5mg8TaZKPaDJGN5ASOYDlWrrC23bpSISr6UBXVGv4hSWHrp91VbojrPYLpmzYsQkPiqt7jgM6a(eOkoyA80PKpgh(57CHKNGhttHmbour5mPBUGaloaRMli4i)uYg)uker)5bg89ZRJg)1cSkP1I50qIFqkpC1yA88ecovL4UIXxZ(q9l5HQVmxsukkBP0T1C)QPBDeaq1isfNrgxij(84y)LHrZNDAUU3YhW5Gz(5C9iVv)35blqeItt9REfsJs1yDL8CYl8qCjMakzygw7w)u(xMpBA)vtkeKv4dj2OGI4y3mQucBD(byHaQXClY3oQATU93xQ5FiNNgbpS)C694noo9bf2k4r(XfInxBGjcjrScYNxzGf8anC(Wh5(GTj6VyVYuqJgvrYKxzCRNpNVMiUYqRR79xsYUYWwpFT3LJJ5HfYkCha2(RgA(jjSWYYLmklYc5VzqsU9yK0chlNU0NnbUj81bpm8lUZoywNTTKzGf(wjRJZBEPdfN9hpMk0hjGLklwFW4XcUufWtv6u1nkCkHPAqMYKkCanLQ24sy4Gu4q22tYABdV)rDv7ILfdegrSK(VKiOm4d1X7E2wfWow8PU9DxBEMIief5k)9B4)tZV)(92GT48MD39MQ3wRTLCM0h2opCbV7y6ieC7XI3BAlF2F2Q6NThqui7J8abosWHgk(0h5k1cdBPn8YZLIoRRgq)CJ0hK3EWH8cfqhzbfJ8oZ0jsb0WaJ(zlKNr6QJcD8Sp8NF1XLV8qhK39)zqESYL3t9ILcgG7kTI)s17hRIOvAAFM(6Ycnv0ARGO3bhA8BHSNK1Zd0d16ABl6yW2PK98r(avWAW)Ob4Do1q0Bhpmfmx9nSF1fa7kCaN)dNyKvjIEVsTH0x8MfyO5ZNor(0PV(YZPF8u5uR07lpN(8jYjBQYV8S7(tKDTc2V8uc(8404uFX8xbAz20CiA1i0)kqjZMSDaoaEhK8AUxaYR8Ib6ar74tTnQPoBRNWzrX8rLmxYaZEPg8U0ERIgo37m8UU0W75wdVEoWSLV1CG2qZEXng2DXIsZmBpA4Vodn7z16VMRE0pZ)6xbPs)r7FK2PRj1IoIbYbLiGlujCOvWFqwb4VBXOFR(VcSCA0)n]]
+    20261129001,
+    [[Hekili:TZvBVTnos4Fl5l(SVTRSD6lxtqCb6HDV72dBwSOUa73KmLeTnxllkisLSPWW)23HuYYsuKYsk(LeG(LcxrPzEgoZWzgotR9y7VAp1hXX2)21JU(dJhF9nJgn2Ek)PiS90iK3k0c4hHO1WF(5ypuiE7S(psFKrwZS8ORhiERNcOiFbLCtib8Fj02vlrzryp7P3)5)7pFlssk7Plj((403hZ8mWIB3oJVeEy2ZgoNgJFahVDMpEokjGVD2N)9FD7m4XWV2rGeYqb)ydxdsWq)i2quua8hY1TGFB9NmA4G3a0ogfYca46d)Mk4fHTDgY3Ng(pGFSc)eZA7SFcXr3Qbd9V)x(kqKLCEe72Hdxq4ltCfWEOYRoaOjavK7O5JgHF3CVp(wGS)kSuajCHa(bbWxSD29XFHgs4cEVtAUhKHTZwKq8XzY5Fq)JTZ(pPugiZxqea94qpAsihhlWFi8Gab1)XpmA7mxkJHHhNWWz7MrKWqHiduAkaty3eTwYMacJBbQ1y6CsaOJqECcnKzffJbXYfXNaGkK4IciFd)gY8jIpZjitqC8OXrmCV1OqK1sYDtK)yn6V(NJS(W73()RqTFyYq8dupK4XvPM4Tarul5E7OEC6Ifbyy7Mg4tFmKPN(r0GNwdWAPdOQx5mUkBYFd9ei1QX5XyeFz1pMgHdLqS4dbJVGahsOGLlW96F1A6dWZ3KsERIu0YdX4tgnqpVNhtzCxAa)4W4CYDaUsIXGgo4iX0mQvppJXiFGKp5aKuJHflHXreHnBh0r5FC7aETQPJHFWPX6VJ28hCxSl6(A3cpN23NpRAGtepSJBa1BLGvlXOaq4xfckPEz)Lip(DtyyohiiZk)1DsxUiPsFcJtbNc44Bh685ol88NmUzKUWNBG4PgdslWos)9uqdlKAeNq6diJMIIf3zndb1XHmYd4sMZUGt23qX(AmJHKu6LPz65MmFULxawy0Xe4ZkjQewcGmzy8yYknESskvrjV)l2PN7Pzjozn2Hrc9WFAYhlYr2skvJPDAW2Ex1V8JFecBlKJQp1zojKWwoW8sACJxtymigo70X)M58Vdh57GLjskPR4(XFKM)LQEXG3cqQlMCThcTtK2)DoIJY1OYIOpIJR6hEAKs3KygVNkveNu7icg)0gP)uMoWXffhdVj4s1ZG6vEmXGMhp5yjhnZkSuiOEMxRuy0ymdsRwOnaXm0)8QzmQyspOtfCwISa6PvNjw517be09VYRdJlokahYTylrCOCmlCiYnaY9SF)IzPid7LfA1hlvBfEEs0GnfFQlHlC90N7KXiRNPnbvGKVraMOpi8vSgxAJsL6qLVAuSx2Z4lcIC5PVuHuAjOWcVv3D9gD5E8ktBvMkGmc0VCIfMZG(CHDLKU1eGvSCdRW4Cb6UvuY5cD1uhZl0CTsZ2VQQ3qUvV288erRfVWzSqckDDrU5b2doP)vhXfc(gXvapr5QkcrIAbDcO3nz8i1nIk3wJ4QosIXRqvZHQVH8m30xxq20iM7U1JYRjZoAqfTIoWa1BtHDJK4NEPaiCmdhVcw)fcGIPUYCl5lXoanwk(KxiqtGciHO1Sxi4P(Q3Uiqs4F6SaV(fcCuR4yo1lHLIhtvz23azB3zUgkXyq7kZR)vg3B2u3Etl2AYRJjVmHkf4LQlejvdjuRU6Gn5G0Wh2vHa0WD9tpUkXsvz1IlA4iY1MMDuhzz1SDAEHrDKL6k0PH5p3qoEvw9WzCIecFLljGWFAFPXnoLzR8SqMuPJr9VsEwI4U8xq(g2VWDvv6DZUPQd6CUNx)qPg1iAYACse3PCEqFAYn3uYbwdt359wAPcUU6(KwkwG7QMp4ujR1a8n1TpCv(XgLxn9CJnveGA0w2tFaYDcyKYehiYCLjgmHCXb(l)MCOhYS7S)37AWT90sWWEQxmKGrmbzpTLB)MWPnhGNcVlU7Apvz7Dp02J)IWQ9wzxoZmHW)2JPWxNz3ZXURfgEGmXftUICkuQZYYBFJIlkdLjBTnmwNTtT7pLPDlBKSoL1oUP2yzZmn)nfK7DgixXqSMjvRApBDrVfq59gGsEiNJmoQektaIpycezxgZXgdk3XJac)ldqiVz0fXWHBeSApSfS4JkSOqA1cVLCwwOj1TJPv7UTGT30c2MAPQ6(0moV)BlW8XJQZ(QyJWnRJ13qCj1nDgZUoKxJ)4H6uUK(MoLPq3UpalQA81HEOlXIPZGK3fMzuCSUtScljHZbodBxfMNEGDiVDdL8QqLg02DPyB88Y8svU8s8rQH8s5v9OztNEu8oFo97ahSx9DRz9sj2uKGMfC(yjHhshRlEEnTXxkznnaK6fMC6L2trh(LISAWVx5NsvO3)YKGnfD9vGT6rAQa0owaY9gt5gO22Pl)(ZryGbKsSPSvkENwxEPv3nSv3OeOFwcKcSPuIEfPIltgVSPmqkDMYW6WvfD2KQMn)bsP5zuO5ztC0vB61DV40ZgU1up71MsJ5LEIQnyAgKYNAYmV6993nNdsPZuElNPI9O01YR9sn)II8Trd8GDHR9R8quKEH0oP)RPB)T2j4QAKBt5PMobffrLXM5E07MReOQbCnb09txXfeSQblnc28jV4ccw1yFMaRUPY4ccB1GCMGD(eBCbX6ZTY(ZmCvJNzcU7M0JliuvdnThiNOH74qt3rn19kN8eXgOa4n9QIR7ccQB2i60WHiq27ABHUDEQrEwJnYZzUroPdosTtoICd2u1YM2GpD4rchJx8EdYETRGPA2OsOyQiZMvvDxbJUQKLWXyvHhUoQgIL2mGk1v6exEqr6)MKT)EdH)EdHBEr3DVM7UHHw0qyJdgtnHVmvRAZuVn0TTPAyPJjkHVKcPZ9)WRap7TZ6N9FFgPVG9F)]]
 )
 spec:RegisterPack(
     "Fire (wowsims.com)",

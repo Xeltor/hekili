@@ -1685,7 +1685,7 @@ local function CLEU_HANDLER( event, timestamp, subtype, hideCaster, sourceGUID, 
             local ability = class.abilities[ spellID ]
 
             if ability then
-                if subtype == "SPELL_CAST_START" then
+                if subtype == "SPELL_CAST_START" and not ability.autoRepeat then
                     local _, _, _, start, finish = UnitCastingInfo( "player" )
 
                     if destGUID:len() == 0 then
@@ -2079,7 +2079,7 @@ local itemToAbility = {
 
 --- The ability key (and its registry entry) an action slot's (type, id) casts, or nil. The keybind reader and the
 --- action bar glow (UI/BarGlow.lua) share it: one spell-to-ability mapping.
-local function ResolveAction( aType, id )
+local function ResolveAction( aType, id, macroFeedback )
     local action, ability
     if aType == "macro" then
         -- Forever can return the spell's ID directly for a macro. It identifies the
@@ -2106,9 +2106,28 @@ local function ResolveAction( aType, id )
         end
     else
         ability = class.abilities[ id ]
+        if not ability and aType == "macro" then
+            local spell = Facade.GetMacroSpell( id )
+            local resolved = not Facade.issecretvalue( spell ) and spell and class.abilities[ spell ]
+            if resolved and rawget( resolved, "rankIDs" ) then ability, id = resolved, spell end
+        end
         action = ability and ability.key
     end
 
+    if ability and rawget( ability, "rankIDs" ) then
+        local ranks = rawget( ability, "rankActions" )
+        local exact = ranks and ranks[ id ]
+        -- Feedback and the spell a macro actually casts can name different ranks. Families with
+        -- separate rank buttons use only the native spell slots for both their binds and glows.
+        if ranks and ( aType == "macro" or macroFeedback ) then return nil, ability end
+        if ns.RecommendedSpellID( ability ) == id then
+            return action, ability, exact
+        end
+        -- A macro's feedback can name the base spell even when the button casts a higher rank.
+        -- Only a native spell button identifies a downrank unambiguously.
+        if aType == "macro" or macroFeedback then return nil, ability end
+        return exact, exact and class.abilities[ exact ]
+    end
     return action, ability
 end
 ns.ResolveAction = ResolveAction
@@ -2131,6 +2150,54 @@ local function spellBindingAction( raw )
     if Facade.issecretvalue( slot ) or type( slot ) ~= "number" then return end
     local kind, id = GetActionInfo( slot )
     if not Facade.issecretvalue( kind ) and not Facade.issecretvalue( id ) then return kind, id, slot end
+end
+
+-- A literal, unranked /cast follows newly trained ranks. It can only bind the normal action.
+-- For a fixed rank, match the client's localized subtext against the learned IDs in this family.
+function Hekili:WandStopCastMacroSpell( slot )
+    if class.file ~= "MAGE" then return end
+    local id, subtext, attempted = Facade.WandStopMacroCast( slot )
+    if not id then return nil, nil, attempted end
+    local spec = class.specs[ state.spec.id ]
+    local family = spec and spec.abilities[ id ]
+    if not family or family.autoRepeat then return nil, nil, true end
+    local ranks = rawget( family, "rankIDs" )
+    if not subtext then
+        local highest = ranks and ranks[ Facade.KnownRank( ranks ) ] or id
+        if Facade.C_SpellBook.IsSpellKnown( highest ) == true then return highest, true, true end
+    elseif ranks then
+        local match
+        for _, candidate in ipairs( ranks ) do
+            if Facade.C_SpellBook.IsSpellKnown( candidate ) == true then
+                local label = C_Spell.GetSpellSubtext( candidate )
+                if not Facade.issecretvalue( label ) and label == subtext then
+                    if match then return nil, nil, true end
+                    match = candidate
+                end
+            end
+        end
+        if match then return match, false, true end
+    end
+    return nil, nil, true
+end
+
+-- Calibration can check a displayed key or override against the button the client will press,
+-- including its current page. rawKey is WoW's key string (for example, "CTRL-1").
+function Hekili:BindingCastsRecommendedRank( action, rawKey )
+    local ability = class.abilities[ action ]
+    if not ability or not ( rawget( ability, "exactRank" ) or rawget( ability, "rankIDs" ) )
+        or type( rawKey ) ~= "string" or rawKey == "" or not state:IsKnown( action ) then return false end
+    local kind, id, slot = spellBindingAction( rawKey )
+    if kind ~= "spell" and kind ~= "macro" then return false end
+    if kind == "macro" then
+        local cast, highestOnly, attempted = self:WandStopCastMacroSpell( slot )
+        if attempted then
+            return cast ~= nil and cast == ns.RecommendedSpellID( ability )
+                and not ( highestOnly and rawget( ability, "exactRank" ) )
+        end
+    end
+    local family, _, exact = ResolveAction( kind, id )
+    return action == family or action == exact
 end
 
 --- A native spell obeys the action-button targeting options. A macro's recipient is its own.
@@ -2164,11 +2231,22 @@ function Hekili:CanSelfCastHelpfulSpell( spellID )
 end
 
 
+local function copyBinding( alias, src, page )
+    local dest = keys[ alias ]
+    if not dest then
+        dest = { lower = {}, upper = {}, console = {}, pad = {} }
+        keys[ alias ] = dest
+    end
+    dest.lower[ page ], dest.upper[ page ] = src.lower[ page ], src.upper[ page ]
+    dest.console[ page ], dest.pad[ page ] = src.console[ page ], src.pad[ page ]
+    updatedKeys[ alias ] = true
+end
+
 local function StoreKeybindInfo( page, key, aType, id, console )
 
     if not key or not aType or not id then return end
 
-    local action, ability = ResolveAction( aType, id )
+    local action, ability, exact = ResolveAction( aType, id )
     if not ability and aType == "macro" then
         local macroSpellID = Facade.GetMacroSpell( id )
         local candidate = not Facade.issecretvalue( macroSpellID ) and class.abilities[ macroSpellID ]
@@ -2198,40 +2276,12 @@ local function StoreKeybindInfo( page, key, aType, id, console )
         end
         updatedKeys[ action ] = true
 
+        if exact then copyBinding( exact, keys[ action ], page ) end
         local bind = ability and ability.bind
-
-        if bind then
-            if type( bind ) == 'table' then
-                for _, b in ipairs( bind ) do
-                    keys[ b ] = keys[ b ] or {
-                        lower = {},
-                        upper = {},
-                        console = {},
-                        pad = {}
-                    }
-
-                    keys[ b ].lower[ page ] = keys[ action ].lower[ page ]
-                    keys[ b ].upper[ page ] = keys[ action ].upper[ page ]
-                    keys[ b ].console[ page ] = keys[ action ].console[ page ]
-                    keys[ b ].pad[ page ] = keys[ action ].pad[ page ]
-
-                    updatedKeys[ b ] = true
-                end
-            else
-                keys[ bind ] = keys[ bind ] or {
-                    lower = {},
-                    upper = {},
-                    console = {},
-                    pad = {}
-                }
-
-                keys[ bind ].lower[ page ] = keys[ action ].lower[ page ]
-                keys[ bind ].upper[ page ] = keys[ action ].upper[ page ]
-                keys[ bind ].console[ page ] = keys[ action ].console[ page ]
-                keys[ bind ].pad[ page ] = keys[ action ].pad[ page ]
-
-                updatedKeys[ bind ] = true
-            end
+        if type( bind ) == "table" then
+            for _, alias in ipairs( bind ) do copyBinding( alias, keys[ action ], page ) end
+        elseif bind then
+            copyBinding( bind, keys[ action ], page )
         end
     end
 end
@@ -2261,6 +2311,33 @@ local defaultBarMap = {
 
 
 local slotsUsed = {}
+
+local function rankedSlot( kind, id )
+    local ability = kind == "spell" and class.abilities[ id ]
+    if kind == "macro" then
+        local _, resolved = ResolveAction( kind, id )
+        ability = resolved
+    end
+    return ability and ( rawget( ability, "rankIDs" ) or rawget( ability, "exactRank" ) )
+end
+
+-- ACTIONBUTTON1-12 follow the visible page. The ordinary map retains its stance/page lookup;
+-- a rank-specific key must identify what this button casts now, including on multibar pages.
+local function storeMainBinding( page, slot )
+    local index = ( slot - 1 ) % 12 + 1
+    local key = GetBindingKey( "ACTIONBUTTON" .. index )
+    if not key then return end
+    local kind, id = GetActionInfo( slot )
+    if not rankedSlot( kind, id ) then StoreKeybindInfo( page, key, kind, id ) end
+    if page == 1 then
+        local button = _G[ "ActionButton" .. index ]
+        local active = button and button.action
+        if not Facade.issecretvalue( active ) and type( active ) == "number" then
+            kind, id = GetActionInfo( active )
+            if rankedSlot( kind, id ) then StoreKeybindInfo( page, key, kind, id ) end
+        end
+    end
+end
 
 local function padStore( page, key, aType, id )
     StoreKeybindInfo( page, key, aType, id, "pad" )
@@ -2461,13 +2538,13 @@ local function ReadKeybindings( event )
 
             for i = 1, 12 do
                 if not slotsUsed[ i ] then
-                    StoreKeybindInfo( 1, GetBindingKey( "ACTIONBUTTON" .. i ), GetActionInfo( i ) )
+                    storeMainBinding( 1, i )
                 end
             end
 
             for i = 13, 24 do
                 if not slotsUsed[ i ] then
-                    StoreKeybindInfo( 2, GetBindingKey( "ACTIONBUTTON" .. i - 12 ), GetActionInfo( i ) )
+                    storeMainBinding( 2, i )
                 end
             end
 
@@ -2496,8 +2573,8 @@ local function ReadKeybindings( event )
             end
 
             for i = 72, 143 do
-                if not slotsUsed[ i ] then
-                    StoreKeybindInfo( 7 + floor( ( i - 72 ) / 12 ), GetBindingKey( "ACTIONBUTTON" .. 1 + ( i - 72 ) % 12 ), GetActionInfo( i + 1 ) )
+                if not slotsUsed[ i + 1 ] then
+                    storeMainBinding( 7 + floor( ( i - 72 ) / 12 ), i + 1 )
                 end
             end
 
@@ -2587,6 +2664,7 @@ RegisterEvent( "UPDATE_MACROS", function( event )
     DelayedUpdateKeybindings( event )
 end )
 RegisterEvent( "SPELLS_CHANGED", DelayedUpdateKeybindings )
+RegisterEvent( "ACTIONBAR_PAGE_CHANGED", DelayedUpdateKeybindings )
 RegisterEvent( "ACTIONBAR_SHOWGRID", DelayedUpdateKeybindings )
 RegisterEvent( "ACTIONBAR_HIDEGRID", DelayedUpdateKeybindings )
 RegisterEvent( "UPDATE_BONUS_ACTIONBAR", DelayedUpdateKeybindings ) -- a form change swaps the gamepad form bar

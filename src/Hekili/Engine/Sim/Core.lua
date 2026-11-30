@@ -541,6 +541,10 @@ end
 local function healthCuePasses( slot, entry, action, ability )
     local unit = entry.display_pet_below and "pet" or entry.display_target_below and "target" or nil
     local percent = entry.display_pet_below or entry.display_target_below or entry.display_below
+    if type( percent ) == "string" then
+        percent = state.settings[ percent ]
+        if type( percent ) ~= "number" or percent % 1 ~= 0 or percent < 1 or percent > 100 then return false end
+    end
     local playerFloor
     if unit ~= "target" then
         playerFloor = ability.displayPlayerFloor
@@ -582,12 +586,12 @@ local function healthCuePasses( slot, entry, action, ability )
     elseif unit == "target" then
         local fraction = Facade.TargetHealthFraction()
         return fraction ~= nil and fraction > 0 and fraction <= percent / 100
-    elseif playerFloor then
-        -- A hidden player-health belief defaults to full. Only a real reading can put a health spend in the queue.
-        local fraction = Facade.PlayerHealthFraction()
-        return fraction ~= nil and fraction >= playerFloor / 100 and fraction <= percent / 100
     end
-    return state.health.pct <= percent
+    -- WoW controls the layer when health is hidden. Only a current measurement can also put
+    -- the ability in the ordinary queue, where the layer's visibility rule does not apply.
+    local fraction = Facade.PlayerHealthFraction()
+    return fraction ~= nil and fraction > 0 and fraction <= percent / 100
+        and ( not playerFloor or fraction >= playerFloor / 100 )
 end
 
 -- A channel's interrupt_if is read where wowsims reads its interruptIf (owner L1755 "c+hold"; sim/core dot.go
@@ -1841,7 +1845,7 @@ function Hekili:GetPredictionFromAPL( dispName, packName, listName, slot, action
                                                             slot.listName = listName
                                                             slot.action = actID
                                                             slot.actionName = state.this_action
-                                                            slot.actionID = ability.id
+                                                            slot.actionID = ns.RecommendedSpellID( ability )
 
                                                             slot.caption = ability.caption or entry.caption
                                                             slot.texture = ability.texture
@@ -1955,7 +1959,7 @@ function Hekili:GetPredictionFromAPL( dispName, packName, listName, slot, action
                                                         slot.cycleCast = cycleOrigin and ability.realCast
                                                         slot.cycleGeneration = cycleOrigin and Facade.TargetMemoryGeneration( cycleOrigin )
                                                         slot.cycleRevision = cycleRevision
-                                                        slot.actionID = ability.id
+                                                        slot.actionID = ns.RecommendedSpellID( ability )
 
                                                         slot.caption = ability.caption or entry.caption
                                                         slot.texture = ability.texture
@@ -2379,11 +2383,14 @@ function Hekili.Update()
     -- The engine's status record: published only when one of its fields changed.
     local status = Displays.status
     local combat = state.combat > 0
+    local pullTargetRevision = not combat and Facade.TargetPullInFlight() and targetRevision or false
     local engaged = combat and forecastTarget and Facade.TargetInPlayerCombat()
     checkNavigation( spec, combat, targetRevision, forecastTarget, engaged, numTargets )
     if combat and not engaged then forecastTarget = nil end
     local forecastGeneration = type( forecastTarget ) == "number" and Facade.TargetMemoryGeneration( forecastTarget ) or nil
-    if status.combatStart ~= state.combat or status.numTargets ~= numTargets or status.specID ~= specID or status.packName ~= packName or status.specKey ~= state.spec.key then
+    if status.pullTargetRevision ~= pullTargetRevision or status.combatStart ~= state.combat or status.numTargets ~= numTargets
+        or status.specID ~= specID or status.packName ~= packName or status.specKey ~= state.spec.key then
+        status.pullTargetRevision = pullTargetRevision
         status.combat, status.combatStart, status.numTargets, status.specID, status.specKey, status.packName = combat, state.combat, numTargets, specID, state.spec.key, packName
         status.specName = state.spec.name
         Output.Publish( "status", 1 )

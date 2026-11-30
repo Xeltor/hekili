@@ -40,14 +40,13 @@ return function(recipe)
     recipe.levelingFirst = recipe.levelingFirst or {}
     table.insert(
         recipe.levelingFirst,
-        1,
         "charge,use_off_gcd=1,if=combat=0&warrior_field&warrior_attack_target&warrior_charge_range"
     )
-    table.insert(recipe.levelingFirst, 2, "auto_attack,use_off_gcd=1,if=combat=0&warrior_start_attack")
+    table.insert(recipe.levelingFirst, "auto_attack,use_off_gcd=1,if=combat=0&warrior_start_attack")
     -- Place the in-combat reminder after each pack's interrupt and emergency lines.
-    table.insert(
-        recipe.extra,
-        { before = "demoralizing_shout", line = "auto_attack,use_off_gcd=1,if=combat>0&warrior_start_attack" }
-    )
+    table.insert(recipe.extra, {
+        before = recipe.spec == "fury" and "sunder_armor" or "demoralizing_shout",
+        line = "auto_attack,use_off_gcd=1,if=combat>0&warrior_start_attack",
+    })
     return recipe
 end

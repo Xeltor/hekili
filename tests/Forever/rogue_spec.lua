@@ -691,7 +691,7 @@ describe("Forever Rogue priorities", function()
                     local criteria = e.criteria or ""
                     local at = criteria:find("&(!(action.eureka.known", 1, true)
                     local hold = at and criteria:sub(at + 1)
-                    if criteria:find("action.mutilate.known&!rogue_mutilate", 1, true) then
+                    if criteria:find("action.hemorrhage.known)&!rogue_mutilate&!rogue_hemorrhage", 1, true) then
                         fallbackHold = hold
                     elseif criteria:find("rogue_sustained", 1, true) then
                         builderHold = hold

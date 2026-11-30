@@ -406,10 +406,20 @@ S.On("UNIT_SPELLCAST_SUCCEEDED", "player", function(api, t, unit, castGUID, spel
 end)
 
 -- A cast commits at its SENT, pinned there (spec §3.2, decision 10; capture c: the cast keeps its SENT target).
-S.On("UNIT_SPELLCAST_SENT", "player", function(api, t, unit, _, castGUID, spellID)
+S.On("UNIT_SPELLCAST_SENT", "player", function(api, t, unit, name, castGUID, spellID)
     local a = unit == "player" and type(spellID) == "number" and A.bySpell[spellID]
     if a then
-        T.Commit(t, a, spellID, U.Sent(castGUID) or U.Pin(api, t) or "", castGUID)
+        local target = U.Sent(castGUID) or U.Pin(api, t)
+        local generation
+        if
+            castGUID
+            and A.obj[a].startsCombat == true
+            and A.velocity[a] > 0
+            and (A.expKind[a] == X.FLIGHT or A.expKind[a] == X.TICKS)
+        then
+            generation = I.PullRecipientGeneration(api, name, target)
+        end
+        T.Commit(t, a, spellID, target or "", castGUID, generation)
     end
 end)
 
@@ -464,7 +474,7 @@ local function paySpell(p, n, pass, t, act, flag, amount, school, avoid, crit)
     elseif avoid then
         avoided(p, t, act, tie > 0)
     elseif crit then
-        S.Stage(Obs.Crit, t, T.ab[p], at0, 0) -- our cast's own crit (the target's row carries the flag plain): GAP T
+        S.Stage(Obs.Crit, t, T.ab[p], at0, xx) -- our cast's own crit (the target's row carries the flag plain): GAP T
     end
     if not held and not avoid and (lands or not divergent) then
         landed(p, t)
@@ -654,7 +664,7 @@ T.onFinal = function(i)
     if T.held[i] == 2 then
         avoided(i, t, T.rowAct[i])
     elseif T.held[i] == 1 then
-        S.Stage(Obs.Crit, t, T.ab[i], T.at[i], 0)
+        S.Stage(Obs.Crit, t, T.ab[i], T.at[i], T.x[i])
     end
     if T.held[i] ~= 2 and not quiet[i] then
         landed(i, t)

@@ -390,6 +390,7 @@ function M.load(classToken, race)
         TargetMemoryKey = noop,
         TargetMemoryPlate = noop,
         TargetInPlayerCombat = noop,
+        TargetPullInFlight = noop,
         UnitHasObservedDebuff = noop,
         IsInInstance = function()
             return false, "none"

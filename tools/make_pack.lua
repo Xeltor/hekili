@@ -138,7 +138,9 @@ local function entry(body, line, enabled)
             cueField = k
             -- A player cue may stay visible up to full health, subject to the ability's minimum.
             local upper = k == "display_below" and 100 or 99
-            if not value or value <= 0 or value > upper or value % 1 ~= 0 then
+            if k == "display_below" and not value then
+                value = v:match("^settings%.([a-z][a-z0-9_]*)$")
+            elseif not value or value <= 0 or value > upper or value % 1 ~= 0 then
                 value = nil
             end
         end
@@ -177,6 +179,10 @@ end
 
 -- entry's inverse: the action, its options in this order, if= last; a sequence line's members after it, each after a :
 local function text(e)
+    local playerCue = e.display_below
+    if type(playerCue) == "string" then
+        playerCue = "settings." .. playerCue
+    end
     local s = e.action
         .. (e.list_name and ",name=" .. e.list_name or "")
         .. (e.var_name and ",name=" .. e.var_name or "")
@@ -190,7 +196,7 @@ local function text(e)
         .. (e.max_cycle_targets and ",max_cycle_targets=" .. e.max_cycle_targets or "")
         .. (e.other_target and ",other_target=" .. e.other_target or "")
         .. (e.focus and ",focus=" .. e.focus or "")
-        .. (e.display_below and ",display_below=" .. e.display_below or "")
+        .. (playerCue and ",display_below=" .. playerCue or "")
         .. (e.display_target_below and ",display_target_below=" .. e.display_target_below or "")
         .. (e.display_pet_below and ",display_pet_below=" .. e.display_pet_below or "")
         .. (e.label and ",label=" .. e.label or "")

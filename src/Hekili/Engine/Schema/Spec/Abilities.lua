@@ -20,7 +20,7 @@ local GetSpellInfo = C_Spell.GetSpellInfo
 --- list tells the two keys of one spell apart (the list is keyed by label: Options.lua EmbedAbilityOptions).
 function ns.AbilityListLabel( a, texture )
     local label = "|T" .. texture .. ":0|t " .. a.name
-    if rawget( a, "variantOf" ) then
+    if rawget( a, "variantOf" ) and not rawget( a, "exactRank" ) then
         label = format( "%s (%s)", label, a.toggle == "interrupts" and L["Interrupts"] or L["Defensives"] )
     end
     return label
@@ -39,6 +39,34 @@ local function joinBind( a, key )
         end
         bind[ #bind + 1 ] = key
     end
+end
+
+-- Exact ranks have distinct action-bar buttons. Only a family that declares one needs a rank map.
+local function joinVariant( base, variant )
+    if not rawget( variant, "exactRank" ) then
+        joinBind( base, variant.key )
+        return
+    end
+    if not rawget( base, "rankActions" ) then base.rankActions = {} end
+    if not rawget( base, "rankIDs" ) then base.rankIDs = ns.TrackedSpellIds( base, rawget ) end
+    for rank, id in ipairs( base.rankIDs ) do
+        if id == variant.id then
+            variant.rankLabel = "R" .. rank
+            base.rankActions[ id ] = variant.key
+            return
+        end
+    end
+    error( "Exact rank " .. variant.key .. " must name a spell ID from " .. base.key )
+end
+
+function ns.RecommendedSpellID( ability )
+    local ids = rawget( ability, "rankIDs" )
+    return ids and ids[ Facade.KnownRank( ids ) ] or ability.id
+end
+
+function ns.AbilityTargetRange( ability )
+    if rawget( ability, "exactRank" ) then return Facade.SpellRankInRange( ability.id, "target" ) end
+    return C_Spell.IsSpellInRange( ability.rangeSpell or ability.id, "target" )
 end
 
 local protectedFunctions = {
@@ -437,6 +465,7 @@ local methods = {
             end
         end
 
+        if data.highestRank then a.rankIDs = ns.TrackedSpellIds( a, rawget ) end
         self.abilities[ ability ] = a
         -- `variantOf` (L1808): another ability's spell under its own key (its own toggle and options), for a spell one
         -- line uses offensively and another as a defensive or a kick. The original keeps the spell's IDs, its name and
@@ -446,10 +475,10 @@ local methods = {
         -- through the original's `bind` (Events.lua, BarGlow.lua), whichever of the two registers first.
         if data.variantOf then
             local orig = rawget( self.abilities, data.variantOf )
-            if orig then joinBind( orig, ability ) end
+            if orig then joinVariant( orig, a ) end
         else
             for k, v in pairs( self.abilities ) do
-                if type( k ) == "string" and rawget( v, "variantOf" ) == ability then joinBind( a, k ) end
+                if type( k ) == "string" and rawget( v, "variantOf" ) == ability then joinVariant( a, v ) end
             end
         end
 

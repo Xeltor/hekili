@@ -89,6 +89,7 @@ local Displays = {
         publishing = false,
         combat = false,
         combatStart = 0, -- the combat start time (state.combat), 0 out of combat
+        pullTargetRevision = false, -- current target revision while our opening projectile travels, before combat
         numTargets = 0,
         targetRevision = 0,
         swapPending = false,

@@ -1,17 +1,18 @@
 # Protection (wowsims.com): the wowsims/forever default APL for Protection (ui/specs/warrior/protection/apls/default.apl.json), translated to this addon's keys.
 # Data: wowsims/forever (MIT, https://github.com/wowsims/forever) at ab0f00e4fc83.
 # Cooldowns toggle hides: Retaliation, Death Wish, Sweeping Strikes and the racials (Blood Fury, Berserking, Eureka, Elune's Light).
-# Low-health defensives use their configured thresholds while health is readable. Classic can also show low-health cues when it is hidden.
+# Low-health defensives use your configured thresholds. When health is hidden, Classic lets WoW show the cue at the same threshold.
 # Outdoor pulls can use Charge or Attack. Dungeon attacks and Charge preparation require an enemy already fighting you or your party.
 # Attack starts or resumes melee swings before routine buffs when autoattack is off. Vanguard lets you Charge without swapping stances.
 # Without a shield, return to Defensive Stance when a dungeon enemy is confirmed to be tanked by you and the switch preserves your Rage.
 # Grouped pulls favor Thunder Clap on nearby packs and Shield Slam, Revenge or Sunder Armor for immediate threat.
-# Outside raids, Thunder Clap repeats on nearby packs. On a single normal or rare enemy, use early Rend until Revenge is learned and limit routine Sunder to one stack.
+# On a controlled single, spend a live Revenge before Shield Slam or talented Bloodthirst. Shield Block can open Revenge or cover pressure when wounded.
+# Thunder Clap repeats on nearby packs. Routine Sunder stops at one stack on short normal or rare pulls. A lone grouped elite or a group target still engaged after 12 seconds can merit five.
 # On controlled pulls, use Victory Rush before routine attacks when its full heal fits or only one global cooldown remains in its kill window.
 # On a controlled, short single-target pull, Execute can finish an enemy from Battle or Berserker Stance when no Rage is needed for mitigation or interrupts.
 # Allow Target Swaps can suggest spreading Sunder and Rend, or picking up a nearby enemy that is attacking a group member. Thunder Clap gets the first chance to recover it.
 # Reckless Swings needs low Rage, readable health of at least 75%, an active autoattack and an elite or boss in melee range.
-# Shield Block is reserved for incoming melee. Heroic Strike and Cleave spend Rage left over after upcoming threat, mitigation and interrupts.
+# On ordinary pulls, queue Cleave or Heroic Strike above 30 Rage after reserving the next attacks, mitigation and interrupt. Heroic Strike is also an early weapon fallback.
 # Shield Bash and Pummel cover your current target in PvE. Concussion Blow can stop a cast on a non-boss when you lack a ready interrupt.
 # Protection saves Rage between casts only for NPC types observed casting interruptible spells. Grouped threat recovery can spend that reserve between casts.
 # With Allow Target Swaps, Taunt is a last resort after repeated threat attacks fail on the same enemy. Bosses and planned tank swaps stay manual. Use Disarm against an enemy with a disarmable weapon.
@@ -71,22 +72,23 @@ actions+=/battle_stance,use_off_gcd=1,if=prot_contextual&prot_attack_target&comb
 actions+=/charge,use_off_gcd=1,if=prot_contextual&prot_attack_target&combat=0&prot_charge_range
 actions+=/auto_attack,use_off_gcd=1,if=combat=0&prot_start_attack
 actions+=/call_action_list,name=cd_offensive_trinkets
-actions+=/last_stand,use_off_gcd=1,if=health.known&(!(buff.last_stand.up|(action.shield_wall.known&buff.shield_wall.up))&health.pct<=settings.last_stand_health)
-actions+=/shield_wall,if=health.known&(health.pct<=settings.shield_wall_health&!((action.last_stand.known&buff.last_stand.up)|buff.shield_wall.up))
-actions+=/stoneform,if=health.known&((!(action.last_stand.known|action.shield_wall.known)|!((action.last_stand.known&buff.last_stand.up)|(action.shield_wall.known&buff.shield_wall.up)))&health.pct<=settings.stoneform_health)
-actions+=/shatter_curse,if=health.known&((!(action.last_stand.known|action.shield_wall.known)|!((action.last_stand.known&buff.last_stand.up)|(action.shield_wall.known&buff.shield_wall.up)))&health.pct<=settings.shatter_curse_health)
-actions+=/healthstone,use_off_gcd=1,if=health.known&health.pct<=settings.healthstone_health
-actions+=/healing_potion,use_off_gcd=1,if=health.known&health.pct<=settings.healing_potion_health
+actions+=/last_stand,use_off_gcd=1,if=(health.known&(!(buff.last_stand.up|(action.shield_wall.known&buff.shield_wall.up))&health.pct<=settings.last_stand_health))&health.readable
+actions+=/shield_wall,if=(health.known&(health.pct<=settings.shield_wall_health&!((action.last_stand.known&buff.last_stand.up)|buff.shield_wall.up)))&health.readable
+actions+=/stoneform,if=(health.known&((!(action.last_stand.known|action.shield_wall.known)|!((action.last_stand.known&buff.last_stand.up)|(action.shield_wall.known&buff.shield_wall.up)))&health.pct<=settings.stoneform_health))&health.readable
+actions+=/shatter_curse,if=(health.known&((!(action.last_stand.known|action.shield_wall.known)|!((action.last_stand.known&buff.last_stand.up)|(action.shield_wall.known&buff.shield_wall.up)))&health.pct<=settings.shatter_curse_health))&health.readable
+actions+=/healthstone,use_off_gcd=1,if=health.known&health.pct<=settings.healthstone_health&health.readable
+actions+=/healing_potion,use_off_gcd=1,if=health.known&health.pct<=settings.healing_potion_health&health.readable
 actions+=/shield_bash,if=warrior_pvp_interrupt|prot_attack_target&combat>0&target.within5&!target.outside5&debuff.casting.up&pve_priority_interrupt&debuff.casting.v2=0&prot_interrupt_window
 actions+=/pummel,if=warrior_pvp_interrupt|prot_attack_target&combat>0&target.within5&!target.outside5&debuff.casting.up&pve_priority_interrupt&debuff.casting.v2=0
 actions+=/concussion_blow,use_off_gcd=1,if=prot_attack_target&combat>0&target.within5&!target.outside5&debuff.casting.up&pve_priority_interrupt&toggle.interrupts&debuff.concussion_blow.down&!boss&!target.is_boss&(!action.shield_bash.known|!action.shield_bash.ready|debuff.casting.v2=1)&(!action.pummel.known|!action.pummel.ready|debuff.casting.v2=1)
 actions+=/reckless_swings,if=prot_sustained
-actions+=/last_stand,use_off_gcd=1,display_below=40,if=!health.known&!buff.last_stand.up&(!action.shield_wall.known|!buff.shield_wall.up)
-actions+=/shield_wall,display_below=35,if=!health.known&!buff.shield_wall.up&(!action.last_stand.known|!buff.last_stand.up)
-actions+=/stoneform,display_below=50,if=!health.known&(!action.last_stand.known|!buff.last_stand.up)&(!action.shield_wall.known|!buff.shield_wall.up)&(buff.dispellable_poison.up|buff.dispellable_disease.up)
-actions+=/shatter_curse,display_below=50,if=!health.known&(!action.last_stand.known|!buff.last_stand.up)&(!action.shield_wall.known|!buff.shield_wall.up)
-actions+=/healthstone,use_off_gcd=1,display_below=30,if=!health.known
-actions+=/healing_potion,use_off_gcd=1,display_below=40,if=!health.known&prot_contextual&combat>0
+actions+=/last_stand,use_off_gcd=1,display_below=settings.last_stand_health,if=(!health.known|!health.readable)&!buff.last_stand.up&(!action.shield_wall.known|!buff.shield_wall.up)
+actions+=/shield_wall,display_below=settings.shield_wall_health,if=(!health.known|!health.readable)&!buff.shield_wall.up&(!action.last_stand.known|!buff.last_stand.up)
+actions+=/stoneform,display_below=settings.stoneform_health,if=(!health.known|!health.readable)&(!action.last_stand.known|!buff.last_stand.up)&(!action.shield_wall.known|!buff.shield_wall.up)&(buff.dispellable_poison.up|buff.dispellable_disease.up)
+actions+=/shatter_curse,display_below=settings.shatter_curse_health,if=(!health.known|!health.readable)&(!action.last_stand.known|!buff.last_stand.up)&(!action.shield_wall.known|!buff.shield_wall.up)
+actions+=/healthstone,use_off_gcd=1,display_below=settings.healthstone_health,if=(!health.known|!health.readable)
+actions+=/healing_potion,use_off_gcd=1,display_below=settings.healing_potion_health,if=combat>0&(!health.known|!health.readable)
+actions+=/execute,if=prot_finishing_pull&prot_controlled_finisher&execute_phase&target.within5&!target.outside5
 actions+=/defensive_stance,use_off_gcd=1,if=prot_contextual&combat>0&!buff.defensive_stance.up&(equipped.shield|prot_shieldless_tanking)
 actions+=/taunt,use_off_gcd=1,if=prot_last_resort_taunt
 actions+=/shield_block,use_off_gcd=1,if=toggle.defensives&buff.shield_block.down&prot_recovery_block
@@ -106,30 +108,35 @@ actions+=/revenge,focus=1,if=warrior_pvp_target&target.within5&!target.outside5
 actions+=/shield_slam,if=warrior_pvp_target&target.within5&!target.outside5
 actions+=/heroic_strike,use_off_gcd=1,focus=2,if=warrior_pvp_target&target.within5&!target.outside5&(!action.revenge.known|rage.lo>=50)
 actions+=/thunder_clap,if=prot_nearby_enemies>1&(prot_bash_reserve=0|((prot_threat_spend|prot_pack_threat_spend)&debuff.casting.down)|prot_current_rage>=action.thunder_clap.cost+prot_bash_reserve)
-actions+=/shield_slam,if=((prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5)|prot_loose_victim)&!(action.revenge.known&buff.revenge_usable.up&cooldown.revenge.remains<=0&!((prot_threat_spend&debuff.casting.down&prot_current_rage>=action.shield_slam.cost+action.revenge.cost)|prot_current_rage>=action.shield_slam.cost+action.revenge.cost+prot_bash_reserve))&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.shield_slam.cost+prot_bash_reserve)
+actions+=/shield_block,use_off_gcd=1,if=prot_ordinary_pull&!(prot_threat_spend|prot_pack_threat_spend)&toggle.defensives&prot_melee_target&buff.shield_block.down&(prot_bash_reserve=0|prot_current_rage>=action.shield_block.cost+prot_bash_reserve)&prot_opening_block
+actions+=/shield_slam,if=((prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5)|prot_loose_victim)&!(prot_ordinary_pull&!(prot_threat_spend|prot_pack_threat_spend))&!(action.revenge.known&buff.revenge_usable.up&cooldown.revenge.remains<=0&!((prot_threat_spend&debuff.casting.down&prot_current_rage>=action.shield_slam.cost+action.revenge.cost)|prot_current_rage>=action.shield_slam.cost+action.revenge.cost+prot_bash_reserve))&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.shield_slam.cost+prot_bash_reserve)
 actions+=/revenge,focus=1,if=((prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5)|prot_loose_victim)&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.revenge.cost+prot_bash_reserve)
+actions+=/shield_slam,if=prot_ordinary_pull&!(prot_threat_spend|prot_pack_threat_spend)&target.within5&!target.outside5&(prot_bash_reserve=0|prot_current_rage>=action.shield_slam.cost+prot_bash_reserve)
+actions+=/bloodthirst,if=prot_ordinary_pull&!(prot_threat_spend|prot_pack_threat_spend)&target.within5&!target.outside5&(prot_bash_reserve=0|prot_current_rage>=action.bloodthirst.cost+prot_bash_reserve)
 actions+=/sunder_armor,if=((prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&prot_threat_spend)|prot_loose_victim)&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.sunder_armor.cost+prot_bash_reserve)
 actions+=/victory_rush,focus=1,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5
 actions+=/execute,if=prot_controlled_finisher&execute_phase&target.within5&!target.outside5
-actions+=/battle_shout,if=prot_contextual&prot_attack_target&combat>0&!(prot_threat_spend|prot_pack_threat_spend)&buff.battle_shout.remains<=10&(prot_bash_reserve=0|prot_current_rage>=action.battle_shout.cost+prot_bash_reserve)
-actions+=/demoralizing_shout,if=(settings.maintain_demoralizing_shout|prot_contextual)&(prot_shout_targets>0&!(prot_threat_spend|prot_pack_threat_spend)&toggle.defensives&!execute_phase&debuff.demoralizing_shout.down&(prot_shout_targets>1|prot_melee_target)&(prot_bash_reserve=0|prot_current_rage>=action.demoralizing_shout.cost+prot_bash_reserve))
+actions+=/sunder_armor,if=prot_ordinary_pull&!(prot_threat_spend|prot_pack_threat_spend)&prot_single_pull&warrior_sustained_target&!prot_finishing_pull&target.within5&!target.outside5&!solo&!execute_phase&(debuff.sunder_armor.stack<5|debuff.sunder_armor.remains<=3)&(prot_bash_reserve=0|prot_current_rage>=action.sunder_armor.cost+prot_bash_reserve)
+actions+=/thunder_clap,if=prot_ordinary_pull&!(prot_threat_spend|prot_pack_threat_spend)&prot_single_pull&warrior_sustained_target&!prot_finishing_pull&prot_melee_target&debuff.thunder_clap.down&(prot_bash_reserve=0|prot_current_rage>=action.thunder_clap.cost+prot_bash_reserve)
+actions+=/battle_shout,if=prot_contextual&prot_attack_target&combat>0&!(prot_threat_spend|prot_pack_threat_spend)&!prot_finishing_pull&buff.battle_shout.remains<=10&(prot_bash_reserve=0|prot_current_rage>=action.battle_shout.cost+prot_bash_reserve)
+actions+=/demoralizing_shout,if=(settings.maintain_demoralizing_shout|prot_contextual)&(prot_shout_targets>0&!(prot_threat_spend|prot_pack_threat_spend)&toggle.defensives&!execute_phase&!prot_finishing_pull&debuff.demoralizing_shout.down&(prot_shout_targets>1|prot_melee_target)&(prot_bash_reserve=0|prot_current_rage>=action.demoralizing_shout.cost+prot_bash_reserve))
 actions+=/thunder_clap,if=prot_nearby_enemies>0&debuff.thunder_clap.down&prot_melee_target&!prot_short_pull&(prot_bash_reserve=0|((prot_threat_spend|prot_pack_threat_spend)&debuff.casting.down)|prot_current_rage>=action.thunder_clap.cost+prot_bash_reserve)
-actions+=/shield_block,use_off_gcd=1,if=prot_contextual&combat>0&toggle.defensives&prot_melee_target&buff.shield_block.down&(prot_bash_reserve=0|prot_current_rage>=action.shield_block.cost+prot_bash_reserve)
+actions+=/shield_block,use_off_gcd=1,if=prot_contextual&combat>0&toggle.defensives&prot_melee_target&buff.shield_block.down&(prot_bash_reserve=0|prot_current_rage>=action.shield_block.cost+prot_bash_reserve)&!prot_finishing_pull
 actions+=/cleave,use_off_gcd=1,focus=2,if=prot_cleave_targets>1&prot_current_rage>=80&prot_current_rage>=action.cleave.cost+prot_dump_reserve
-actions+=/heroic_strike,use_off_gcd=1,focus=2,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&prot_cleave_targets<=1&!(arms_open_world&arms_short_pull&execute_phase)&prot_current_rage>=80&prot_current_rage>=action.heroic_strike.cost+prot_dump_reserve
-actions+=/rend,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&!(prot_threat_spend|prot_pack_threat_spend)&!arms_skip_rend&!execute_phase&debuff.rend.down&(!action.revenge.known|!prot_short_pull)&(prot_bash_reserve=0|prot_current_rage>=action.rend.cost+prot_bash_reserve)
+actions+=/heroic_strike,use_off_gcd=1,focus=2,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&prot_cleave_targets<=1&(prot_finishing_pull|!(arms_open_world&arms_short_pull&execute_phase))&prot_current_rage>=80&prot_current_rage>=action.heroic_strike.cost+prot_dump_reserve
+actions+=/rend,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&!(prot_threat_spend|prot_pack_threat_spend)&!arms_skip_rend&!execute_phase&!prot_finishing_pull&debuff.rend.down&(!action.revenge.known|!prot_short_pull)&(prot_bash_reserve=0|prot_current_rage>=action.rend.cost+prot_bash_reserve)
 actions+=/rend,other_target=1,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&prot_rend_spread_targets>1&active_dot.rend<prot_rend_spread_targets&prot_current_rage>=action.rend.cost+prot_dump_reserve
-actions+=/sunder_armor,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&!execute_phase&debuff.sunder_armor.stack=0&(!prot_short_pull|prot_current_rage>=25)&(prot_bash_reserve=0|prot_current_rage>=action.sunder_armor.cost+prot_bash_reserve)
+actions+=/sunder_armor,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&!execute_phase&!prot_finishing_pull&debuff.sunder_armor.stack=0&(!prot_short_pull|prot_current_rage>=25)&(prot_bash_reserve=0|prot_current_rage>=action.sunder_armor.cost+prot_bash_reserve)
 actions+=/sunder_armor,other_target=1,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&!solo&prot_spread_targets>1&active_dot.sunder_armor<prot_spread_targets&prot_current_rage>=action.sunder_armor.cost+prot_dump_reserve
 actions+=/sunder_armor,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&!execute_phase&!prot_short_pull&debuff.sunder_armor.stack>0&(debuff.sunder_armor.stack<5|debuff.sunder_armor.remains<=3)&(prot_bash_reserve=0|prot_current_rage>=action.sunder_armor.cost+prot_bash_reserve)
-actions+=/cleave,use_off_gcd=1,focus=2,if=prot_cleave_targets>1&prot_current_rage>=action.cleave.cost+prot_dump_reserve
-actions+=/heroic_strike,use_off_gcd=1,focus=2,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&prot_cleave_targets<=1&!(arms_open_world&arms_short_pull&execute_phase)&prot_current_rage>=action.heroic_strike.cost+prot_dump_reserve
+actions+=/cleave,use_off_gcd=1,focus=2,if=prot_cleave_targets>1&(!prot_ordinary_pull|prot_current_rage>30)&prot_current_rage>=action.cleave.cost+prot_dump_reserve
+actions+=/heroic_strike,use_off_gcd=1,focus=2,if=prot_contextual&prot_attack_target&combat>0&target.within5&!target.outside5&prot_cleave_targets<=1&(prot_finishing_pull|!(arms_open_world&arms_short_pull&execute_phase))&(!prot_ordinary_pull|prot_current_rage>30|!action.rend.known&!action.sunder_armor.known&!action.revenge.known)&prot_current_rage>=action.heroic_strike.cost+prot_dump_reserve
 actions+=/sweeping_strikes,use_off_gcd=1,if=((prot_sustained&active_enemies>1)|(prot_cleave_targets>1))&(prot_bash_reserve=0|prot_current_rage>=action.sweeping_strikes.cost+prot_bash_reserve)
 actions+=/thunder_clap,if=active_enemies>2&(prot_sustained&(prot_bash_reserve=0|prot_current_rage>=action.thunder_clap.cost+prot_bash_reserve))
 actions+=/revenge,focus=1,if=prot_sustained&(prot_bash_reserve=0|prot_current_rage>=action.revenge.cost+prot_bash_reserve)
 actions+=/shield_slam,if=prot_sustained&(prot_bash_reserve=0|prot_current_rage>=action.shield_slam.cost+prot_bash_reserve)
 actions+=/victory_rush,focus=1,if=prot_sustained
-actions+=/bloodthirst,if=prot_attack_target&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.bloodthirst.cost+prot_bash_reserve)
+actions+=/bloodthirst,if=prot_attack_target&(!prot_ordinary_pull|target.within5&!target.outside5)&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.bloodthirst.cost+prot_bash_reserve)
 actions+=/mortal_strike,if=prot_attack_target&(prot_bash_reserve=0|(prot_threat_spend&debuff.casting.down)|prot_current_rage>=action.mortal_strike.cost+prot_bash_reserve)
 actions+=/thunder_clap,if=active_enemies>1&(prot_sustained&(prot_bash_reserve=0|prot_current_rage>=action.thunder_clap.cost+prot_bash_reserve))
 actions+=/demoralizing_shout,if=(settings.maintain_demoralizing_shout|prot_contextual)&(debuff.demoralizing_shout.remains<=6&(prot_sustained&(prot_bash_reserve=0|prot_current_rage>=action.demoralizing_shout.cost+prot_bash_reserve)))

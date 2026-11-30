@@ -164,11 +164,12 @@ for _, W in ipairs(WORLDS) do
                 for _, set in ipairs({ SHARED, own }) do
                     for action, s in pairs(set) do
                         local key, default = s[1], s[2]
+                        local pattern = "[&(]health%.known&health%.pct<=settings%." .. key .. "%f[^%w_]"
                         local found
                         for _, crit in ipairs(cast[action] or {}) do
                             -- first, or first in an import's group (`(...)&!buff.bear_form.up`, tools/make_pack.lua)
-                            found = found
-                                or ("&" .. crit):find("[&(]health%.known&health%.pct<=settings%." .. key .. "%f[^%w_]")
+                            local guarded = crit:gsub("health%.known&health%.readable&", "health.known&")
+                            found = found or ("&" .. guarded):find(pattern)
                         end
                         assert.is_truthy(found, PACK .. ": " .. action .. " reads " .. key)
                         assert.are.equal(default, byKey[key].default, key)

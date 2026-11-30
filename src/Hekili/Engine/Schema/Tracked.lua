@@ -101,6 +101,8 @@ local function idsOf(obj, get)
     return ids
 end
 
+ns.TrackedSpellIds = idsOf
+
 --- The spell IDs the build tracks aura `a` by when it is registered under key `k`, or nil when the build hands the
 --- belief no record of it: a primary key (not a copy key), a positive spell ID (its id or a copy), or the id-less
 --- weapon-enchant exception (C4: RegisterAura's negative pseudo-ID). The field registry's V4 (Fields.lua) finds its
@@ -372,6 +374,12 @@ local function buildDef()
             local ids = idsOf(a)
             if #ids > 0 then
                 local rec = recordOf(a)
+                if rec.rankActions then
+                    rec.rankSpends = {}
+                    for id, key in pairs(rec.rankActions) do
+                        rec.rankSpends[id] = recordOf(class.abilities[key]).spend
+                    end
+                end
                 insert(def.abilities, rec)
                 def.abilityIds[#def.abilities] = ids
                 local slot = rec.spend ~= nil and slotByKey[rec.spendType or class.primaryResource] or 0

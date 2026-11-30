@@ -68,7 +68,7 @@
 -- the Beast 13968 for the Weakness Analyzer 272438, main hand 22383, off hand 19315, Sorcerer's Regalia 3 -> 6
 -- pieces (crown 226935, mantle 226936, sandals 226931 for 22267, 19050, 22231: set 1671's 4-piece Sudden Insight,
 -- 200 mana at random on a cast (450554), unmodelled per owner L1396), enchants); APL and talents unchanged.
-return {
+local recipe = {
     class = "MAGE",
     pack = "Arcane (wowsims.com)",
     spec = "arcane",
@@ -91,7 +91,12 @@ return {
     -- Analyzer 272438 before (still mapped: wowsims_trinket_spec)
     map = { ["item:272438"] = "use_items", ["item:13968"] = "use_items" },
     focus = { arcane_missiles = 1 }, -- by role (docs/dev/wowsims-packs.md)
-    leveling = { "frostbolt,if=!talent.arcane_instability.enabled" },
+    notes = {
+        "Leveling follows MrRonit's Arcane Mage guide for WoW Forever. Raid encounters and level-60 bosses use the pinned WoWSims damage list.",
+    },
+    leveling = {
+        "frostbolt,if=mage_leveling_sustained&mage_leveling_spell_in_range&!talent.arcane_instability.enabled&(!moving|action.frostbolt.cast=0)",
+    },
     -- extra (L1808, owner "Setting per line"; content outside wowsims's model, which never casts it): Ice Block (a talent:
     -- silent without it) at or below 15%, each the def-int-beyond-wowsims review's default and a per-spec setting,
     -- shown in the Defensives display only while the player's health is read (rule 23). The Healthstone and healing
@@ -103,3 +108,86 @@ return {
         ice_block_health = { default = 15, desc = "player health threshold, percent" },
     },
 }
+
+-- MrRonit's single-target progression is keyed to the trained spells, so early talent points, skipped
+-- trainer ranks and per-ability opt-outs use the same priorities.
+local range = "mage_leveling_spell_in_range"
+local field = "mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)"
+local function castable(spell)
+    return range .. "&(!moving|action." .. spell .. ".cast=0)"
+end
+
+local opener = "mage_leveling_opener&"
+recipe.levelingFirst = {
+    "cannibalize,if=mage_leveling_corpse&mana.hi<=mana.max*0.65",
+    "evocation,if=mage_leveling_recover&mana.hi<=mana.max*0.30&toggle.cooldowns",
+    "polymorph_rank_1,if=mage_leveling_polymorph",
+    "arcane_wrath,if=" .. opener .. castable("arcane_wrath"),
+    "frostbolt,if=" .. opener .. castable("frostbolt"),
+    "fireball,if=" .. opener .. castable("fireball"),
+}
+
+local function add(action, condition)
+    recipe.extra[#recipe.extra + 1] = {
+        before = "call_action_list",
+        translated = true,
+        line = action .. ",if=" .. condition,
+    }
+end
+local function cast(spell, condition)
+    add(spell, field .. "&" .. castable(spell) .. (condition and ("&" .. condition) or ""))
+end
+
+add("frost_nova_rank_1", "mage_leveling_nova&toggle.defensives")
+add("blizzard", "mage_leveling_pack&!moving&buff.clearcasting.up")
+add("flamestrike", "mage_leveling_pack&(!moving|action.flamestrike.cast=0)&action.flamestrike.time_since>=8")
+
+-- Leave a finishing wand on auto-repeat; let an affordable fast hit beat a shot that would land too late.
+add("shoot", field .. "&mage_leveling_wand_finish")
+cast("arcane_missiles", "mage_leveling_finisher&mage_leveling_two_missiles")
+cast("fire_blast", "mage_leveling_finisher&mage_leveling_fire_blast_mana")
+local burst = field .. "&mage_leveling_burst"
+add(
+    "arcane_power,use_off_gcd=1",
+    burst .. "&(mage_leveling_wrath_ready|buff.missile_barrage.up&action.arcane_missiles.known)"
+)
+cast("arcane_wrath", "action.arcane_wrath.cast=0")
+add(
+    "presence_of_mind,use_off_gcd=1",
+    burst .. "&mage_leveling_wrath_ready&buff.presence_of_mind.down&buff.missile_barrage.down"
+)
+
+-- Missiles is free on either observed proc, even before the second Blast. Barrage preserves Clearcasting.
+cast("arcane_missiles", "mage_leveling_one_missile")
+cast("arcane_wrath", "talent.shatter.enabled&((action.frost_nova.known&debuff.frost_nova.up)|debuff.frostbite.up)")
+cast("frostbolt_rank_1", "prev_gcd.1.arcane_wrath&mage_leveling_slow")
+cast("arcane_blast", "(buff.arcane_blast.stack<2|buff.clearcasting.up)")
+cast("frostbolt_rank_1", "mage_leveling_can_fish")
+cast("fireball", "mage_leveling_fireball")
+cast("frostbolt")
+cast("fireball")
+cast("fire_blast", "moving&mage_leveling_fire_blast_mana")
+cast("frostbolt_rank_1", "mage_leveling_downrank")
+add("shoot", field .. "&mage_leveling_oom")
+
+-- Keep translated cooldowns and damage out of the guide, including the spells inside the mana-recovery group.
+local sustained = "mage_leveling_sustained"
+recipe.guard = {}
+for _, key in ipairs({
+    "read_ley_line",
+    "evocation",
+    "eureka",
+    "blood_fury",
+    "berserking",
+    "robe_of_the_archmage",
+    "use_items",
+    "arcane_power",
+    "mana_gem",
+    "presence_of_mind",
+}) do
+    recipe.guard[key] = sustained
+end
+for _, key in ipairs({ "arcane_missiles", "arcane_wrath", "arcane_blast", "fire_blast" }) do
+    recipe.guard[key] = sustained .. "&" .. castable(key)
+end
+return recipe

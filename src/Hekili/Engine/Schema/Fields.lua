@@ -427,6 +427,7 @@ row("ability", "copy", "key|list:key", nil, "other IDs or keys that name this ab
 row("ability", "ranks", "list:number", nil, "the rank IDs in order: gives id, copy and known (Spec/Ranks.lua)")
 row("ability", "effect", "fn", nil, "one factory for both the handler and now, when neither is declared")
 row("ability", "name", "string", "the spell's name", "the display name, in place of the client's")
+row("ability", "caption", "string", nil, "text shown on this action's recommendation icon")
 row("ability", "suffix", "string", nil, "words added after the client's name")
 row("ability", "texture", "number|string|fn", "the spell's icon", "the icon, in place of the client's")
 row("ability", "listName", "string", nil, "the label in the options' ability list")
@@ -445,6 +446,7 @@ row("ability", "usable_on", "fn", nil, "a check of the target it may be used on"
 row("ability", "cast", "number|fn", 0, "the cast time in seconds, haste-scaled unless fixedCast", { min = 0 })
 row("ability", "fixedCast", "bool", false, "true: the cast time ignores haste")
 row("ability", "channeled", "bool", false, "true: a channel (start, tick, finish)")
+row("ability", "autoRepeat", "bool", false, "true: repeated weapon swings do not lock the player into a spell cast")
 row("ability", "cooldown", "number|fn", 0, "the cooldown in seconds", { min = 0 })
 row("ability", "recharge", "number|fn", "the cooldown", "a charge's recharge in seconds", { min = 0 })
 row("ability", "charges", "number|fn", 1, "the charges it holds", { min = 1 })
@@ -497,6 +499,8 @@ row("ability", "excess_cap", "fn", nil, "the resource it may spend past its cost
 row("ability", "movesOnly", "bool", false, "true: a movement spell (no reader in the core today)")
 row("ability", "resets", "table", nil, "the cooldowns it ends")
 row("ability", "ttdBelow", "table", nil, "a time-to-die hint sent to the time-to-die source")
+row("ability", "highestRank", "bool", false, "recommend and bind only the highest learned ID of this spell family")
+row("ability", "exactRank", "bool", nil, "a variant that casts and binds only its declared spell ID")
 row("ability", "variantOf", "ability", nil, "another ability's spell under its own key and toggle")
 row(
     "ability",
@@ -528,6 +532,7 @@ row("ability", "rangedSwing", "bool", false, "true: the ranged auto-attack")
 row("ability", "startsAtLanding", "bool", false, "true: the belief starts its target auras when the projectile lands")
 row("ability", "missable", "bool|aura", nil, "a missed cast leaves this debuff (true: its own key) off the target")
 row("ability", "defensives", "bool", false, "true: eligible for the defensives display")
+row("ability", "interrupts", "bool|fn", false, "true: eligible for the interrupts display")
 row(
     "ability",
     "displayPlayerFloor",

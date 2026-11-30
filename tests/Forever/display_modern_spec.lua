@@ -758,6 +758,9 @@ describe("Modern's real cooldown swipe (R2, §3.4)", function()
             H.Fire("UNIT_HEALTH", "player")
             assert.are.same({ band[2], band[3] }, { first.__alpha, second.__alpha })
         end
+        health.player = 1
+        H.Fire("UNIT_HEALTH", "player")
+        assert.are.same({ 0, 0, "tex1" }, { first.__alpha, second.__alpha, d.Buttons[1].Texture.__tex })
         health.player = fake.SECRET
         H.Fire("UNIT_HEALTH", "player")
         assert.is_true(rawequal(fake.SECRET, first.__alpha))
@@ -937,6 +940,172 @@ describe("Modern's real cooldown swipe (R2, §3.4)", function()
         H.Fire("UNIT_HEALTH", "player")
         assert.are.equal(0, spend.__alpha)
         assert.are.same({}, H.errors)
+    end)
+
+    it("draws Protection emergency layers at the configured health thresholds and falls through on cooldown", function()
+        local prot = require("Forever.helpers.protection_leveling")
+        local H = prot.warrior(60, 90, {
+            health = fake.SECRET,
+            classification = "normal",
+            talents = { [12975] = 1, [23922] = 1 },
+            potion = true,
+        })
+        H.ctl.itemCount[5512] = 1
+        H.ctl.items[5512] = { "Minor Healthstone", icon = 538745 }
+        H.Fire("BAG_UPDATE_DELAYED")
+        local spec = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id]
+        spec.settings.last_stand_health, spec.settings.shield_wall_health = 18, 29
+        spec.settings.healthstone_health, spec.settings.healing_potion_health = 43, 62
+        local health = mockHealthCurves(H)
+        H.Hekili.DB.profile.displays.Primary.style = "classic"
+        H.Hekili:BuildUI()
+        local d = H.env.HekiliDisplayPrimary
+        d:UpdateAlpha()
+        local out = H.Hekili.Engine.Output.Primary
+
+        local function draw(actions, cutoffs)
+            prot.read(H, 0.2)
+            frame(H, d, 0.2)
+            assert.are.equal(#actions, out.healthCues.n)
+            for i, action in ipairs(actions) do
+                assert.are.equal(action, out.healthCues[i].action)
+                assert.are.equal(cutoffs[i], out.healthCues[i].percent)
+                instrument(d.healthCue.layers[i])
+            end
+        end
+        local function visibleAt(value, action)
+            health.player = value
+            H.Fire("UNIT_HEALTH", "player")
+            for i = 1, d.healthCue.count do
+                local expected = out.healthCues[i].action == action and 1 or 0
+                assert.are.equal(expected, d.healthCue.layers[i].__alpha, out.healthCues[i].action)
+            end
+        end
+        draw({ "last_stand", "shield_wall", "healthstone", "healing_potion" }, { 18, 29, 43, 62 })
+        visibleAt(0.18, "last_stand")
+        visibleAt(1)
+        visibleAt(0.29, "shield_wall")
+        visibleAt(0.43, "healthstone")
+        visibleAt(0.62, "healing_potion")
+        visibleAt(0.621)
+
+        H.ctl.cooldown[12975] = { isActive = true, isOnGCD = false }
+        H.Fire("SPELL_UPDATE_COOLDOWN")
+        draw({ "shield_wall", "healthstone", "healing_potion" }, { 29, 43, 62 })
+        visibleAt(0.18, "shield_wall")
+        visibleAt(1)
+    end)
+
+    for _, style in ipairs({ "classic", "timeline" }) do
+        it("keeps Guardian emergencies off the full-health main icon with a held low band in " .. style, function()
+            local _, out, H = require("Forever.helpers.feral_pve").tank({
+                level = 60,
+                combat = true,
+                rage = 30,
+                health = fake.SECRET,
+                known = { 5487, 6807, 22842, 22812 },
+                setup = function(h, ctl)
+                    ctl.items[5512], ctl.itemCount[5512] = { "Minor Healthstone", icon = 538745 }, 1
+                    ctl.items[118], ctl.itemCount[118] = { "Minor Healing Potion", icon = 134829 }, 1
+                    h.Fire("BAG_UPDATE_DELAYED")
+                    local facade, belief = h.ns.Facade, h.ns.VirtualState
+                    local known, previous = facade.Known, belief.Health
+                    local held = { lo = 0.09, hi = 0.10, est = 0.095, conf = 1, basis = "observed" }
+                    belief.Health = function(unit, now)
+                        if unit == "player" then
+                            return held
+                        end
+                        return previous(unit, now)
+                    end
+                    facade.Known = function(kind, ...)
+                        return kind == facade.KNOWN_HEALTH or known(kind, ...)
+                    end
+                end,
+            })
+            local settings = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id].settings
+            settings.frenzied_regeneration_health, settings.healthstone_health = 18, 32
+            settings.healing_potion_health, settings.barkskin_health = 45, 63
+            local health = mockHealthCurves(H)
+            H.Hekili.DB.profile.displays.Primary.style = style
+            H.Hekili:BuildUI()
+            local d = H.env.HekiliDisplayPrimary
+            d:UpdateAlpha()
+            assert(headless.cycle(H, H.ctl.now + 0.2))
+            frame(H, d, 0.2)
+            local actions = { "frenzied_regeneration", "healthstone", "healing_potion", "barkskin" }
+            assert.is_true(out.count > 0)
+            assert.are.equal(#actions, out.healthCues.n)
+            for i, action in ipairs(actions) do
+                assert.are.equal(action, out.healthCues[i].action)
+                assert.are_not.equal(action, out.recs[1].actionName)
+                instrument(d.healthCue.layers[i])
+            end
+            for _, sample in ipairs({
+                { 1 },
+                { 0.18, actions[1] },
+                { 0.32, actions[2] },
+                { 0.45, actions[3] },
+                { 0.63, actions[4] },
+                { 1 },
+            }) do
+                health.player = sample[1]
+                H.Fire("UNIT_HEALTH", "player")
+                for i, action in ipairs(actions) do
+                    assert.are.equal(action == sample[2] and 1 or 0, d.healthCue.layers[i].__alpha, action)
+                end
+            end
+            assert.are.same({}, H.errors)
+        end)
+    end
+
+    it("shows Fury's healthstone or Reckless Swings on the correct side of 30 percent", function()
+        local fixture = require("Forever.helpers.protection_leveling")
+        local H = fixture.warrior(42, 40, {
+            pack = "Fury (wowsims.com)",
+            form = 3,
+            health = fake.SECRET,
+            classification = "normal",
+            targetVictim = "party1",
+            talents = { [1329555] = 1 },
+        })
+        H.ctl.itemCount[5512] = 1
+        H.ctl.items[5512] = { "Minor Healthstone", icon = 538745 }
+        H.Fire("BAG_UPDATE_DELAYED")
+        local health = mockHealthCurves(H)
+        H.Hekili.DB.profile.displays.Primary.style = "classic"
+        H.Hekili:BuildUI()
+        local display = H.env.HekiliDisplayPrimary
+        display:UpdateAlpha()
+        local out = H.Hekili.Engine.Output.Primary
+        local function draw()
+            fixture.read(H, 0.2)
+            frame(H, display, 0.2)
+            assert.are.equal("whirlwind", out.recs[1].actionName)
+        end
+        draw()
+        assert.are.equal(2, out.healthCues.n)
+        assert.are.equal("healthstone", out.healthCues[1].action)
+        assert.are.equal("reckless_swings", out.healthCues[2].action)
+        local heal, swings = unpack(display.healthCue.layers)
+        local floor = swings:GetParent()
+        instrument(heal)
+        instrument(swings)
+        instrument(floor)
+        for _, sample in ipairs({ { 1, 0, 1 }, { 0.301, 0, 1 }, { 0.30, 1, 0 }, { 0.29, 1, 0 } }) do
+            health.player = sample[1]
+            H.Fire("UNIT_HEALTH", "player")
+            assert.are.same({ sample[2], sample[3] }, { heal.__alpha, swings.__alpha * floor.__alpha })
+        end
+        H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.reckless_swings.disabled = true
+        draw()
+        assert.are.equal(1, out.healthCues.n)
+        assert.are.equal("healthstone", out.healthCues[1].action)
+        health.player = 1
+        H.Fire("UNIT_HEALTH", "player")
+        assert.are.equal(0, heal.__alpha)
+        H.Hekili:FireToggle("defensives", "off")
+        draw()
+        assert.are.equal(0, out.healthCues.n)
     end)
 
     it("shows the health cue's own binding and global cooldown over a different primary action", function()
@@ -1224,6 +1393,25 @@ describe("Modern's usability edge (§3.2)", function()
         H.ctl.usable[A.mortal_strike] = { false, false } -- an unmet proc or condition dims too (plan ruling 1)
         H.Fire("SPELL_UPDATE_USABLE")
         assert.is_true(ov.dimShown)
+        assert.are.same({}, H.errors)
+    end)
+
+    it("checks an exact rank on draw and on usability changes when the highest rank costs too much", function()
+        local H, d, A, ov = setup()
+        local family = H.Hekili.Class.abilities.mortal_strike
+        assert.are_not.equal(family.id, A.mortal_strike)
+        H.Hekili.Class.abilities.test_rank = setmetatable({ exactRank = true }, { __index = family })
+        H.ctl.usable[family.id], H.ctl.usable[A.mortal_strike] = { true, false }, { false, true }
+        H.ns.Output.steady = false
+        publish(H, { { "test_rank", 0 } })
+        frame(H, d, 0.2)
+        assert.is_true(ov.usable)
+        H.ctl.usable[family.id] = { false, true }
+        H.Fire("SPELL_UPDATE_USABLE")
+        assert.is_false(ov.usable)
+        H.ctl.usable[family.id] = { true, false }
+        H.Fire("SPELL_UPDATE_USABLE")
+        assert.is_true(ov.usable)
         assert.are.same({}, H.errors)
     end)
 

@@ -66,16 +66,4 @@ return require("tools.wowsims.rogue_pve")({
     -- L1902 (Fable ruling 1b): the 3-point "Fight About to End" Eviscerate dumps points bound to this target, so it reads
     -- the target's death; Slice and Dice's read of the same variable (a buff of ours) stays the fight's
     targetBound = { eviscerate = "Fight About to End" },
-    -- Riposte (owner ruling R70, 2026-11-06: "add it to the apl and make it focus=1"): not from wowsims, which never plays it
-    -- (its fight has no parry on us; at 4b0030a44b the Combat SS build does not even take the talent). Off the global
-    -- cooldown, so it leads the list (anchored on Garrote, the first line left once upstream dropped its Ambush opener:
-    -- L143); it is a reaction to a parry, a real need (R41), and shows only in the 5 s `window.riposte` (Rogue.lua: the
-    -- client's usability answer, L138), which the ability's own `usable` reads, so the line carries the energy term only;
-    -- skipped for a Rogue without the talent. Tier 1 in the line itself, as Victory Rush.
-    extra = {
-        {
-            before = "garrote",
-            line = "riposte,use_off_gcd=1,focus=1,if=energy.lo>=action.riposte.cost&(!rogue_field|rogue_field_damage&!rogue_reserve_kick&!stealthed.all)",
-        },
-    },
 })

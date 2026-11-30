@@ -88,7 +88,7 @@ return require("tools.wowsims.feral_pve")({
             maul = groupMelee,
         },
     },
-    guard = { barkskin = "buff.barkskin.down" },
+    guard = { barkskin = "buff.barkskin.down&health.readable" },
     -- The Feral extension puts this self-defensive before Barkskin when it can be funded.
     condition = { frenzied_regeneration = false },
     settings = {

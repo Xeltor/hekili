@@ -1221,12 +1221,12 @@ describe("Forever Warrior", function()
             ["Arms (wowsims.com) heroic_strike"] = { 2, 2, 2, 2 },
             ["Arms (wowsims.com) cleave"] = { 2 },
             ["Arms (wowsims.com) victory_rush"] = { 1, 1, 1 },
-            ["Fury (wowsims.com) overpower"] = { 1, 1 }, -- re-pin: Overpower Weaving's swap line and the plain one
-            ["Fury (wowsims.com) heroic_strike"] = { 2, 2 }, -- the first trained spender and the sustained dump
+            ["Fury (wowsims.com) overpower"] = { 1, 1, 1 }, -- field priority and the two sustained weave lines
+            ["Fury (wowsims.com) heroic_strike"] = { 2, 2, 2 }, -- surplus, affordable filler and the sustained dump
             ["Fury (wowsims.com) cleave"] = { 2, 2 },
             ["Fury (wowsims.com) rend"] = { 2, 2, 2 },
-            ["Fury (wowsims.com) battle_stance"] = { 1, 1 },
-            ["Fury (wowsims.com) victory_rush"] = { 1, 1 },
+            ["Fury (wowsims.com) battle_stance"] = { 1, 1, 1 },
+            ["Fury (wowsims.com) victory_rush"] = { 1, 1, 1, 1 }, -- single, surplus pack, ordinary pack and sustained
             ["Protection (wowsims.com) revenge"] = { 1, 1, 1 },
             ["Protection (wowsims.com) heroic_strike"] = { 2, 2, 2, 2 }, -- PvP, excess, ordinary and raid dumps
             ["Protection (wowsims.com) cleave"] = { 2, 2, 2 },
@@ -1235,24 +1235,34 @@ describe("Forever Warrior", function()
         -- Shield Slam) are rotational, untiered, and so is Protection's Sunder Armor
     end)
 
-    -- the user's ruling (2026-10-21): Berserker Rage only for Improved Berserker Rage's rage, precombat and in combat
-    it("gates every Arms and Fury Berserker Rage line on Improved Berserker Rage, once", function()
-        local n = 0
-        for _, p in ipairs(assert(loadfile("tools/make_pack.lua"))("lists", "warrior")) do
-            if p.name ~= "Protection (wowsims.com)" then
-                for list, entries in pairs(p.lists) do
-                    for i, e in ipairs(pe.flat(entries)) do
-                        if e.action == "berserker_rage" then
-                            local _, times = (e.criteria or ""):gsub("talent%.improved_berserker_rage%.enabled", "")
-                            assert.are.equal(1, times, p.name .. " " .. list .. " " .. i)
-                            n = n + 1
+    it(
+        "requires Improved Berserker Rage for the sustained packs and permits Gore Drinker on Fury field pulls",
+        function()
+            local sustained, field = 0, 0
+            for _, p in ipairs(assert(loadfile("tools/make_pack.lua"))("lists", "warrior")) do
+                if p.name ~= "Protection (wowsims.com)" then
+                    for list, entries in pairs(p.lists) do
+                        for i, e in ipairs(pe.flat(entries)) do
+                            if e.action == "berserker_rage" then
+                                local criteria = e.criteria or ""
+                                local _, times = criteria:gsub("talent%.improved_berserker_rage%.enabled", "")
+                                assert.are.equal(1, times, p.name .. " " .. list .. " " .. i)
+                                if criteria:find("talent.gore_drinker.enabled", 1, true) then
+                                    assert.are.equal("Fury (wowsims.com)", p.name)
+                                    assert.is_truthy(criteria:find("warrior_field&", 1, true))
+                                    assert.is_truthy(criteria:find("buff.gore_drinker.down", 1, true))
+                                    field = field + 1
+                                else
+                                    sustained = sustained + 1
+                                end
+                            end
                         end
                     end
                 end
             end
+            assert.are.same({ 3, 1 }, { sustained, field })
         end
-        assert.are.equal(3, n) -- Arms's precombat; Fury's precombat and combat
-    end)
+    )
 
     -- the user's ruling (2026-10-21): no Battle Stance for an Overpower the swap's rage or the window cannot pay for
     it("guards Fury's Battle Stance swap on the rage it keeps and Overpower's window", function()

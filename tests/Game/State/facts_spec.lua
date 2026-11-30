@@ -426,6 +426,20 @@ describe("facts and polls", function()
         assert.are.same({ 0, 0, 0, 0, 0, 0, 0 }, { VS.Stat("NoSuchStat") })
     end)
 
+    it("requires the same poll's maximum for a plain health reading", function()
+        ctl.unitHealth.player, ctl.unitHealthMax.player = 250, 1000
+        drain(2)
+        assert.are.equal(0.25, VS.Health("player", 2).est)
+        ctl.unitHealth.player, ctl.unitHealthMax.player = 1000, fake.SECRET
+        drain(3)
+        assert.is_false(VS.Known(1))
+        assert.are.equal(1000, VS.HealthMax("player"))
+        ctl.unitHealthMax.player = 2000
+        drain(4)
+        assert.are.equal(0.5, VS.Health("player", 4).est)
+        assert.is_true(VS.Known(1))
+    end)
+
     it("reads the player's health as full while the client keeps it secret, the plain value again after", function()
         ctl.healthMax, ctl.unitHealth.player = 1000, 300 -- a plain read (live reads it secret always, L1710)
         drain(2)

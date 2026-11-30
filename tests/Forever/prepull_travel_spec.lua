@@ -32,9 +32,12 @@ describe("a pre-pull hardcast with travel (L504)", function()
 
     -- the bolt's 2.45 s hardcast (the GCD it starts at the cast's start is over at its success), then a cycle `dt` after
     -- the success
-    local function bolt(dt)
+    local function bolt(dt, recipient)
         t = t + 1
         H.ctl.now = t
+        if recipient then
+            H.Fire("UNIT_SPELLCAST_SENT", "player", recipient, "Cast-sb", 25307)
+        end
         H.ctl.casting = { t * 1000, (t + 2.45) * 1000 }
         H.Fire("UNIT_SPELLCAST_START", "player", "Cast-sb", 25307)
         t = t + 2.45
@@ -68,6 +71,30 @@ describe("a pre-pull hardcast with travel (L504)", function()
         assert.is_true(travel > 0.4, tostring(travel))
         assert.are.equal("corruption", bolt(0.2))
         assert.are.equal("shadow_bolt", cycle(travel)) -- landed (or missed) and still out of combat
+        assert.are.same({}, H.errors)
+    end)
+
+    it("shows Corruption on a combat-only display during a confirmed Shadow Bolt pull", function()
+        lists("action.shadow_bolt.time_since>action.shadow_bolt.travel_time")
+        H.ctl.names.target = "Training Dummy"
+        local vis = H.Hekili.DB.profile.displays.Primary.visibility
+        vis.advanced = true
+        vis.pve.always, vis.pve.target, vis.pve.combat, vis.pve.combatTarget = 0, 0, 0, 0.75
+        H.Hekili:UpdateDisplayVisibility()
+        local display = H.env.HekiliDisplayPrimary
+        cycle()
+        assert.are.equal(0, display.alpha)
+
+        bolt(0.2, H.ctl.names.target)
+        assert.are.equal(0.75, display.alpha)
+        assert.are.equal("corruption", out.recs[1].actionName)
+        assert.are.equal(0, H.Hekili.Engine.Output.status.combatStart)
+
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        cycle()
+        assert.are.equal(0.75, display.alpha)
+        assert.is_true(H.Hekili.Engine.Output.status.combatStart > 0)
         assert.are.same({}, H.errors)
     end)
 end)

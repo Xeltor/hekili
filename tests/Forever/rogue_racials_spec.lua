@@ -134,7 +134,7 @@ describe("Rogue racial actives", function()
             local H = damage(racial, nil, { prepull = true, stealthed = true })
             assert.is_not_equal(racial.key, pick(H).actionName, racial.race .. " stealth approach")
             H = damage(racial, nil, { prepull = true, idleTarget = true, threat = false })
-            assert.is_nil(pick(H).actionName, racial.race .. " idle pull")
+            assert.are.equal("stealth", pick(H).actionName, racial.race .. " idle pull")
             H = damage(racial, nil, { kind = "normal" })
             assert.is_not_equal(racial.key, pick(H).actionName, racial.race .. " short pull")
         end

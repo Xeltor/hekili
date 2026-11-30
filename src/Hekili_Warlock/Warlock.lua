@@ -178,6 +178,9 @@ local function hostileNPC(unit)
 end
 
 local function targetEngaged(unit, victim)
+    if unit == "target" and Facade.TargetPullInFlight() then
+        return true
+    end
     return plain(Facade.UnitAffectingCombat(unit)) == true
         and (
             type(plain(Facade.UnitThreatSituation("player", unit))) == "number"
@@ -537,6 +540,7 @@ end)
 local function canPrepare(sim, allowCorpse)
     if
         sim.combat > 0
+        or Facade.TargetPullInFlight()
         or plain(Facade.UnitIsDeadOrGhost("player")) ~= false
         or plain(Facade.IsMounted()) ~= false
         or plain(Facade.UnitAffectingCombat("player")) ~= false

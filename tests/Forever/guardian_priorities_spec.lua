@@ -372,4 +372,64 @@ describe("Guardian threat and Rage priorities", function()
         assert.are.equal("faerie_fire", action)
         assert.are_not.equal("cycle", out.recs[1].indicator)
     end)
+
+    it("uses matched nameplates for Bear maintenance swaps when enemy GUIDs are hidden", function()
+        for _, test in ipairs({
+            { spec = "Guardian", key = "lacerate", spell = 1328616 },
+            { spec = "Feral", key = "faerie_fire", spell = 770 },
+        }) do
+            local _, out, H = feral.druid({
+                spec = test.spec,
+                form = "bear_form",
+                instance = "party",
+                group = 5,
+                role = "TANK",
+                level = 44,
+                known = { 5487, 779, test.spell },
+                swaps = true,
+                combat = true,
+                plate = true,
+                setup = function(h, c)
+                    addPlate(h, c, "nameplate5", 3, true)
+                    c.guid.target, c.guid.nameplate5, c.guid.nameplate1 = SECRET, SECRET, SECRET
+                    c.unitIs.target, c.unitIs.nameplate5 = "nameplate5", "target"
+                    c.exists.nameplate5target, c.exists.nameplate1target = true, true
+                    c.unitIs.nameplate5target, c.unitIs.nameplate1target = "player", "player"
+                    c.classification = "elite"
+                    h.Fire("PLAYER_TARGET_CHANGED")
+                    aura(h, "target", false, test.spell, 2, 12)
+                    h.ns.getNumberTargets = function()
+                        return 2, 2
+                    end
+                end,
+            })
+            local c, facade = H.ctl, H.ns.Facade
+            assert.is_number(facade.TargetMemoryKey())
+            assert.are.equal("nameplate5", facade.TargetMemoryPlate(facade.TargetMemoryKey()))
+            local function swap()
+                return out.count > 0 and out.recs[1].actionName == test.key and out.recs[1].indicator == "cycle"
+            end
+            assert.is_true(swap(), test.key)
+            local origin = { swapOrigin = out.recs[1].swapOrigin, swapGeneration = out.recs[1].swapGeneration }
+            c.auraError.nameplate1 = true
+            H.Fire("UNIT_AURA", "nameplate1")
+            assert(headless.cycle(H, c.now + 0.2))
+            assert.is_false(swap(), "unreadable alternate auras")
+
+            H.Fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+            c.auraError.nameplate1, c.unitCombat.nameplate1 = false, false
+            H.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+            assert(headless.cycle(H, c.now + 0.2))
+            assert.is_false(swap(), "same nameplate now belongs to an idle enemy")
+            c.unitCombat.nameplate1 = true
+            c.unitIs.target = SECRET
+            H.Fire("NAME_PLATE_UNIT_REMOVED", "nameplate5")
+            H.Fire("NAME_PLATE_UNIT_ADDED", "nameplate5")
+            assert.is_falsy(H.ns.IsCurrentSwapOrigin(origin), "recycled nameplate invalidates the old cue")
+            H.Fire("PLAYER_TARGET_CHANGED")
+            assert(headless.cycle(H, c.now + 0.2))
+            assert.is_false(swap(), "selected enemy cannot be identified")
+            assert.are.same({}, H.errors)
+        end
+    end)
 end)

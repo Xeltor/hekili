@@ -228,6 +228,15 @@ describe("the wowsims APL translator", function()
             { "stone_health", 30, "player health threshold, percent" },
             { "trinket_health", 25, "player health threshold, percent" },
         }, toggles)
+        text = build({ guard = { stone = "health.readable" } }, { cast(100) })
+        assert.are.equal(
+            table.concat({
+                "actions=stone,use_off_gcd=1,if=health.known&health.pct<=settings.stone_health&health.readable",
+                "actions+=/trinket,use_off_gcd=1,if=health.known&health.pct<=settings.trinket_health",
+                "actions+=/strike",
+            }, "\n"),
+            text
+        )
         -- A Classic hidden-health cue still needs the shared slider when the player has a health reading.
         text = build({ levelingFirst = { "stone,display_below=30,if=!health.known" } }, { cast(100) })
         assert.are.equal(

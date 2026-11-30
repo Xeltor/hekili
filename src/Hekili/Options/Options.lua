@@ -8798,12 +8798,13 @@ do
             if result[ field ] then
                 local percent = tonumber( result[ field ] )
                 local upper = field == "display_below" and 100 or 99
-                if cueField or not percent or percent <= 0 or percent > upper or percent % 1 ~= 0 then
+                local setting = field == "display_below" and result[ field ]:match( "^settings%.([a-z][a-z0-9_]*)$" )
+                if cueField or not setting and ( not percent or percent <= 0 or percent > upper or percent % 1 ~= 0 ) then
                     result.enabled = false
                     result.display_below, result.display_target_below, result.display_pet_below = nil, nil, nil
                     break
                 end
-                result[ field ] = percent
+                result[ field ] = setting or percent
                 cueField = field
             end
         end

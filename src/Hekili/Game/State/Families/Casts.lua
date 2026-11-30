@@ -515,8 +515,8 @@ end
 --- The cost the ladder uses for ability a: the spec's `spend` (decision 2), a number or a function bound to `state`
 --- (Hekili's ability table already evaluates a function `spend` on access; a raw one is called here). The plain
 --- out-of-combat read (`readCost`, Sources/Spellbook.lua) only confirms it, in Snapshot(): its units are the client's.
-function I.CostOf(a)
-    local c = I.BaseCostOf(a)
+function I.CostOf(a, spellID)
+    local c = I.BaseCostOf(a, spellID)
     if I.CostMod then
         c = I.CostMod(a, A.slot[a], c, I.clock) -- the resource's cost modifiers in scope (Families/Modifiers.lua)
     end
@@ -525,9 +525,9 @@ end
 
 -- Ability a's declared cost as written (a fraction stays one), or nil: a function in the belief's context, its static
 -- value only if it raised (Engine/Schema/Tracked.lua). Allocates nothing.
-local function declaredCost(a)
+local function declaredCost(a, spellID)
     local obj = A.obj[a]
-    local c = obj.spend
+    local c = spellID and obj.rankSpends and obj.rankSpends[spellID] or obj.spend
     if type(c) == "function" then
         local ok
         c, ok = I.Eval(c, I.clock)
@@ -547,8 +547,8 @@ end
 --- Ability a's declared cost, before any cost modifier (0 when it has none); a fraction (isFraction: below 1, or any
 --- magnitude under `spendBase`) is of its pool's base power, to the nearest whole (I.basePow, nearest), else of its
 --- believed maximum, as Hekili's simulation prices it (ns.SpendPoints). Allocates nothing.
-function I.BaseCostOf(a)
-    local c, r = declaredCost(a), A.slot[a]
+function I.BaseCostOf(a, spellID)
+    local c, r = declaredCost(a, spellID), A.slot[a]
     if not c then
         return 0
     end

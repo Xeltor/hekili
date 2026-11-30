@@ -49,11 +49,11 @@ local function add( button )
 
     -- On Forever a macro slot answers its spell's id ("macro 778", in game 2026-11-11), which the keybind reader's
     -- lookup already resolves; a macro index is the fallback (its spell, else its item).
-    local key, ability = ns.ResolveAction( aType, id )
-    if not key and aType == "macro" then
+    local key, ability, exact = ns.ResolveAction( aType, id )
+    if not key and not ability and aType == "macro" then
         local spell = GetMacroSpell( id )
         if spell then
-            key, ability = ns.ResolveAction( "spell", spell )
+            key, ability, exact = ns.ResolveAction( "spell", spell, true )
         else
             local name, link = GetMacroItem( id )
             local item = ( link or name ) and GetItemInfoInstant( link or name )
@@ -63,9 +63,11 @@ local function add( button )
     if not key then return end
 
     count = count + 1
-    signature = ( signature * 31 + slot * 1009 + count + ( ability and type( ability.id ) == "number" and ability.id or 0 ) ) % 2147483647
+    local spellID = ability and ns.RecommendedSpellID( ability )
+    signature = ( signature * 31 + slot * 1009 + count + ( type( spellID ) == "number" and spellID or 0 ) + ( exact and 1 or 0 ) ) % 2147483647
     put( key, button )
 
+    if exact then put( exact, button ) end
     local bind = ability and ability.bind
     if type( bind ) == "table" then
         for _, b in ipairs( bind ) do put( b, button ) end
@@ -187,8 +189,10 @@ local followed, lastOut
 local function refresh()
     local c = Hekili.DB and Hekili.DB.profile.barGlow
     local out = lastOut
+    local status = ns.Output.status
     local nowKey, nextKey
-    if c and c.enabled and followed and out and out.count > 0 and ( not c.combatOnly or InCombatLockdown() ) then
+    if c and c.enabled and followed and out and out.count > 0 and ( not c.combatOnly or InCombatLockdown()
+        or status.pullTargetRevision == status.targetRevision and out.targetRevision == status.targetRevision ) then
         nowKey = out.recs[ 1 ].actionName
         if c.glowNext and out.count > 1 then
             nextKey = out.recs[ 2 ].actionName
@@ -242,6 +246,7 @@ end
 ns.RegisterEvent( "PLAYER_ENTERING_WORLD", BarGlow.Apply )
 ns.RegisterEvent( "PLAYER_REGEN_DISABLED", refresh )
 ns.RegisterEvent( "PLAYER_REGEN_ENABLED", refresh )
+ns.RegisterEvent( "PLAYER_TARGET_CHANGED", refresh )
 
 for _, event in ipairs( { "PLAYER_ENTERING_WORLD", "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR",
     "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_SHAPESHIFT_FORM", "SPELLS_CHANGED", "UPDATE_MACROS",

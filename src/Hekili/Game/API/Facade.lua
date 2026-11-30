@@ -425,14 +425,21 @@ function Facade.PlayerHealthMaximum()
     return readableHealthMaximum("player")
 end
 
+local function readableHealth(unit)
+    local health = realUnitHealth and realUnitHealth(unit)
+    if not issecretvalue(health) and type(health) == "number" and health >= 0 then
+        return health
+    end
+end
+
 -- Health-cost checks use current readings. Nil means there is no readable health fraction.
 local function healthFraction(unit)
-    local health = realUnitHealth and realUnitHealth(unit)
-    if issecretvalue(health) or type(health) ~= "number" then
+    local health = readableHealth(unit)
+    if not health then
         return nil
     end
     local maximum = readableHealthMaximum(unit)
-    if maximum then
+    if maximum and health <= maximum then
         return health / maximum
     end
 end
@@ -441,6 +448,17 @@ Facade.ObservedUnitHealthFraction = healthFraction
 
 function Facade.PlayerHealthFraction()
     return healthFraction("player")
+end
+
+-- One pair for a display reset. A fraction from the belief must be scaled by the same
+-- maximum the simulation will use, including when a temporary health buff changes it.
+function Facade.PlayerHealthSnapshot()
+    local health, maximum = readableHealth("player"), readableHealthMaximum("player")
+    if health and maximum and health <= maximum then
+        return health, maximum, true
+    end
+    maximum = maximum or VS.HealthMax("player")
+    return VS.Health("player", now()).est * maximum, maximum, false
 end
 
 -- Different ranks and items share the localized Food and Drink aura names. The lasting
@@ -492,8 +510,31 @@ function Facade.TargetHealthFraction()
     return healthFraction("target")
 end
 
+-- Absolute hit points for comparisons with weapon damage. The model's 0–100 health scale cannot price a shot.
+function Facade.TargetHealthCurrent()
+    return readableHealth("target")
+end
+
 function Facade.ObservedStat(name, arg)
     return VS.ObservedStat(name, arg)
+end
+
+-- Seed the START/STOP_AUTOREPEAT_SPELL latch when entering the world between shots.
+-- This is the action button's active state; a repeater's spellbook flag describes its type.
+do
+    local buttons = resolve("C_ActionBar.FindSpellActionButtons")
+    local repeating = resolve("C_ActionBar.IsAutoRepeatAction") or resolve("IsAutoRepeatAction")
+    function Facade.SpellAutoRepeatActive(spellID)
+        local slots = buttons and plainAll(buttons(spellID))
+        if not repeating or type(slots) ~= "table" then
+            return
+        end
+        for _, slot in ipairs(slots) do
+            if not issecretvalue(slot) and type(slot) == "number" and plainAll(repeating(slot)) == true then
+                return true
+            end
+        end
+    end
 end
 
 -- A hidden target may have a tighter health bound from observed execute windows and damage.
@@ -821,8 +862,16 @@ end
 
 -- Inspect live debuff IDs on one unit, including another player's crowd control on a nameplate.
 -- False requires a complete, readable list. A restricted read cannot prove a debuff is absent.
+-- Callers requesting the expiry also receive the readable absolute expiration time, when available.
 local readAuraByIndex = resolve("C_UnitAuras.GetAuraDataByIndex")
-function Facade.UnitHasObservedDebuff(unit, ids, ownOnly)
+local function observedDebuff(aura, withExpiry)
+    if withExpiry then
+        local expiry = plainAll(aura.expirationTime)
+        return true, type(expiry) == "number" and expiry or nil
+    end
+    return true
+end
+function Facade.UnitHasObservedDebuff(unit, ids, ownOnly, withExpiry)
     if not readAuraByIndex or plainAll(Facade.UnitExists(unit)) == false then
         return nil
     end
@@ -845,17 +894,17 @@ function Facade.UnitHasObservedDebuff(unit, ids, ownOnly)
             unknown = true
         elseif ids[id] then
             if not ownOnly then
-                return true
+                return observedDebuff(aura, withExpiry)
             end
             local source = aura.sourceUnit
             if issecretvalue(source) or type(source) ~= "string" then
                 unknown = true
             elseif source == "player" then
-                return true
+                return observedDebuff(aura, withExpiry)
             else
                 local ours = plainAll(Facade.UnitIsUnit(source, "player"))
                 if ours then
-                    return true
+                    return observedDebuff(aura, withExpiry)
                 elseif ours == nil then
                     unknown = true
                 end
@@ -1066,6 +1115,7 @@ hybrid("UnitIsUnit", function(a, b)
     end
 end, IDENTITY .. "; true for a token and itself, else nothing")
 hybrid("UnitName", nothing, IDENTITY .. "; nothing")
+hybrid("GetRaidTargetIndex", nothing, "an unreadable or absent world marker cannot identify an assigned target")
 hybrid("UnitGroupRolesAssigned", nothing, "plain out of combat under the forced Map restriction (L1658); nothing")
 -- T1 (plate count plan v2 §3): the plate count's phase test (Targets.lua UnitInPhase) on a plate stored while its GUID
 -- was plain; a secret reason (a restriction turned on since) is unknown: nothing, in phase.
@@ -1241,13 +1291,16 @@ end, "times secret in combat [W §4 cooldowns]; Charges()")
 -- target for usable_on). A secret answer is nil with a second value true, so a reader can tell it from the client's
 -- plain nil (which also answers a target of a type the spell cannot hit while the type reads secret, L238).
 local realIsSpellInRange = resolve("C_Spell.IsSpellInRange")
-kept("C_Spell.IsSpellInRange", "hybrid", function(spellID, unit)
-    local r = realIsSpellInRange and realIsSpellInRange(VS.KnownID(spellID), unit)
+function Facade.SpellRankInRange(spellID, unit)
+    local r = realIsSpellInRange and realIsSpellInRange(spellID, unit)
     if issecretvalue(r) then
         modelled = true
         return nil, true
     end
     return r
+end
+kept("C_Spell.IsSpellInRange", "hybrid", function(spellID, unit)
+    return Facade.SpellRankInRange(VS.KnownID(spellID), unit)
 end, "plain [W PR7]; by the known rank (KnownID); secret: nil, true (filter: in range; usable_on: unconfirmed)")
 
 -- Item cooldowns (lane gear-1): plain in combat in the one capture [W PR13], but only for idle items (no running
@@ -1370,12 +1423,15 @@ kept("GetTalentInfoByID", "virtual", function(talent)
     local rank = VS.Talent(spell)
     return spell, "", 0, rank > 0, true, spell, nil, 0, 0, rank > 0, false, rank
 end, "dead on Forever [W PR5]; VirtualState.Talent (the C_Traits walk)")
--- Asked by the known rank, as GetSpellCooldown (the answer for a superseded rank is unprobed).
-local function isUsable(spellID)
+-- A recommendation for a named downrank asks about its own mana cost.
+function Facade.SpellRankUsable(spellID)
     if realIsSpellUsable then
-        return realIsSpellUsable(VS.KnownID(spellID))
+        return realIsSpellUsable(spellID)
     end
     return false
+end
+local function isUsable(spellID)
+    return Facade.SpellRankUsable(VS.KnownID(spellID))
 end
 kept("C_Spell.IsSpellUsable", "hybrid", isUsable, "plain [W PR14; SU]; asked by the known rank's ID (KnownID)")
 kept("IsUsableSpell", "hybrid", isUsable, "absent on Forever; alias of C_Spell.IsSpellUsable (plain [W PR14; SU])")
@@ -1466,6 +1522,7 @@ local PASSTHROUGH = {
     { "C_Spell.GetSpellDescription", "plain [W sweep 2026-10-16]" },
     { "C_Spell.GetSpellInfo", "plain [W sweep 2026-10-16]; table fields unverified" },
     { "C_Spell.GetSpellPowerCost", "plain [W §4]" },
+    { "C_Spell.GetSpellSubtext", "localized spell rank for literal macro checks; discard secret or empty text" },
     { "C_Spell.GetSpellTexture", "plain [W sweep 2026-10-16]" },
     { "C_Spell.IsCurrentSpell", "plain [W PR1]" },
     { "C_Spell.IsSpellDataCached", "plain [W sweep 2026-10-16]" },
@@ -1766,6 +1823,43 @@ function Facade.PlayerCastMacroSpell(id, slot)
     return info and plainAll(info.spellID)
 end
 
+-- Resolve the button's unique macro body. The tooltip and the ID returned by GetActionInfo
+-- can both describe a different spell from the one /cast will execute.
+function Facade.WandStopMacroCast(slot)
+    if issecretvalue(slot) or type(slot) ~= "number" or plainAll(Facade.GetActionInfo(slot)) ~= "macro" then
+        return
+    end
+    local index = macroIndexOnSlot(slot)
+    local body = index and plainAll(Facade.GetMacroBody(index))
+    if type(body) ~= "string" or not ("\n" .. body:lower()):find("[\r\n]%s*/stopattack%f[%W]") then
+        return
+    end
+    local stopped, tooltip, spell
+    for line in body:gmatch("[^\r\n]+") do
+        local command, arg = line:match("^%s*(%S+)%s*(.-)%s*$")
+        command = command and command:lower()
+        if command == "#showtooltip" and not tooltip and not stopped and not arg:find("[;%[%]]") then
+            tooltip = true
+        elseif command == "/stopattack" and not stopped and arg == "" then
+            stopped = true
+        elseif command == "/cast" and stopped and not spell and arg ~= "" and not arg:find("[;%[%]|]") then
+            spell = arg
+        elseif command then
+            return nil, nil, true
+        end
+    end
+    if not spell then
+        return nil, nil, true
+    end
+    local name, rank = spell:match("^([^()]-)%s*%(([^()]+)%)$")
+    name = name or spell
+    local info = plainAll(Facade.C_Spell.GetSpellInfo(name))
+    if type(info) == "table" and plainAll(info.name) == name and type(plainAll(info.spellID)) == "number" then
+        return info.spellID, rank, true
+    end
+    return nil, nil, true
+end
+
 -- A raid leader can assign a main tank independently of the unit's group role.
 function Facade.GroupRole(unit)
     local role = Facade.UnitGroupRolesAssigned(unit)
@@ -1821,6 +1915,29 @@ local function targetFact(read, plate, first)
     return unitFact("target", plate, read, first)
 end
 
+local function isHostileNPC(plate)
+    return targetFact(Facade.UnitExists, plate) == true
+        and targetFact(Facade.UnitCanAttack, plate, "player") == true
+        and targetFact(Facade.UnitIsDead, plate) == false
+        and targetFact(Facade.UnitIsPlayer, plate) == false
+end
+
+local function flightMatchesTarget(key, plate)
+    return type(key) == "string" and Facade.UnitGUID("target") == key or type(key) == "number" and plate ~= nil
+end
+
+-- Launch time of our successful hostile projectile on this living NPC, until impact or its flight bound.
+function Facade.TargetPullInFlight()
+    local launch = I.Tickets.PullInFlight(I.targetKeyGenerations[I.targetSlot], now())
+    if launch then
+        local key = Facade.TargetMemoryKey()
+        local plate = Facade.TargetMemoryPlate(key)
+        if flightMatchesTarget(key, plate) and isHostileNPC(plate) then
+            return launch
+        end
+    end
+end
+
 -- True for a living hostile NPC fighting our group. False for a confirmed idle enemy.
 -- Unknown for another group's fight or when neither unit token supplies enough evidence.
 function Facade.TargetInPlayerCombat()
@@ -1828,13 +1945,11 @@ function Facade.TargetInPlayerCombat()
     -- A hidden GUID without a matching plate has no memory slot. The selected
     -- unit can still answer the live eligibility and group-combat checks below.
     local plate = Facade.TargetMemoryPlate(key)
-    if
-        targetFact(Facade.UnitExists, plate) ~= true
-        or targetFact(Facade.UnitCanAttack, plate, "player") ~= true
-        or targetFact(Facade.UnitIsDead, plate) ~= false
-        or targetFact(Facade.UnitIsPlayer, plate) ~= false
-    then
+    if not isHostileNPC(plate) then
         return nil
+    end
+    if I.Tickets.PullInFlight(I.targetKeyGenerations[I.targetSlot], now()) and flightMatchesTarget(key, plate) then
+        return true
     end
     local combat = targetFact(Facade.UnitAffectingCombat, plate)
     if combat == false then
@@ -1854,6 +1969,15 @@ function Facade.TargetInPlayerCombat()
 end
 
 local hostileCasts, unitTokens = I.HostileCasts, I.Units.TOKENS
+
+-- A two-action interrupt needs an observed deadline. An event-only cast can
+-- identify an interrupt opportunity, but its modelled duration cannot pay for a stance change.
+function Facade.TargetInterruptDeadline()
+    local up, kickable, _, _, _, _, _, measuredEndMS = hostileCasts.Facts(1, now())
+    if up and kickable and measuredEndMS then
+        return measuredEndMS / 1000
+    end
+end
 
 local function sameInterruptUnit(unit, other, guid)
     return Facade.UnitIsUnit(unit, other) == true or (guid ~= nil and guid == Facade.UnitGUID(other))

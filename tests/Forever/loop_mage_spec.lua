@@ -55,6 +55,10 @@ describe("the Mage loop worlds", function()
                 { p.cost, p.cast, p.cooldown }
             )
             assert.is_true(#C.usable(H) > 0)
+            if name == "Frost" then
+                local bolt = C.resolve("frostbolt_rank_1", H)
+                assert.are.same({ 116, 23.75, 1 }, { bolt.spell, bolt.cost, bolt.cast })
+            end
             assert.are.same({}, H.errors)
             -- the client's static spell ranges (DB2 70707), so a travelling cast's flight window is its real one: a
             -- Fireball crit 0.83 s out (20 yd) lands inside 35 / 24 s, never past a 5 yd default's 0.21 s

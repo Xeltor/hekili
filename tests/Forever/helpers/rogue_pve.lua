@@ -77,6 +77,12 @@ local function rogue(spec, level, o)
         end,
     })
     local ctl = H.ctl
+    ctl.exists.target = not o.noTarget
+    for _, rank in ipairs({ 1784, 1785, 1786, 1787 }) do
+        if ctl.known[rank] then
+            ctl.usable[rank] = { o.stealthUsable ~= false, false }
+        end
+    end
     for key, value in pairs(o.settings or {}) do
         H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].settings[key] = value
     end
@@ -90,7 +96,7 @@ local function rogue(spec, level, o)
     ctl.unitCombat.target = not o.prepull and not o.idleTarget
     ctl.current[6603] = o.attack ~= false
     ctl.power[4], ctl.comboPoints.target = o.points or 0, o.points or 0
-    ctl.unitHealth.player = o.health or 1000
+    ctl.unitHealth.player, ctl.unitHealthMax.player = o.health or 1000, 1000
     ctl.isPlayer.target = o.playerTarget
     if o.add then
         ctl.cvars.nameplateShowAll, ctl.cvars.nameplateShowEnemies = "1", "1"

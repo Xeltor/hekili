@@ -154,6 +154,48 @@ function ns.UI.SetRecTexture( tex, rec )
     tex:SetTexture( rec.iconOverride or rec.texture )
 end
 
+-- Classic, Timeline and calibration previews draw the same rank on the same icon bounds.
+-- Keep both the tint and the label on the button itself, beneath its child cooldown frame.
+function Hekili:SetRankBadge( frame, action, icon )
+    local ability = action and Registry.Abilities()[ action ]
+    local rank = ability and rawget( ability, "rankLabel" )
+    local badge = icon.rankBadge
+    if not rank then
+        if badge and badge.rank then
+            badge.tint:Hide()
+            badge.text:Hide()
+            badge.rank = nil
+        end
+        return
+    end
+    if not badge then
+        badge = {
+            tint = frame:CreateTexture( nil, "ARTWORK", nil, 1 ),
+            text = frame:CreateFontString( nil, "OVERLAY" ),
+        }
+        icon.rankBadge = badge
+        badge.tint:SetTexture( "Interface\\Buttons\\WHITE8X8" )
+        badge.tint:SetVertexColor( 1, 0.66, 0.18, 0.30 )
+        badge.tint:SetAllPoints( icon )
+        if frame.Mask and icon == frame.Texture then badge.tint:AddMaskTexture( frame.Mask ) end
+        badge.text:SetTextColor( 1, 0.94, 0.72 )
+    end
+    local w, h = icon:GetWidth(), icon:GetHeight()
+    if w ~= badge.width or h ~= badge.height then
+        badge.width, badge.height = w, h
+        badge.text:SetFont( STANDARD_TEXT_FONT, math.max( 1, math.min( w, h ) * 0.27 ), "OUTLINE" )
+        badge.text:ClearAllPoints()
+        badge.text:SetPoint( "CENTER", icon, "TOPRIGHT", -w * 0.25, -h * 0.20 )
+    end
+    if rank ~= badge.rank then
+        badge.rank = rank
+        badge.text:SetText( rank )
+        badge.tint:Show()
+        badge.text:Show()
+    end
+    return rank
+end
+
 -- Calibration helpers preview this artwork with the same crop as the recommendation button.
 Hekili.TargetSwapTexture = "Interface\\Addons\\Hekili\\Textures\\Cycle"
 Hekili.TargetSwapPreviousTexture = "Interface\\Addons\\Hekili\\Textures\\CyclePrevious"
@@ -1080,6 +1122,7 @@ do
         local vis = ( zoneType == "pvp" or zoneType == "arena" ) and conf.visibility.pvp or conf.visibility.pve
         local advanced = conf.visibility.advanced
         local hiddenMounted = advanced and vis.hideMounted and IsMounted()
+        local pulling = Status.pullTargetRevision == Status.targetRevision
         local alpha
         if not advanced then
             alpha = vis.alpha
@@ -1088,9 +1131,10 @@ do
         elseif id == "Primary" and wantsTargetReturn( dPool.Primary, conf ) then
             -- The forward cue was visible in combat. Keep just its return cue visible after leaving the pack.
             alpha = math.max( vis.combatTarget, vis.combat, vis.target, vis.always )
-        elseif vis.combatTarget > 0 and Status.combat and UnitExists( "target" ) and not UnitIsDead( "target" ) and UnitCanAttack( "player", "target" ) then
+        elseif vis.combatTarget > 0 and ( pulling
+            or Status.combat and UnitExists( "target" ) and not UnitIsDead( "target" ) and UnitCanAttack( "player", "target" ) ) then
             alpha = vis.combatTarget
-        elseif vis.combat > 0 and Status.combat then
+        elseif vis.combat > 0 and ( Status.combat or pulling ) then
             alpha = vis.combat
         elseif vis.target > 0 and UnitExists( "target" ) and not UnitIsDead( "target" ) and UnitCanAttack( "player", "target" ) then
             alpha = vis.target
@@ -1136,7 +1180,8 @@ do
                     end
                 end
                 -- Subscribe for a missing trained self-buff. Only the rotation can select it for this role and pull.
-                if upkeep and Facade.KnownRank( upkeep.ranks ) > 0 and not Facade.C_UnitAuras.GetPlayerAuraBySpellID( upkeep.ranks[1] ) then
+                if upkeep and ( not upkeep.eligible or upkeep.eligible() ) and Facade.KnownRank( upkeep.ranks ) > 0
+                    and not Facade.C_UnitAuras.GetPlayerAuraBySpellID( upkeep.ranks[1] ) then
                     return alpha, spells, upkeep
                 elseif spells then
                     return alpha, spells
@@ -1154,19 +1199,18 @@ do
         if Hekili:GetToggleState( "mode" ) == "reactive" then HekiliDisplayAOE:UpdateAlpha() end
     end, true )
 
-    -- Visibility reads the spec and combat from Engine.Output.status, which the engine publishes from its next update
-    -- (after PLAYER_REGEN_* or a spec change ran UpdateAlpha/UpdateDisplayVisibility): redo them when either moves.
-    local seenSpec, seenCombat, seenNavigation
+    -- Engine.Output.status can wake a hidden display on a projectile launch, combat change or spec change.
+    local seenSpec, seenCombat, seenPull, seenNavigation
     ns.Output.Subscribe( "status", function( _, _, st )
         if st.specID ~= seenSpec then
-            seenSpec, seenCombat = st.specID, st.combat
+            seenSpec, seenCombat, seenPull = st.specID, st.combat, st.pullTargetRevision
             Hekili:UpdateDisplayVisibility()
             -- the open options mark the active spec (its Activate button, its row in the tree): redraw them
             if LibStub( "AceConfigDialog-3.0" ).OpenFrames[ "Hekili" ] then
                 LibStub( "AceConfigRegistry-3.0" ):NotifyChange( "Hekili" )
             end
-        elseif st.combat ~= seenCombat then
-            seenCombat = st.combat
+        elseif st.combat ~= seenCombat or st.pullTargetRevision ~= seenPull then
+            seenCombat, seenPull = st.combat, st.pullTargetRevision
             for _, d in pairs( dPool ) do d:UpdateAlpha() end
         end
         if st.targetNavigation ~= seenNavigation then

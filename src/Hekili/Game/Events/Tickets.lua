@@ -27,7 +27,11 @@ T.state, T.kind, T.ab, T.x, T.guid, T.uid, T.school, T.owed = {}, {}, {}, {}, {}
 T.at, T.hi, T.w, T.ref, T.lr, T.avoid, T.cast, T.done, T.first = {}, {}, {}, {}, {}, {}, {}, {}, {}
 local state, kind, ab, x, guid, uid, school, owed = T.state, T.kind, T.ab, T.x, T.guid, T.uid, T.school, T.owed
 local at, hi, w, ref, lr, avoid, cast, done, first = T.at, T.hi, T.w, T.ref, T.lr, T.avoid, T.cast, T.done, T.first
+-- A projectile's SENT may confirm the selected recipient. The target memory's unique generation
+-- identifies that mob even across a target change. The common no-flight read skips the pool.
+local pullGeneration, lastPullDeadline = {}, -1
 for i = 1, CAP do
+    pullGeneration[i] = 0
     state[i], kind[i], ab[i], x[i], guid[i], uid[i], school[i], owed[i] = 0, 0, 0, 0, "", 0, ANY, 0
     at[i], hi[i], w[i], ref[i], lr[i], avoid[i], cast[i], done[i], first[i] = 0, 0, 0, 0, 0, "", "", 0, false
 end
@@ -204,7 +208,7 @@ for i = 1, CAP do
     T.speed[i], T.H[i] = 0, 0
 end
 -- TICKS and CHANNEL (spec §3.3): the period, the schedule's anchor (the application), a widening while a velocity
--- TICKS ticket has no learned lag, the link between a direct ticket (j) and its composed TICKS ticket (-1), and the
+-- TICKS ticket has no learned lag, the index of its linked ticket (negative on the composed TICKS ticket), and the
 -- last paid tick's amount (0 before the first: Kinds' soft band).
 T.TICK_BAND = 0.1
 T.period, T.anchor, T.wide, T.link, T.tickAmt = {}, {}, {}, {}, {}
@@ -256,6 +260,10 @@ T.bandLo, T.bandHi, T.bandN = {}, {}, {}
 -- Per ability: its ticking aura's spell ID (0 none), which CombatLog's removal rows name (T.AuraGone).
 T.tickAuraId = {}
 I.OnBuild(function()
+    lastPullDeadline = -1
+    for i = 1, CAP do
+        pullGeneration[i] = 0
+    end
     for a = 1, A.n do
         T.bandLo[a], T.bandHi[a], T.bandN[a] = 0, 0, 0
         local au = A.tickAura[a]
@@ -323,6 +331,7 @@ function T.Slot(t)
 end
 
 local function fill(i, k, a, xx, g, t)
+    pullGeneration[i] = 0
     state[i], kind[i], ab[i], x[i], guid[i], uid[i] = OPEN, k, a, xx, g, U.Find(g)
     school[i], owed[i], at[i], hi[i], w[i] = ANY, 1, t, t, 0
     ref[i], lr[i], avoid[i], cast[i], done[i], first[i], T.excused[i] = 0, 0, "", "", 0, false, false
@@ -404,7 +413,7 @@ local function compose(i, t)
     end
     local j = T.Slot(t)
     fill(j, X.TICKS, a, x[i], guid[i], t)
-    school[j], T.link[j], T.link[i] = school[i], -1, j
+    school[j], T.link[j], T.link[i] = school[i], -i, j
     schedule(j, a, t, kind[i] == X.FLIGHT and T.H[i] or 0)
 end
 
@@ -492,12 +501,13 @@ end
 --- A cast of `a` SENT at t to `g` (spec decision 10): committed until its success (T.Arm) or its stop (T.Stop). SENT
 --- names no cast time, so an instant commits too and its success arms it in the same frame. 0 for NONE. Allocates
 --- nothing.
-function T.Commit(t, a, spellID, g, castGUID)
+function T.Commit(t, a, spellID, g, castGUID, recipientGeneration)
     if A.expKind[a] == NONE or castGUID == nil then
         return 0
     end
     local i = T.Slot(t)
     fill(i, A.expKind[a], a, spellID, g, t)
+    pullGeneration[i] = recipientGeneration or 0
     school[i], cast[i], state[i], hi[i] = A.school[a], castGUID, COMMITTED, t + T.COMMIT_HOLD
     return i
 end
@@ -521,12 +531,30 @@ function T.Arm(castGUID, t)
     for i = 1, CAP do
         if state[i] == COMMITTED and cast[i] == castGUID then
             arm(i, t)
+            if pullGeneration[i] > 0 then
+                lastPullDeadline = math.max(lastPullDeadline, t + T.H[i])
+            end
             compose(i, t)
             T.latestT, T.latestI = t, i
             return i
         end
     end
     return 0
+end
+
+-- A successful launch still awaiting its first outcome. A travelling DoT's flight ends
+-- at its travel bound even when the schedule stays open for several more ticks.
+function T.PullInFlight(generation, t)
+    if not generation or t > lastPullDeadline then
+        return
+    end
+    local firstLaunch
+    for i = 1, CAP do
+        if state[i] == OPEN and pullGeneration[i] == generation and done[i] == 0 and t <= at[i] + T.H[i] then
+            firstLaunch = firstLaunch and math.min(firstLaunch, at[i]) or at[i]
+        end
+    end
+    return firstLaunch
 end
 
 --- Closes the committed ticket of `castGUID` uncounted toward lost (its FAILED or INTERRUPTED).
@@ -676,6 +704,11 @@ function T.Pay(i, t, isAvoid, amount, flag, clean, pass)
         end
         if d0 == 0 then -- the first tick confirms the application
             refresh(a, guid[i], t, i)
+            local direct = -T.link[i]
+            -- A tick proves its projectile arrived even if the direct damage row is still outstanding.
+            if direct > 0 and T.link[direct] == i and at[direct] == at[i] then
+                pullGeneration[direct] = 0
+            end
         end
     end
     if k == X.TICKS and T.wide[i] > 0 then -- the first tick paid: the schedule snaps to it
@@ -687,7 +720,7 @@ function T.Pay(i, t, isAvoid, amount, flag, clean, pass)
     end
     local j = T.link[i]
     -- at and ab equal: slot j is still the schedule composed with i (compose fills it at i's success)
-    if j > 0 and state[j] >= OPEN and kind[j] == X.TICKS and T.link[j] == -1 and at[j] == at[i] and ab[j] == a then
+    if j > 0 and state[j] >= OPEN and kind[j] == X.TICKS and T.link[j] == -i and at[j] == at[i] and ab[j] == a then
         if isAvoid then
             close(j, t, "signal") -- the direct hit was avoided: no debuff, no ticks
         else
@@ -962,6 +995,9 @@ U.OnGone(function(u, g, why, t)
         clearForeign(u)
     end
     for i = 1, CAP do
+        if uid[i] == u then
+            pullGeneration[i] = 0
+        end
         if state[i] == T.TENT and uid[i] == u and why == U.GONE then
             T.Final(i, t) -- nothing can replace it now: final as paid
         elseif state[i] ~= 0 and uid[i] == u then

@@ -351,6 +351,21 @@ describe("Forever Warlock leveling and PvE", function()
         end
     end)
 
+    it("shows Corruption before the opening Shadow Bolt lands, including on an idle dungeon mob", function()
+        for _, instance in ipairs({ "none", "party" }) do
+            local H = warlock("Affliction", 10, { 695, 172, 687 }, {
+                instanceType = instance,
+                group = instance == "party" and 5 or 0,
+                prepull = true,
+            })
+            assert.are.equal("demon_skin", pick(H), instance)
+            H.ctl.names.target = "Forest Spider"
+            H.Fire("UNIT_SPELLCAST_SENT", "player", "Forest Spider", "Cast-pull", 695)
+            H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-pull", 695)
+            assert.are.equal("corruption", pick(H), instance)
+        end
+    end)
+
     it("waits for a level-sixty dungeon boss to engage before suggesting sustained damage", function()
         for _, idle in ipairs({ true, false }) do
             local h = warlock("Demonology", 60, { 11661, 603 }, {

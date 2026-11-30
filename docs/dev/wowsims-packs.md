@@ -470,10 +470,8 @@ What players read in a pack's description (the recipe's `notes`), and why. Warri
 - The kit's toggles: Cooldowns hides Death Wish, Sweeping Strikes and Recklessness (Arms and Fury; Recklessness also
   behind its `wowsims_recklessness` pack setting, off by default) and the racials; Defensives hides Healthstone, Disarm,
   Shield Wall, Last Stand, Stoneform and Shatter Curse (Protection casts all but Disarm); Potions hides none in
-  Warrior. Bloodrage, Intimidating Shout and Mocking Blow are under no toggle.
-- Protection's defensive lines (Last Stand, Shield Wall, Stoneform, Shatter Curse, Healthstone) and Guardian's
-  (Barkskin, Frenzied Regeneration) read the hidden-value band under `health.known` (rule 23).
-  Where the fork also supplies a Classic `display_below` fallback, the client can render that cue while a reading is unavailable.
+  Warrior. Bloodrage and Mocking Blow are under no toggle. Fury's Piercing Howl and Intimidating Shout escape recommendations follow the Defensives toggle and its display assignment.
+- Guardian and Feral use the active form's Barkskin threshold and the Bear priority's Frenzied Regeneration threshold. Both Druid packs, Fury and Protection Warrior use the configured Healthstone and healing potion thresholds. Protection Warrior also uses this rule for Last Stand, Shield Wall, Stoneform and Shatter Curse. These actions require readable current and maximum health to enter the ordinary queue. When combat health is hidden, `display_below=settings.healing_potion_health` and its equivalents let WoW apply the configured threshold to the icon.
 - Beyond wowsims (owner L1808, "All in the next release"): every pack carries the Healthstone (30%) and the healing
   potion (25%) lines (rule 25, from the shared settings), and each class's own save as a recipe `extra` `first` line:
   Evasion 50, Ice Block 15, Divine Shield 20, Lay on Hands 15 (not while Divine Shield is up), Power Word: Shield 50,

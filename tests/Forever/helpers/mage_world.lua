@@ -425,8 +425,8 @@ local function costOf(key, ids, H, up, stacks)
 end
 
 -- The cast time of `key`: Presence of Mind instant, Heating Up's -25% a stack on Pyroblast, the talents' cuts.
-local function castOf(key, H, up, stacks)
-    local c = CAST[key]
+local function castOf(key, spellID, H, up, stacks)
+    local c = spellID == 116 and 1.5 or CAST[key]
     if not c or up("presence_of_mind") then
         return 0
     end
@@ -457,7 +457,8 @@ local function spell(key, extra)
             unstack(W, e, X, "fingers_of_frost") -- spent at the cast, before this cast's own grant
             -- the class file's declared school; one declaring none: the fire set's 4, else arcane
             local school = H.Hekili.SCHOOL[H.Hekili.Class.abilities[key].school]
-            local hit = W.hit(e, e.target, AMOUNT[key], school or (FIRE[key] and 4 or 64))
+            local amount = p.spell == 116 and 20 or AMOUNT[key] -- estimated damage, as for the top ranks above
+            local hit = W.hit(e, e.target, amount, school or (FIRE[key] and 4 or 64))
             local landed, crit = hit.act == "WOUND", hit.flag == "CRITICAL"
             local fof = CHILL[key] and talentRank(H, T.fingers_of_frost) or 0
             if landed and fof > 0 and W.rng.chance(0.15) then -- the charges set to the rank's (1 / 2), refreshed
@@ -655,6 +656,7 @@ M.MAP = {
 }
 -- (L1808) the defensive key casts the same spell
 M.MAP.ice_barrier_defensive = M.MAP.ice_barrier
+M.MAP.frostbolt_rank_1 = M.MAP.frostbolt
 
 -- The book ranks (Fireball 12, Frostbolt 11, Arcane Missiles 8, DB2 level 56-60) no trainer teaches: wowsims/forever's
 -- Mage registers the last trainer rank (sim/mage/fireball.go:11-12, frostbolt.go:11-12, arcane_missiles.go:11-12; its
@@ -730,6 +732,8 @@ local function content(name)
         end
         return {
             class = "MAGE",
+            -- This Arcane world models the sustained WoWSims fight. Field scenarios set their own instance.
+            instanceType = name == "Arcane" and "raid" or nil,
             classID = M.CLASS_ID,
             specID = M.CLIENT_SPEC,
             level = 60,
@@ -754,7 +758,7 @@ local function content(name)
         fsr = { [MANA] = FSR },
         power = MAX,
         mobHealth = 1e9,
-        distance = 25, -- a caster's range: no melee swings of ours
+        distance = name == "Arcane" and 20 or 25, -- Arcane's WoWSims request casts Fire Blast at 20 yd.
         script = hooks,
         -- every wowsims export pre-buffs Mage Armor (defaultMageArmor, 30 min): up before the pull, as a player's is,
         -- so the share's read at the combat start sees it
@@ -789,10 +793,12 @@ local function content(name)
             end
         end
         local up, stacks = inBelief(H, X)
+        local family = a.exactRank and a.variantOf or key
+        local spellID = a.exactRank and a.id or VS.KnownID(a.id)
         local p = {
-            spell = VS.KnownID(a.id),
+            spell = spellID,
             ids = ids,
-            cost = costOf(key, ids, H, up, stacks),
+            cost = costOf(family, ids, H, up, stacks),
             pt = MANA,
             cooldown = key == "fire_blast" and 8 - WAKE_OF_FIRE[talentRank(H, T.wake_of_fire)]
                 or tonumber(a.cooldown)
@@ -800,7 +806,7 @@ local function content(name)
                 or 0,
             gcd = GCD[a.gcd or "spell"],
             offGcd = a.gcd == "off",
-            cast = castOf(key, H, up, stacks),
+            cast = castOf(family, spellID, H, up, stacks),
             refund = world.refundOf(H.Hekili.Class, key),
             outcomes = m.outcomes,
         }
@@ -809,7 +815,7 @@ local function content(name)
         end
         if p.cast > 0 then -- a cast bar pays at its landing with the world's auras then (owner, L1383); checked at `cost`
             p.price = function(W, e)
-                return costOf(key, ids, H, onEntity(e, X))
+                return costOf(family, ids, H, onEntity(e, X))
             end
         end
         if m.requires then
@@ -833,15 +839,18 @@ local function content(name)
         for key, m in pairs(M.MAP) do
             if H.Hekili.Class.abilities[key] and C.IDS[key] then
                 local ids = C.IDS[key]
-                local function answer(W, e, power)
-                    if m.requires and not m.requires(W, e, X) then
-                        return false, false
+                local function answerFor(castRanks)
+                    return function(W, e, power)
+                        if m.requires and not m.requires(W, e, X) then
+                            return false, false
+                        end
+                        local cost = costOf(key, castRanks, H, onEntity(e, X))
+                        return power >= cost, power < cost
                     end
-                    local cost = costOf(key, ids, H, onEntity(e, X))
-                    return power >= cost, power < cost
                 end
+                local highest = answerFor(ids)
                 for _, id in ipairs(ids) do
-                    out[#out + 1] = { id, answer }
+                    out[#out + 1] = { id, id == 116 and answerFor({ id }) or highest }
                 end
             end
         end

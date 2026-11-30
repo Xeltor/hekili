@@ -439,6 +439,25 @@ describe("tools/make_pack.lua #puc", function()
         end
     end)
 
+    it("round-trips a player health cue bound to a pack setting", function()
+        local simc = "actions=last_stand,display_below=settings.last_stand_health,if=!health.known\n"
+        local lists = mp.parse(simc)
+        assert.are.equal("last_stand_health", lists.default[1].display_below)
+        assert.are.equal(simc, mp.unparse(lists))
+        for _, modifier in ipairs({
+            "display_below=settings.",
+            "display_below=settings.2bad",
+            "display_below=settings.threshold+10",
+            "display_target_below=settings.target_health",
+            "display_pet_below=settings.pet_health",
+            "display_below=settings.last_stand_health,display_target_below=20",
+        }) do
+            assert.has_error(function()
+                mp.parse("actions=last_stand," .. modifier .. "\n")
+            end)
+        end
+    end)
+
     it("round-trips focus=N for any positive integer tier and refuses 0, negatives and non-integers", function()
         local simc = "actions=heroic_strike,use_off_gcd=1,focus=2,if=a\nactions+=/cleave,focus=12\n"
         local lists = mp.parse(simc)

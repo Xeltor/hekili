@@ -12,9 +12,9 @@ describe("Rogue melee Stealth intent", function()
             assert.is_true(H.Hekili.Engine.Output.Primary.count > 1)
             H.ctl.stealthed = false
             H.Fire("UPDATE_STEALTH")
-            assert.is_nil(pick(H).actionName)
+            assert.are.equal("stealth", pick(H).actionName)
             o.stealthed = false
-            assert.is_nil(pick(rogue(spec, 20, o)).actionName)
+            assert.are.equal("stealth", pick(rogue(spec, 20, o)).actionName)
         end)
 
         it(spec .. " falls back to a strike or finisher instead of holding Stealth indefinitely", function()

@@ -32,12 +32,15 @@ local state = Hekili.State
 local IsSpellKnown, IsCurrentSpell, IsSpellUsable =
     C_SpellBook.IsSpellKnown, C_Spell.IsCurrentSpell, C_Spell.IsSpellUsable
 local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
+local BLOODRAGE_HEALTH_FLOOR = 65
 
 local function plain(value)
     if not issecretvalue(value) then
         return value
     end
 end
+
+local battleStanceUpkeep = { action = "battle_stance", ranks = { 2457 } }
 
 -- The class kit and one spec a talent tree (ids the core's: Arms 100011, Fury 100012, Protection 100013; the client's
 -- one pseudo-spec, 1491, only keys the legacy profile the core migrates). Icons are the DB2 talent tabs' (wowdb
@@ -46,7 +49,15 @@ local spec = Hekili:NewClass("WARRIOR", {
     supportsLeveling = true,
     specs = {
         { key = "arms", name = L["Arms"], tree = 1, icon = 132292, role = "attack", package = "Arms (wowsims.com)" },
-        { key = "fury", name = L["Fury"], tree = 2, icon = 132347, role = "attack", package = "Fury (wowsims.com)" },
+        {
+            key = "fury",
+            name = L["Fury"],
+            tree = 2,
+            icon = 132347,
+            role = "attack",
+            package = "Fury (wowsims.com)",
+            recoveryDisplay = { upkeep = battleStanceUpkeep },
+        },
         {
             key = "protection",
             name = L["Protection"],
@@ -153,12 +164,24 @@ end
 -- The client's own stance is Battle Stance, by spell (its bar slot is unproved). The belief's buff turns at our press,
 -- a moment before the client's form does.
 local function clientInBattle()
-    local form = GetShapeshiftForm()
-    if issecretvalue(form) or form == 0 then
+    local form = plain(GetShapeshiftForm())
+    if type(form) ~= "number" or form == 0 then
         return false
     end
     local _, _, _, spell = GetShapeshiftFormInfo(form)
     return not issecretvalue(spell) and spell == 2457
+end
+
+local function warriorFieldInstance()
+    local _, instance = Facade.IsInInstance()
+    return (instance == "none" or instance == "party" or instance == "scenario") and not Facade.IsInRaid()
+end
+
+function battleStanceUpkeep.eligible()
+    return not Facade.InCombatLockdown()
+        and plain(Facade.UnitAffectingCombat("player")) == false
+        and warriorFieldInstance()
+        and not clientInBattle()
 end
 
 -- Rage per white swing, as measured on Forever (build 1.60.1; https://github.com/magey/forever-warrior/issues/3 and
@@ -880,6 +903,7 @@ spec:RegisterEvent("SPELL_UPDATE_USABLE", function()
     end
 end)
 
+local queuedSwing
 spec:RegisterHook("reset_precast", function()
     if plain(IsCurrentSpell(6603)) == true then
         applyBuff("warrior_autoattacking")
@@ -888,10 +912,13 @@ spec:RegisterHook("reset_precast", function()
     end
     -- The stance comes from the belief's Forms source (Game/State/Sources/Forms.lua) through the aura walk.
     local hs, cl = knownRank(HEROIC_STRIKE), knownRank(CLEAVE)
-    if hs > 0 and IsCurrentSpell(HEROIC_STRIKE[hs]) then
+    queuedSwing = nil
+    if hs > 0 and plain(IsCurrentSpell(HEROIC_STRIKE[hs])) == true then
+        queuedSwing = "heroic_strike"
         applyBuff("heroic_strike")
     end
-    if cl > 0 and IsCurrentSpell(CLEAVE[cl]) then
+    if cl > 0 and plain(IsCurrentSpell(CLEAVE[cl])) == true then
+        queuedSwing = "cleave"
         applyBuff("cleave")
     end
 
@@ -1099,6 +1126,9 @@ spec:RegisterAbilities({
         cast = 0,
         cooldown = 1,
         gcd = "off",
+        interrupts = function()
+            return state.fury_pummel_stance
+        end,
 
         startsCombat = false,
         known = knows({ 2458 }),
@@ -1125,6 +1155,7 @@ spec:RegisterAbilities({
         cast = 0,
         cooldown = 60,
         gcd = "off",
+        displayPlayerFloor = BLOODRAGE_HEALTH_FLOOR,
 
         startsCombat = false,
         known = knows({ 2687 }),
@@ -1566,6 +1597,7 @@ spec:RegisterAbilities({
 
     intimidating_shout = {
         id = 5246,
+        defensives = true,
         expects = "debuff", -- no damage (DB2, wowsims): its ticket takes its own avoid only
         cast = 0,
         cooldown = 180,
@@ -1701,6 +1733,7 @@ spec:RegisterAbilities({
     piercing_howl = {
         id = 12323,
         cast = 0,
+        defensives = true,
         debuffApplication = "piercing_howl",
         cooldown = 0,
         gcd = "spell",
@@ -1764,6 +1797,8 @@ spec:RegisterAbilities({
         cooldown = 15,
         gcd = "spell",
         gcdTime = 1,
+        -- The guide requires health strictly above 30%. Use the client health curve's boundary precision.
+        displayPlayerFloor = 30.0001,
 
         startsCombat = false,
         talent = "reckless_swings",
@@ -2230,6 +2265,58 @@ spec:RegisterStateExpr("fury_whirlwind_available", function()
         and (buff.berserker_stance.up or not action.berserker_stance.disabled)
 end)
 
+-- Prepare Whirlwind for an engaged pack while Rage is low. On a single, change stance
+-- for the attack only when the retained Rage can already pay for it.
+spec:RegisterStateExpr("fury_whirlwind_stance", function()
+    return buff.battle_stance.up
+        and state.fury_whirlwind_available
+        and cooldown.whirlwind.ready
+        and weapon.size > 0
+        and rage.hi <= state.stance_rage_limit
+        and (state.warrior_nearby_enemies > 1 or state.stance_rage_kept >= action.whirlwind.cost)
+end)
+
+-- Shield Bash can be used from Battle Stance with a shield. Only prepare Pummel if the
+-- interrupt and its real end are both known, and the two presses can fit in the window.
+spec:RegisterStateExpr("fury_pummel_stance", function()
+    if
+        not state.spec.fury
+        or not state.warrior_field
+        or state.combat == 0
+        or state.offset ~= 0
+        or not state.OnToggleDisplay("interrupts")
+        or not state.warrior_attack_target
+        or not buff.battle_stance.up
+        or not target.within5
+        or target.outside5
+        or not debuff.casting.up
+        or debuff.casting.v2 ~= 0
+        or not state.pve_priority_interrupt
+        or not action.pummel.known
+        or action.pummel.disabled
+        or state.stance_rage_kept < action.pummel.cost
+        or not cooldown.berserker_stance.ready
+    then
+        return false
+    end
+    local deadline = Facade.TargetInterruptDeadline()
+    if not deadline then
+        return false
+    end
+    local remaining = deadline - state.query_time
+    local gcd = cooldown.global_cooldown.remains
+    if
+        equipped.shield
+        and action.shield_bash.known
+        and not action.shield_bash.disabled
+        and rage.lo >= action.shield_bash.cost
+        and max(gcd, cooldown.shield_bash.remains) < remaining
+    then
+        return false
+    end
+    return max(gcd, cooldown.pummel.remains, 1) + state.latency < remaining
+end)
+
 local function furyAttackDelayed(key, horizon)
     local ability = state.action[key]
     return not ability.known
@@ -2276,6 +2363,34 @@ spec:RegisterStateExpr("fury_maintains_rend", function()
         and not state.arms_skip_rend
 end)
 
+-- A measured remaining lifetime wins over classification. Without a measurement, only
+-- a durable enemy supports spending a full bleed, and a dying enemy never does.
+spec:RegisterStateExpr("fury_rend_worthwhile", function()
+    if state.execute_phase then
+        return false
+    end
+    local duration = REND_DURATION[knownRank(REND)]
+    if not duration then
+        return false
+    end
+    local lifetime = state.target.real_ttd
+    if lifetime < 3600 then
+        return lifetime - state.offset - state.delay >= debuff.rend.remains + duration
+    end
+    local upper = Facade.TargetHealthUpperFraction()
+    return (upper == nil or upper > 0.2) and state.warrior_durable
+end)
+
+-- Give the shout two attack globals to cover. Without a measured lifetime, use the
+-- existing pull evidence for an elite, an engaged pack, or an enemy that has already lasted.
+spec:RegisterStateExpr("fury_shout_worthwhile", function()
+    local lifetime = state.target.real_ttd
+    if lifetime < 3600 then
+        return lifetime - state.offset - state.delay >= 2 * gcd.max
+    end
+    return state.warrior_nearby_enemies > 1 or state.warrior_sustained_target
+end)
+
 -- Before the core attacks are learned, an armor GCD leaves Rage for an Overpower proc or an imminent Rend.
 spec:RegisterStateExpr("fury_sunder_reserve", function()
     if state.fury_whirlwind_available or action.bloodthirst.known then
@@ -2288,12 +2403,35 @@ spec:RegisterStateExpr("fury_sunder_reserve", function()
     return reserve
 end)
 
-spec:RegisterStateExpr("fury_heroic_reserve", function()
-    if not action.rend.known then
-        return 0
+-- Keep enough Rage for the next global, including a possible dodge proc in Battle Stance.
+spec:RegisterStateExpr("fury_gcd_reserve", function()
+    local reserve = 0
+    if action.bloodthirst.known and not action.bloodthirst.disabled and cooldown.bloodthirst.remains <= gcd.max then
+        reserve = action.bloodthirst.cost
     end
-    local reserve = max(state.fury_maintains_rend and action.rend.cost or 0, state.fury_sunder_reserve)
-    return state.warrior_mainhand_rage + reserve
+    if state.fury_whirlwind_available and buff.berserker_stance.up and cooldown.whirlwind.remains <= gcd.max then
+        reserve = max(reserve, action.whirlwind.cost)
+    end
+    if action.overpower.known and not action.overpower.disabled and buff.battle_stance.up then
+        reserve = max(reserve, action.overpower.cost)
+    end
+    if debuff.rend.remains <= gcd.max and state.fury_maintains_rend and state.fury_rend_worthwhile then
+        reserve = max(reserve, action.rend.cost)
+    end
+    return reserve
+end)
+
+spec:RegisterStateExpr("fury_heroic_reserve", function()
+    local reserve = state.fury_gcd_reserve
+    return reserve > 0 and state.warrior_mainhand_rage + reserve or 0
+end)
+
+-- A strike queued in the client is paid on the next swing. The simulator already reserves strikes it queues itself.
+spec:RegisterStateExpr("fury_filler_rage", function()
+    if queuedSwing and buff[queuedSwing].up then
+        return max(0, rage.lo - action[queuedSwing].cost)
+    end
+    return rage.lo
 end)
 
 spec:RegisterStateExpr("fury_wait_for_bash", function()
@@ -2362,12 +2500,38 @@ spec:RegisterStateExpr("prot_contextual", function()
     return state.prot_pve_target and not target.is_dummy and instanceType ~= "raid" and not Facade.IsInRaid()
 end)
 
+-- The selected add may be ordinary while its party is fighting a boss.
+spec:RegisterStateExpr("prot_ordinary_pull", function()
+    return combat > 0
+        and state.prot_contextual
+        and state.prot_attack_target
+        and not boss
+        and not target.is_boss
+        and recovery.outsideBossEncounter()
+end)
+
+local function warriorFieldContext()
+    return warriorFieldInstance()
+        and (
+            state.level < 60
+            or not (state.boss or state.target.is_boss) and (not state.spec.fury or recovery.outsideBossEncounter())
+        )
+end
+
 spec:RegisterStateExpr("warrior_field", function()
-    local _, instanceType = Facade.IsInInstance()
-    return state.arms_pve_target
-        and instanceType ~= "raid"
-        and not Facade.IsInRaid()
-        and (level < 60 or not (boss or target.is_boss))
+    return state.arms_pve_target and warriorFieldContext()
+end)
+
+-- Preparing a stance between kills is a self action, including while the last mob's corpse is selected.
+spec:RegisterStateExpr("fury_prepull_stance", function()
+    return combat == 0
+        and not buff.battle_stance.up
+        and not (buff.defensive_stance.up and equipped.shield)
+        and rage.hi <= state.stance_rage_limit
+        and not state.mounted
+        and not target.is_dummy
+        and not (plain(Facade.UnitIsPlayer("target")) == true and hostileTarget())
+        and warriorFieldContext()
 end)
 
 spec:RegisterStateExpr("warrior_durable", function()
@@ -2534,7 +2698,7 @@ spec:RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(_, unit)
 end)
 
 spec:RegisterEvent("PLAYER_TARGET_CHANGED", function()
-    area.updated = -1
+    pull.updated, area.updated = -1, -1
 end)
 
 spec:RegisterEvent("PLAYER_ENTERING_WORLD", function()
@@ -2774,13 +2938,14 @@ end
 local function warriorPull()
     local time = state.now
     local guid = plain(Facade.UnitGUID("target"))
-    local tank = state.spec.protection
-    if pull.updated == time and pull.target == guid and pull.tank == tank then
+    local tank, fury = state.spec.protection, state.spec.fury
+    if pull.updated == time and pull.target == guid and pull.tank == tank and pull.fury == fury then
         return pull
     end
 
     -- Sample live units once for all priority evaluations at this instant.
-    pull.updated, pull.target, pull.tank, pull.nearby = time, guid, tank, 0
+    pull.updated, pull.target, pull.tank, pull.fury = time, guid, tank, fury
+    pull.nearby, pull.melee = 0, 0
     pull.spreadTargets, pull.rendSpreadTargets = 0, 0
     pull.currentMelee, pull.currentRendEligible = false, false
     pull.rendExpires, pull.sunderExpires = 0, 0
@@ -2800,6 +2965,9 @@ local function warriorPull()
     end
     if (pull.targetEngaged or state.solo) and state.target.within8 and not state.target.outside8 then
         pull.nearby = 1
+        if state.target.within5 and not state.target.outside5 then
+            pull.melee = 1
+        end
     end
     if tank and pull.targetEngaged and state.target.within5 and not state.target.outside5 then
         pull.spreadTargets, pull.currentMelee = 1, true
@@ -2822,14 +2990,17 @@ local function warriorPull()
         end
     end
 
-    -- A self-centered Clap can't prove another unit's range. A positive Rend check puts it inside melee and Clap.
+    -- Fury's Whirlwind reaches beyond melee. A positive melee spell check or the upper end
+    -- of a readable range bracket bounds each engaged enemy's distance from the player.
     local meleeProbe = REND[knownRank(REND)]
     for plate, victim in pairs(warriorPlates) do
         local plateGUID = plain(Facade.UnitGUID(plate))
+        local distinct = guid and plateGUID and plateGUID ~= guid
+        if fury and (not guid or not plateGUID) then
+            distinct = plain(Facade.UnitIsUnit(plate, "target")) == false
+        end
         if
-            guid
-            and plateGUID
-            and plateGUID ~= guid
+            distinct
             and plain(Facade.UnitExists(plate)) == true
             and plain(Facade.UnitCanAttack("player", plate)) == true
             and plain(Facade.UnitIsPlayer(plate)) == false
@@ -2837,12 +3008,25 @@ local function warriorPull()
             and plain(Facade.UnitAffectingCombat(plate)) == true
         then
             local plateOnMe, plateOnParty, plateMember = warriorVictim(victim)
-            if plateOnMe or plateOnParty then
+            if
+                plateOnMe
+                or plateOnParty
+                or fury and type(plain(Facade.UnitThreatSituation("player", plate))) == "number"
+            then
                 if tank then
                     observePullEnemy(plateGUID, time)
                 end
-                if meleeProbe and plain(C_Spell.IsSpellInRange(meleeProbe, plate)) == true then
+                local distance
+                if fury then
+                    distance = areaDistance(plate, meleeProbe)
+                elseif meleeProbe and plain(C_Spell.IsSpellInRange(meleeProbe, plate)) == true then
+                    distance = 5
+                end
+                if distance and distance <= 8 then
                     pull.nearby = pull.nearby + 1
+                    if distance <= 5 then
+                        pull.melee = pull.melee + 1
+                    end
                     if tank then
                         pull.spreadTargets = pull.spreadTargets + 1
                         if durableRendEnemy(plate, plateGUID, time) then
@@ -2906,13 +3090,12 @@ end)
 
 -- Execute spends the entire remaining pool. Use a legal current stance on a controlled, short
 -- single-target fight without consuming Rage reserved for an interrupt or mitigation.
-spec:RegisterStateExpr("prot_controlled_finisher", function()
+local function controlledShortPull()
     if
-        combat == 0
+        state.combat == 0
         or not state.prot_attack_target
         or not state.prot_short_pull
         or state.true_active_enemies > 1
-        or state.prot_dump_reserve > 0
         or state.prot_threat_spend
         or state.prot_pack_threat_spend
     then
@@ -2921,7 +3104,60 @@ spec:RegisterStateExpr("prot_controlled_finisher", function()
     local current = warriorPull()
     return current.targetEngaged
         and current.nearby <= 1
-        and (solo or current.otherTank or current.status == 3 and current.onMe)
+        and (state.solo or current.otherTank or current.status == 3 and current.onMe)
+end
+
+spec:RegisterStateExpr("prot_controlled_finisher", function()
+    return state.prot_dump_reserve == 0 and controlledShortPull()
+end)
+
+-- Do not mistake the display's forced Single mode for the number of mobs in reach.
+spec:RegisterStateExpr("prot_single_pull", function()
+    return state.true_active_enemies == 1 and protectionArea().count[8] == 1
+end)
+
+local function protectionHealth()
+    return Facade.PlayerHealthFraction() or (state.health.known and state.health.pct / 100 or nil)
+end
+
+spec:RegisterStateExpr("prot_finishing_pull", function()
+    if not state.prot_ordinary_pull or not state.prot_single_pull or not controlledShortPull() then
+        return false
+    end
+    local health = protectionHealth()
+    if not health or health <= 0.5 then
+        return false
+    end
+    local upper = Facade.TargetHealthUpperFraction()
+    return upper ~= nil and upper > 0 and upper <= 0.2 or state.execute_phase
+end)
+
+-- Block can open Revenge. A live proc already supplies the attack on a controlled single;
+-- under pressure Block can lead if its cost still leaves the proc and interrupt affordable.
+spec:RegisterStateExpr("prot_opening_block", function()
+    if state.prot_finishing_pull then
+        return false
+    end
+    local budget = state.prot_current_rage - action.shield_block.cost - state.prot_bash_reserve
+    local single = state.prot_single_pull
+    local health = protectionHealth()
+    if
+        action.revenge.known
+        and not action.revenge.disabled
+        and buff.revenge_usable.up
+        and cooldown.revenge.remains <= gcd.remains
+    then
+        return (not single or health ~= nil and health <= 0.5) and budget >= action.revenge.cost
+    end
+    return not (
+        single
+        and health ~= nil
+        and health > 0.5
+        and action.shield_slam.known
+        and not action.shield_slam.disabled
+        and action.shield_slam.ready
+        and budget < action.shield_slam.cost
+    )
 end)
 
 spec:RegisterStateExpr("prot_nearby_enemies", function()
@@ -2936,16 +3172,24 @@ spec:RegisterStateExpr("prot_shout_targets", function()
     return protectionAreaCount(10)
 end)
 
-spec:RegisterStateExpr("warrior_nearby_enemies", function()
-    if combat == 0 or not state.warrior_field then
+local function warriorEnemyCount(radius)
+    if state.combat == 0 or not state.warrior_field then
         return 0
     end
     local current = warriorPull()
     if not current.targetEngaged then
         return 0
     end
-    local nearby = current.nearby
-    return (state.max_targets == 1 or state.toggle.mode == "single") and min(nearby, 1) or nearby
+    local count = radius == 5 and current.melee or current.nearby
+    return (state.max_targets == 1 or state.toggle.mode == "single") and min(count, 1) or count
+end
+
+spec:RegisterStateExpr("warrior_nearby_enemies", function()
+    return warriorEnemyCount(8)
+end)
+
+spec:RegisterStateExpr("fury_cleave_targets", function()
+    return warriorEnemyCount(5)
 end)
 
 spec:RegisterStateExpr("warrior_attack_target", function()
@@ -3133,6 +3377,7 @@ spec:RegisterStateExpr("prot_dump_reserve", function()
         and not action.shield_block.disabled
         and cooldown.shield_block.remains <= horizon
         and buff.shield_block.remains <= horizon
+        and not state.prot_finishing_pull
     local slam = equipped.shield
             and action.shield_slam.known
             and not action.shield_slam.disabled
@@ -3196,11 +3441,71 @@ local function lowRageBloodrageSafe()
     if playerHealth == nil then
         return inCombat
     end
-    return playerHealth >= 0.65
+    return playerHealth >= BLOODRAGE_HEALTH_FLOOR / 100
 end
 
 spec:RegisterStateExpr("warrior_field_bloodrage_safe", function()
     return lowRageBloodrageSafe()
+end)
+
+-- Fury's field line checks health through the client. Require an actual swing opportunity for the four charges.
+spec:RegisterStateExpr("fury_reckless_window", function()
+    return weapon.size > 0
+        and rage.lo <= 60
+        and rage.hi <= rage.max - 20 -- the four charges generate 5 Rage each
+        and not buff.reckless_swings.up
+        and (plain(IsCurrentSpell(6603)) == true or buff.warrior_autoattacking.up)
+        and (not state.execute_phase or state.warrior_nearby_enemies > 1)
+end)
+
+-- The player has stopped attacking and is moving with a pursuer in Howl range. The APL sets the low-health cutoff.
+spec:RegisterStateExpr("fury_retreat", function()
+    return state.OnToggleDisplay("defensives")
+        and state.solo
+        and state.arms_open_world
+        and combat > 0
+        and state.warrior_attack_target
+        and state.moving
+        and plain(IsCurrentSpell(6603)) == false
+        and target.is_targeting_player
+        and target.within10
+        and not target.outside10
+        and (target.moving or target.outside5)
+        and debuff.casting.down
+        and debuff.piercing_howl.down
+        and debuff.hamstring.down
+        and debuff.intimidating_shout.down
+        and debuff.concussion_blow.down
+end)
+
+-- The selected mob cowers, but secondary enemies flee. Veto a visible bystander even if its range is uncertain.
+spec:RegisterStateExpr("fury_lone_pursuer", function()
+    if
+        state.true_active_enemies ~= 1
+        or (target.creature_type ~= "beast" and target.creature_type ~= "humanoid")
+        or state.warrior_durable
+        or debuff.rend.up
+        or debuff.deep_wound.up
+        or plain(C_Spell.IsSpellInRange(5246, "target")) ~= true
+    then
+        return false
+    end
+    local guid = plain(Facade.UnitGUID("target"))
+    for unit in pairs(warriorPlates) do
+        if
+            plain(Facade.UnitExists(unit)) == true
+            and plain(Facade.UnitCanAttack("player", unit)) ~= false
+            and plain(Facade.UnitIsDead(unit)) ~= true
+            and plain(Facade.UnitIsUnit(unit, "target")) ~= true
+            and not (guid and guid == plain(Facade.UnitGUID(unit)))
+        then
+            local distance = plain(Facade.LibRangeCheck:GetRange(unit))
+            if not distance or distance <= target.maxR + 8 then
+                return false
+            end
+        end
+    end
+    return true
 end)
 
 spec:RegisterStateExpr("arms_bloodrage_safe", function()
@@ -3354,13 +3659,13 @@ end
 -- /hekili priority <name>.
 spec:RegisterPack(
     "Protection (wowsims.com)",
-    20261128000,
-    [[Hekili:T3vwZTTrs4Fl6HLlzffkkzrNJYYvzNJnzRC4YkBYBeAi5qsScealgaPOTuPF7B39mayWamad4HSZM8Injo6JVPVMJMA25Z(LzxVKLYN9txm5IxE(5x85tMmz21PpeZNDDmBXTS1WhczBH)9DjrP8fP(rHpDZW7JUx4VvmEr02r4t(qqeBjsT5z(bPFF4S5nsyrmFXSR)T38(3)9)87)Y4cko76n(lxYLVgxSOfU9LpDt6g(t3OU2zRIs43XtE6ML8vSSG0NU5nV7hE6g4YpDtfIK5FgYEXz3Zss8JsoRK9NXIdeNPiWy4lJ)3IOWrNcSkHfkcafzj85iK1(INUHTCzu4Fh(WT8heJF6MVMLY(YgePH)43)lar2KMgl(YZoBTF6MS5OwCMXJocOji5S5twnzc)Yvl(8xaK9RIIcwgDFOa5961bGwdWexaS698uwGpdfEGbFnNLU5PB(nFXg4BxFpNh7hUg(uAI)TCuGdxQGTe2cFwaCPHVnikcU63ML8a8sVLNi4j3cVg8LVjlHFld)qqwihv0FWF9M0rGm9dr3)PB4SaKFaGXdf(3HCitWjo4dQ9IOWv(RbAqmnHl2a6b8m3VXN0b1RJizcNTKnpGJABati8xaVodgUazeGB4nV)PBc045Imorjo8m(PsIiTDas8ZzPlJWb(4Sauhjkrs2xTHLSg(F8MVjnfSSXHTSW1C02GrxjhNYF24eEmlHjnFs4)Nm)eo(ipDdpKV9bugrXh(WkeDie)HOmjtGpGYblj9HX5Se0Nu4cc5ta4s2wuz2Yd4aHf3dua(6CoAua3pkdOj8H5zRwvOZSS0iMIAOUhTAfq)FLfUoJLacFahPpjg56X9GzhqlKdSyPHbihHl4OP7VLFtgI2(8GLNIIwAwsO0I)RZhKrZj8TkKeWaihavackq0GFY2ChM5Ozbl8w87ZFqjzLMJGsNUydH1G5hzjjrU3drEaX7FaOqm(UQr0vS7qS7x2KfUe9WaJMyaeariKZsqgeRnsEnPqW)hW2Ek60Chpm3k4AffEtYw8Ru8c)TGCdEvCPDllvAtjaNo0ZXFP40A8gmsGhu0GqGVSeNeaOJw(HrjBzbQHFgoita3PkJu4LdEaftu2Zct9d0KzeBdGNierds7c83IEaf2j5Aec7r4fek7CukGHL0KOGGcSmNP)Q)I0OeKTzInny9v4BK7ZHJcabK(XOTFUbDuik9eNxhenhV5cvemeM2Y8Xiz(5e5wFKiGrp8aLqvPCEk5(NKMdFFAkAoNkfFm20VZxKHdvKx(k)qFu(1CpxLeTfcSbkqGAmxfKdbPQ2YHrslojmhY5lrCISjam2FTkiazJeMYtsYItXX33eeGbO(fLKDn4GLh2rKTEnxGsFmgLqgpwncrdF4W8PsAg7V4w6bYIjqi3msPiPByQiDYbd6rHhBn6CGXp2oNNmUML5Akua5MbEKOOSyJuPrlKe(IikjLpAL)E(IBd4cbQdYWqiiiOyVsO50YG1LHWJwjtCbgMi9)SP)TtLdbmiVkgYqpCfP104tGFQAezEKqztOIcc5Bjh)CxxilvEOoviI8bg)qirkbf0RcVZ3XtIWeiY0E5rZbzdLei3pH60OCaFfiUs9NTkf)VS4CYjD9pT6qprRkJ9fsitA3bF8DzqaeYSNOSms2ISKeEykgguALGA77U7BOe8HlYGKEidElH0stN0iPDWccvJKEgHrHFQeUK2SuK0ajYkhBEqtchxT6hbJITk1(58uOeHqj9f5oUeO(tV7Rabfk)dV88C8gFocAkiVpzgaykejrpmTe7kSUEixJKGV0qwnoAkhQKrn7uHXDzzH5UbOIlKKIIqOgdLXI1LJIOxRyy0uekK5DGsAv(xaFFlaRfLjfhWcPGSyAlzstbflfuMTSWmwa8g)lm05x7lyjqig2Am0wALGp3tQcMJKEiPBZ9CwCewOY7XCjk(Tjcax8UqTMqqmeMxc2r(6vvHXa3Mb1HgLGvJjYaXXNeYySuwFQiJ3MdNyMkPRfhboD7aA0OW1h4iz7wjQc6BJ3enhwY2swmlPRb84BcLAYpcShfbS(ai)jul6)vgHtwmHpgxamSxdYigMSaG0uxaNFGI)qzN2oNC5if20wwOhT3x6neWxJjyKfYCQrAStPhPi1juO)INQxrqdrmi7ueGJPSZuriW0BsIwbI8SRzekkghJiikXxvucSNssafWdQjZB9ILxD(P(RUcNLHhMvJ)7PGTZa67se3tgryGIwtK3Bbv2MhfiCaw1zm4znwwB2aOQFiwY47u17nMtJhlR(Mi8n4eSSXXMY34S4bdprQhJNtPgZVZTHqI6hLVw17KfpAqccfbrV6k518WV7Dlpo9P)znu5tU6Ske4qdk2uwtPEWj2GREQnsEDGvJMzfMWurI68RkXOjtOEwlJc4u8qDZIOxvuhkPAESLhRYTcA5jyR4JAFyhJcGCP64cEvYaShmFK6oZHivEQmhxn5rjAkZSsJEV(kdJAIzlGGnFsT3FuhsVfJwlgzfUt18109OAWrC0GQ6CZcvI2m9Zh364v6oOulbhmghmnXncivIK)vOWYGhDBlTFqXZraWJEyVdqWougzbbEYV6f4lspfxSYRwSePLA4gYThEloxiTxdlFKWPL1zSCYnsJaWczibTLVaGRpouz2inf9Uhec1ZtpS(LblMrduKmErkG48uSyAHgj9K3FKUeQrJ6cvJ0t7nueCWjdZLun5xtqROvJESrHVIqLctVhMOW26Ieauwy1J2aRrp2t5RNWUfCVqjAg2bBmEcMBrW)dTwQRinPPYlrGrh(ansFTxxrDtIdpMxCeL4AhPFjfAGfkCatSJuuTQ(EX3f7vmZHhTgA61tgi)(yCMA(HtXyL03JKl430bl5eERM8lgongIMKpHRsMy(G3DrEqRIhXtUmx6IFmTwbF8j5vcUwS(ey5F37uvKhEHuU3hJlNoyXRwv8gJR0iKjeM3Bb38fE03ls0Rz1KNMVH7qjvFSo6C(OskjhaniI6I2FFD4nrTOBEYL(VLY7AlJ1sFbovAV5CadU6Yju9Dv8VoPEuMAaszugvDpgHzSLAQk3FXuBCVk5kzFTWOniSwsbvL1tBqX7hx6nMmqwAakh8GaSWkiALVaiauIqTBbFMZe86GPEcNp46KBzimg1RlMoNlOBRxZQnZdWOZI(p3JIWuTm5aJzCidjl)m52cpjUQzvWSuCvkTWEAOrUKLE0Z1u6mC9UR)(QyGL74ALAbOxsg(Jyu(QVkVrfXtUfbElcyXLWc8fpCpikM)NXSThw7XmcTTKQZX(KY1zRTjLBezevap1sX3mCwOLXgZjWHPv86oMwXDYLt0lbxnXvrqAMA2QFXKEnxihYiEIeNLkThTwKsmnMOM2Lh1PS(Ht0KwMsHYpktmwT1FV6kymy8w2VxzAYDScvok(1S8E1vxmTP1TQAqdw6gOYmz9JnqEZ1c5KAyqVxDQsE6IBG1j3MFkoCo(Xq1e(FneI9XHYyEjY1h3ltqNad9SYQBPsuKVlUfxUye98XtXjGyaudKafiaQiK9fLQewRZ1WRLkPkVUXypxUDcMLFRg47YBq92EXBGe6U4k2FEuv7iy)Wrqf(kWJfXEtSn0EOarsXTqXWYtkXxSBmXM5yHP80jJ6m3MCR09WDLZNlE95wsW1JWBh5uFgJnkjZX4GDGOk5eIicJsOTQ)2rdkwrJkO8alHiShlycUAt1GXMGR6HRn98rTxcwgYgET2qBxE)McM0wDpDPo9sEAFWVbp9JVbWrs17aYRyZlDry4rX6GRZdQPjpNOGUQ5cu8mumNL8GfCqE8R8KNOkEs1SD9H4M7gyF0HExWzL99RSaLj9T2dx2)WQvrwE(hkv1HfRJ5w1jLWR(dAU5AffsH3uHiIEIf1NO4jvh)u2V1LgzO5MKGZLCJoMvQlUdf(wJFUuyNl50NKRtvs1wMOrxUvLMshSqp8Ge(hL6bSuxVPlvzmGA2b1XcllHqphzDPy9ktQHoqE2luuYj6HkTaBQKHpVH59vivscOjplZ2gNlp7q5RMan99Dl(7Gg0qisfwiwYwHxeyw5DFusWYb031SvR4jpQ3ysfv1bOjbpHQhyDVpXYorQ)36JshK6T5iz4TugUnpFbtx(Eh7I4Gdw2eEfLUbx4ksTp4PUZxEVqOKs6yfR5HGYbyqTmkLe4xz7rBXaXqrTzxywU2HubBEmUsvucKWW0ngAoW20q4ft79WDFlzRcCCCh(prefePw5Ywg)1LOx1Wt32eWAw5)iWuOwMBR2gaThA9MVA6JnDVIkgFXr3E5GLa8p3P62XKAcv3XPEdrdRvQ5YzQ8SkwdPrfBis1XiBlJqlMogcJlMpMLeBiDxuB1y7Pm5sbQDTOf7Ne0NvoO6QLTF8TNlwtRtvVX9WN2lcWtjrK26woCWxfcng7IMbbYszb5bkEwL0kS2fzTd3HZF2DhoSliG9PRxKX6L7Rk2J5M3k0p8KQteFvwYdJl3S4kizP0xF7J6P437riZ1LYL1pQ9Dg8z60QRnNScSMQzN27UHqwSnmQEFoFjimpAELANgekuNXM8PFlfo8A1g9T3dvTntQ2xr42QNB4EPwnwhPMbW(R1UuG4ODOqTHvJ1b1vHSL2ASlMytQ1RlQvP2LcRg1RcBhwl2CH8E5(lVTwgSraa7N6aLe9QVOFo(nDwd0BZKgpq6xnhBFt0bv4nhNFw6MQcuL3xTN)xrmXdJT6Y5XSjsGiq5p3d7or4YFMi2dcG)8si8cWF(eCJmZU(oqYbkz8dlcE6ie4V)iL0h(2pr)aNO65HzVD21A8aVPQH(MDDjMcuiXpLN4ZO((ZqaMLc81vAwaXDtZx4inLiE307sxPN2aqNunLq36MX9dOnT4Lew9BVsFiL5r2RM87Yuy)4OtJ6FRg1ldrDYE4qjBAVPwSdnHuFCjKsWbtT6J3J25muN)2BCjK4tniEHEyCwVKX08K)2l1SFhqTx6OOwEQG1Luh60P(2nkU2QtOW)zwGcnAAxApsTavZ9afkTFUnPn)aPBxwBPRHAPTH6BFd13HkxBpku5)cRdvSYtV()Vaan15uiiC(eh920o48wXehBQkIVUMsS6jTV)S23SFRiUBMNXWnfNgJoRAUDME0AuyhwfzNBviN7elsXmtXKRyYM45JyDIKExZsz0LuTxM3rq(pYTVvl9VvFAGRM7GRgPaH(2sJBCsKRH2ftDKOIz67kDyauiYe93FVAQRM72hNkyafuZu1gc6lM2z279QPWAS3MibZmRSHGnDshjQDT5Q6D3vTdTmwR9mgPTMPHBtBTLz(zwJPzQyM4008XUDUBjzrEyMKSh(sMZyipiOZzAr(760X6Z8w3LUutMvs(LkTPgjLUoTkQ)0QjA16GnIMUMjs)KIPt69P52ibWwWy9DgOom3vxV5ABVTNBnbPbUopUQngxnDQslXre2mW9onx2M6woI6De99l0IhPVBPZUMwvysa2H5T7q1jnDmZSDoZinXmY6hEXQZ(ORtSnLIS624FXsxVRQEnNaBTGhjwMbRldoM3FCDuNQ5cX7EZ516gH2v35rcVTje11s4KVW0inCnoSTyMvAOVE3rFhRw6R7dxr790hbnMPtCT06kn7hrjB5fuhUiBZWtzI1LZCLJOeXpZO47d5DY72m6(HHHkBcdEzD9Vk3y19uaqUypoC)jOvR)cFNPtgvOLx0w1EABfkkMxAgw1PkoCRxeBS5d6x3hCaQi5sBrOTmCFqBzRCn4p8nQy3XdpqDQOZN8Q(irwSmmt)9SAeC00(oW9oIoEPT1su)SFC0GQb1u)NzWZLt4cbtM523TAn7krIdPoVSh1guiA7vNrsC1ScHIYVzLNdSDfv6)Kl64mV5EXDUCm2i932w(v)iiwXzXPdpzdNEs6kU0oLwXPJt)ukzNdnu5H5uBsqVT636tjlhHwT8JKYDmR7SVZhZ0r9O1iMDNaV1PyHk7uZQxRTYyD37j7EZx6sb3scqYQzDO7wSrNsGEC6tL9ULmDbWQndLP2wKc8i4ESqXEfz9a1DNU2EN74PsMWsZI7ooOh9Uj1ByZJEVDAACO3dJQYLMABrzSvF7Hey2REcTPXDRnf6bOe3PMfwEKWKpg6euBMbnzazRY3pagqhUojD3AL0dHvM9v(tsChsHFeswBwJ5Xz4Sbn8qLS(ONw256mn6m0gw7G2Aq1E2HQTzr6ylQIA3l77YIAi4o27Q7z9(srTJ6k3Dry)wiPx2XPTZCDx3tH1X187LDubu5PAYHLE5L2QLqRlvRXHM29VJWcz5qJYsQGTvpQs7R(HsjCQhAj1Wwszh9xDS5Api(RpZRC0HRVBpmlHJee67A4Cu7i3dYWQTdwUTfe1L1TSJtkqhnR7EUmNYoBWwIqZzF7uB82R(41HoE15g5DhNZSecSUbI22rKwl0UTE81bv(q1KV7zP7sKPLnqRAa2DQJEBreDPS2r72oI)z2Rq4q02VTOuD03VUOnLZG5ZC9Sm245LsPxU28WD09WZOoJS4pSBZ(REJ8V6nY)C1BK9Y5BVD4O6r6z5iNuVEKm3(dC5ZsziUIN28cSy121FYlD)V5LOuAROwT)Yx2YeotR3CI7suXwIozoWz6dz(NeZzQMLhCb2GL48D8B9d8F6MHFBeoL)e5dm7)9]]
+    20261128004,
+    [[Hekili:T316ZTXns()w0hoEK1QqrjBj7KYYvz7K92Cv2SUKYT(BKcKdi5CA4mZopKIUIL(B)6UbMxyaMbGpS1UB(sS48Or3)6NOhaKPNp93MERhlJp9xVyYfxD(5x82jtE90BZEkMp92y2I7zRG)iKTb(VFojkJViZpk857g(y0JP(BshViAZi8jFkiI5HuBEUFq2phoDUwcNgZxm92V8HBU5N)B38dXLuC6TR9984IxJNUOJr7hE(US18NVtETZwgLWFGN88DE8LS8GSNV7dF(xE(o4YpFxdIK7Fgo8PN9iljXpk5SQH)mwCq6zscmg(X4)30OWrNcdvclmnaeep4VJWH2p957yEErH)NWFCp)P0XpF3pYYy)GgwA4F9N)nGiRZYIt)HZoBLF2685OuCMYJocOjW5S5twozc)1lx82xbK9trrbErpgMIJ9QvbGudWepfgQB4zSaFgY8Wa8JCw26NV7l(PRHFD7JCESF4k4VYs8VNJmCONe2syl8zbWLg(XGOi4Q)58KNGx6J8KuEY9WRb)4NYt43ZW)iipKJc6V4VAD2iGN(LOh)U1CwaoEaGXdt9FahH8uG4pfLds9IOWL(RasqJzcpDnigim9L1Cqru82iqk06Wa9PawAQ)INVlGNbx)lrF557G37rjxViNlqi6xPG9ynsdu(VLN5fHA848au4wWcLS0NwZswb)lEZpKLbM0O(kpCfhnky0vkaOINnoHhZsyc7Me()i3pbhE4h8q(MNG)miHZ8G)yjcleudIUyqeya8(zpnUyibwodUqQ4ja2oFdIzB4bCuCEeOa8Z5C0AaUFuoqt4pMNVCjC9hjyJLNfXKudHUOLlb6)3zHRYzjEfahXgfYXJG9gqlCeyXclcGpcxWjLrXnzis7Zd8ofzTS8KqHP(pwODr7i8Tk5eqZxaGsabzisTNSPWtzoQIyH3J)E(tsoRYoee6SfRjSgS7itibYDdeYbyV)lafIX3vQrxYEaXUFBDEOh6AbgmXaiaSqiNLGdqCnn5TKab)BaBZPO3Yd8WcRGBLu4djBWFsbk83a8n4ojnRyzOnLqubXkljkia5Luadd4abHaj4Wa3oGaOYbOqhwNbedl4VYdP4iKJheijjfhMINeUkQAjl3OyeNBW1lIOikiCLMNuQlEmcLg0fqbzatyqms1arWZEtHfwbwKMffNk8WIWRNkSZW3fCXsGlhgLSHfinGzidqkg0ehab6LwvOY4b(zs2MjVmk)GnjAlM5heGgoRafnIHlZqo48lGBXbW2RW9DdpXpdDXEGl1g1vf0OFQ0j)V7VilkbeWBYtxRXrQ0nxaA(iUSmhzdmyeogf(MrHbpjXGvbrZXBUqgfgX0nmFmASFbrUNKfW)fEaDMmNwIFctNVRafq2hJV(78f5iwrs8s)qFK)RfPzzsey)8rqacKiQmqnIznDldJeopcVXqo3dXjY8EJFM)kz8mYChmetsYJZi9xqagN93KC2TqSIcvqA(Qv8uK7JXaEICkstgYp7gWn4ubnJ9xCp9aOYMvzZjfKS1OXfL8Kug0JwzDSHVzopPTz8kkQgfXyj6Wam2AHqJXys4s3cF0t6g(I7da3dugerurqifnpFuanueoMhBoLkvMhkAPWWpGZq6)Ml)povOcyqTbOZD9iVKut6NkB85rPsBczaDOMHvf2SrjaSXqBZcl2)rohZM9jy8EqsH)cpjct(jYxJ1beH36vtk0OsNerSsc6iijK)7zLw3N2uptCAPIEC7bH0fbPrs5HLGw(pYzX4BVKfemxKSSmaftyBc)5NZH4LbLbLKP9ZtsGiCvE6iI85h(jQqMWf5q(DKYFK0gcZliQJWHHq(iH3tyu43jGuHDnL4iqG(c93tnfS6v5LYOujcuBopdkfkuq)0cNBYJ4x)8NagfkZfV8CkdKN45i0TK8(KPceUxeRRmRKilrPf4tfsKiVGWyxMztLpK5E174Dk(78WcxfuWtfKIIIuAhGb3RZhLr4wY8deqzTsLiFqyC)iaRLLdghWcdjAazPf1iKsr(bHzdlmNfaVX)dgE9h9tzjqyi2km8xwJaupsIcwsa9qcxlHve6sY89kgV1ryOFovtneOdHzpWoYVS6rbd7VjhQ3okbR6mnhyhFIjJXs29PAQ(ybCc0Xt4(XrGRUDaPnkdpaJiz72iYd6)J3enh8yBilgp6AWy8tHcj5VcdpYcy5qq5cqn3)FIOGIAN8XyhGH9Qqkh8hkbOAIlGZprXOOmyBMZYksBPAlNwpJGVWBiGVctcjQB7uLuDNspszDcWeAw8C7cG047t2PiahtPYPAUGPXLeTey5P3YiumDCmIGihFDzP(ZKCciaZGsqNTAH31NFQ)YRXztndZ8bXKaBNb0Vfi(mreHbsAnrCVfuvQZOGLdWISJbpRXIsrhiQwA8dYYBhZj9HxZ3eHVbNGvjpwL)gNhpy4jc5y8Ck9zXDUpesMVv8AnVtE8Objiuee9URfxBg(7z3ZJZE()UfQ8NU(Sge4qdkMewvUEWjMGlhLgXyDGfd9dfMuvsI2JxtIrZDs(Sg0cyf1OSzG1BYQdfuTi2Y2MJwjTMLYwYh1TAhJcGJst9cEvYa0HbFK8oZHivZKzoUEYwbAkYSsAV3FTIrnnylGGn)PwV)OE4EdgTgmYkDNA5Rv3JsJJ4ObnLz9mvsToAuO365v6pOuhbhu0dQM4kbKQqY)iuyvWJ(TL2pO4RraWJEyVdqWoKhHcYNj(5Sa)0StXMYE9cpKws1nKBp8EC(s1EnS8rcN8ApWdfZasyfaMidjST6naGD7qPDJWwC2JaxiFE6HRFzWKz0ajjJxKbqopdRMoTgjNjUF1dwoDSA8CnIQHn1oc1Ef5qm4KHf8EnjQgR3qohTvR40nBMffInAyJgMeatdd(wta6OToYXoQAmOBkLclvnGLjpbZiLY)NB5UUKyLSlUfHxT9LAadAhWAVEHjApdg8AZIJOeI744vrblgsjWHfqGJG8RKml(H4zLZqzRXqGVFYaXVhJZi0p8smMm9BO(KuFp(Ld84KcsojBmSDme1QyIDvdI6d(WffbhlFKzIwUvN9JPEs8YJZBeeVSpiyzMpAv1QhEMu8TKgxnTZYxTj7ng76jKXfMFD5O5NoJ(Dzbf1SAkkNqZDOK3BBJoNpQIscfOcrKx087xhEtKnaCM4lQ0rzKDLz0ZpfNY(S5Cad6ijgf(7K6oIBprX9AKSELgrWAHDvrWKLIPecZuUrdmA7CHoWPnh6kwTv4Cnc2i9zhnXMkjESIjDJFCgPhikbc5yEqaoKq4t)uGaqPqTUf83CwkVTkQEosJkP2PFEjGa2LWZGq1ofNnIK1P96yuBLORQWAiYPlCax0)TYyhIVjdr)8a5uaQ((oYBZtgiFVzXRbtI(IvxFaDF6KLYvhZ3tzsKISFI)MIqcpj2i0gIEg24zddpzwj6c9m650v5a(fmB)(Y0nvlwGg1PrVKitdnqfnuxCJgSN4ldnBralUcwGFmd)0tLtPxPbkdB9ykzr8OAqn3NL6dRP(SOKecfGzIoZBaolLYyLP5zXmfFFpZu8brhINLGniEzeKrVLVZ3pXPP3ArXhNiWzHqpJAVSatJjQv7YJ6Lx)2XAcltbt5hLNow(fFF31Goy8g2V3OZh900rlz)wwEV76lUuxRiBg0GLTgkcwuQUgYR2ERtAHbo3WXQX0g3aJ9ROybizD8JHYE48(RFn4olI5Li(KhZYtXa4nQurElzS(IpEF5Ll1ONp(sCYHka1abqbmGmcPROuJWA92w2okAT66k6(AzOQpthPIVpVHg5PSXv09XOP0rW(HJGs8nfxyp7nXwtFwmisk(vXuS8eC8f72GyYCS0u(YjJ6n3Myfumd)qR(803FUHeCoeE7iN6RB)yHJLC5qiQMYLqZTlJGEsAjxuOvmuyXrWfwm4460clnSvTkkwPsDKLze6X2sQXGCdacJET(BgvGK7m8IuqNf7adHBnhxDc251wJRotV2P(uvbi(j0ak8gETUSCT591fyURAi7tCCIF62rstuZJVj0rs07bY7WRz)SO7dd2XOc2QcNxTipF5jl1yoBKLurAagUGzp42IdAHcFnToRlA2afFfMWsxDJ4G25bv16EAJsxxSmxfVCrztLfxxGeIASv6SsFMjNKgfen4KMs7qP6UHAmfr93D5wD3Rmn1RCE(pUAQOTMUVzWlDTgfljHNgf5TlLl5AvIQRDgxCDCbW0cdKi3yPZunHWjUk52SeCAoR9QLqyL8pSStMBKl2WzTFq11Ns5exXBkHPuhbO2vuR4DPfbLMnTzX6gpnzRZ32Y6ZzVpnJNnZU2MjwnXSRqBVMtkKVKmbE8VatktxVLFHnDlDMInA3eTA6npfEXWtpuLzPUjG8wnDKRKvfeOgt6LVjUGj3HglOI(0V3TQggOrcHyAsLrtGBlmxVKnP00xN9yusG3a631SQBeiy0iNrQgaGfagqbVdnI4sSWteaW9(i3bLr6qKq85Lg(6B6JAidNJ9rJGfU6eigLTg)6dewCWRnT4B0ecteI2sq1CMq(aS98IYig(DME0oSAueutglAlC9ajGoO4Bx05143AurBRtVEXLoBd4A1NnWOJRnHOYCHy3HrrDo6DAE6UAhKEH)fJ9rTaNgTnWVd9l4zRSBjqLw7nMvJgM6vt0Mb5F7ZQAn8T9K6rifDM9eDA6M3QrEOUubUMUovEediFJunF1o5ebk)WAYibLFnJrLFA(M2uMAcBhM6kmJnM7QZlqH7UO13f0rEYMQ07RLV7hhSN9DDNhxh7tANnut7c3txNvv(436CR6Xt)O1Hrh71k4eNXckIXzq(ooCAJH2gEThNOZ)Q7eDyBWI5oDuMx(Q9veDOTgDc9dpPzpmwMN804Qf7udKSI7BV8hCK9DwdP28pB6hx3RSLVsBGUAZrTeRPKX0ApziK7BnJMQdN7bmZw1R0ALysbivwKk1VLehEVCHQS3QQUMez3FTNUQAD4EjwARwUMbW(l12ug8ODOgZHnJ1bLeIdlT0oUyIjUUE1uDY12uo2iNkFFyRyZL87R3F(TZk4h1(7IIVC7sgLC07(E3C8fL1QSTDRgZXA3JCxphprjqh00zZXzHMTUjd149LRzTRPbzggB1MTUHosGiq1jT1UteU4e6ApiaEYELolapaRSJmtV9bGZbkPCMUHRUVu8OFRI(WV(v6SLtUnmN(XP3wBmWBkpJbMEBfMcuiXpJN4ZOJIafgyAgmU2sZsiUFA(klPPaX7NEV2w6vtb0lvZi0TTzSBaTQfVGWYJ9oxiL6soVf)BZSVFzS5NDF3p7KHyDYE4qjtsVQuSd7lAxCjeCWbtSCX7P26KV(4BEVuJe)sfIxkhkRvzrmTzIJ9s9(Da1UYswTAh5uNtTzZx76wDDN391O48gdGtTbPd(x7ix7v3XDLTLBlBK)FRj(VyFM1b33X2wUJ9TSRBCzxvN78o2gHJV3O6KvTXZ(xgiXQnZnclNpXsV2A7LT6OudqslV0EtWPLpSnvBZD3M7SIFFBbCIBuZNP48JtxQ(qRFhwV1y0ElA0U17EznBXAr0E1nhojyQPYkemX(k(fSmrCVTzdv242Dxo5rG)pY7O8o2s5USNY1VPY1sbc9nvUGYo2PfAxofvIkQLj0yN4vV6aP)zJyYn34Q7)(lx)M(1QAxqzrTgbfzPD(((lJWsjSjh3XUGw72GMyE1ceuzEL0Q9vbrVmUJ8O7QTo3T6DUD1j8qTcHwkZ25uTPmIV94cnbn188ksx7S0oje2v3aYhQ551WhTsr3EgnT3e7UYt1QHazltj8LFH6wX0okBdEItSDYMU0ZHDzhYlY0l(rJTipXL2MjM2B8TyTw7EEIMQ5xmrZISE4cKSoP3NnwpXaQPMkfIAFvN2WCF74EB3Y975NvIKa1esMGWMBk)wYuJTJpry1Kf7uFi0Tt9jQ3DO3F97Nuna1)(4tVL6OpXa7qpxSOIpDlzstRzsQtrQHz)2Zw9Uh(7fBr5Y2PNv(zh2vrVLtGPT)pXwMcBxT387P2F1pII9hmaD(rS77KbGyEtZfRV2Vv8rfqAyBCytXmBCyc48PjWX64eO)Ltt3NNae0SRtxPXbnarjt5f0uCWoS14BuIanEQrX3hYBL3TA09dZakTjuglZnIR8JIVNmamkV2CCy3jOrR)sFNlNmQukVOR6oR9zSj2unSQvvCy35GG29CJXKehRksETTFzitbOeXl6DxcAuWo07BN9m0Ky0BCojqWKPCbg8koO744cf9oEckyc6)NYJqH(vVhOZqbRxFIUWrg8bvls4RQD0rt67b37jp0RnvEGbpU90zOpSBxd20RU3uTl1wgUVKftlwTWKyA8R1wB9UD0m8h0cG(k7kyZQ6JGjZf6DaHdBk581Mkd0ud3oinx7s1Yc7ZmzFDhORV7hsb9z35(zaXUTTQoaMExUtL6(Td6PRThNpehGANV0u3nQVsT3vFyNWYd1rhrxb6z9V6ZjqXuLYT35anI3B1EEyRcc6YPkHdZaXH9uRBhReBBz16UdTd7adsFOwCPv(1h)tCIxgt)9Y99BAO6sF0opk6Vut3pqkieqTa0wF(KJ5zqHnDLrqaIxn34nv9a97DR8ObAKBJ7H2Dyt06kaAZMRWgCSv3TU00sqe36nhlW1PqZhZt5cBpMl6CgUM3IseaRwe9XbsP3f5LzFLpJluTyQFSniNhXv7uf9hiGXbZflpBm0zmy8WX4auv(vQvLFKaQxcNigMSn0zvzC9F(TYQ6qCIA8nBUFxPwZEF1aODdRRHr2JZrdBYOvvzWvMBH6Hu1RbnoKvgypSU9LWbSHnQOwfDCL1vCRCkzOP7GDDyD44P1rxErwECDqsNRlrjfg3YZXJ9CMpcwTNIP3Dwy)A8)vg3ymD04)DNzTSp9x1tPCvRHAlAU6Bmvuuxn9xzDXOnurpXVoID42YVdWBm1LXgNLh9j7hlHWQduesmmv)HLU5wEsJCiCZFZx5(XzUVyUEiKCy6bMaeCTjyh1JNKdIA10Nh1uVNTPBW9S0765KlzpBESqSmL)uTLewDMM40HAIfh)hwFQMSJ9mqabo)Ps7CofDDGNyHiFOoXt2ZzPiqgZFD0dXXBshSOnvdpA3wIzVXCHfhIZaLoeQEoeuSrAQMa2BTDFQQDbilLlBpjv65OuzkDmru()49N(hhue)XbfX)EDqr4KZ3E7WrZpYXYroPD9iL7phl5LJzzi2INM8cmy1w6W2YBUHpRgF9I1lr9TQR5pFd4C4ZKMYMMNAw7ZCHDjQyhrNuvCQ(qkHefXTZixG1yjo)f(9(b(pF3W)Ce2PGeXdm9)p]]
 )
 spec:RegisterPack(
     "Fury (wowsims.com)",
-    20261128000,
-    [[Hekili:T31AVTnow7Fl5lETr74y700PtrDaA3UZ(2fZoZGMby(MLzKPJ1AzjbrPKjVWW)23ZH6gffPeLSSBA3If7UXIuKpNdp3ifFMzX0f)XIBxrIOl(1ztM96PtN9MjtMS42ONcOlUnGyVLCp8hEKDW)7phh(0HLdF0)rMZo2yB)DJW(8KRpzfoo3f74g9jVf3PCizbu7f3(NV)ZF(t)2NF7AySwC7gNvROjVaLzRCgE7HLrBOhwM(Slx7hsFGgEy5k6AsSB0HLV)3)LdlHhFyz6Rh7CjozSlFKeg64hE5Qa2LKax4LHomg(RX)hMV3OxcdDiXJ5cGDf83(4u5WoSKSALV3Fd(JT0NyJpS8JKiYBvaHH)7p9hWGSjkkG92lV8ENOnX3HO(sPUocgtaPK7MSEYe6RwB)MRGH9V777UY)rpgo33FVliLGcHYGP6Jus0Mdl)th2gyc(m1ERlLX8G)lmRexga17OBC8ay7ebpdxPoSKrJIC8UhEd)1RHE8uUwcL1BFKsdGMH)kk0zlffuCa4Q3qITdmUWO)bxF)vj6s4L(anKrd3MmQ)J4q6wc(hUXEuub9lo3VjA0ySFOOciEJtO7JaWGEfZOi2X5GprU(p(dFgSNoS83aDsG)J0q4nF)6iuxcReoEC0joeRjpGlSPOa73TrepBk8E)bzlmseLdlSwbVV)JW))gQxQiYE0jYguQH0iyQaW)KFm0ZKxLdWKhSdAfxVIaDk0RnKhOjghpsCIqRH4qoo989amdVwqSRldalJ3ZBJ9wHi49H7qOZnmxfhsUdxFJiH3tJY08SiY93J9DdL4gT5haRwVv8Xofu3546e5GRua2bO)p564pcZ)2Sxd6oGjWtI6cJ4hiSnPd(VhVBh1fbGRlQj(KhONdJdIqlAWIYhuwpHMp0Dz45JuaYWq()NyLSXpoQ49)iDn1J58aLng86d9x74cXei2ro(ESXbHWiU7os0C7nOm(syX3cScTU3E18PV0z980MNmi1R0Anc58FLOVTsuq5pnzWSaVuqF8VQmzVy(LK4i)0x2G5e04HrPDx94DxMPgmPGyadseXL6fn2zhi0pqxzvUhJPE4s7QbdVOKGTFOjYzY0EZKb8HY1)DZUggO0z8Ey12AvYID20S)U41Rl3cgcz0OrAeh0BMljvuo1dyR830Irwt7kQul3AWk0hxy6q7oeGxWhvXNoooq9RgMgH0cCY9UNHVTAfUwHUyeocPvn4SjUUwjny56WIEjMoDo0dlmYH1oWQk)fpdUp9JtdmkjrTyr(EkWBsJJ36bAMbP)iWo6DZttsXgl86wj)T8GdDZkWhFsxh)IrqXuW2KyOdXmfnycEiWYjly5(HKWDm4zuzDRgh5KFpgJx74D9Gls)ny8YGC7xpyfLB9ytyikbdA5N8Wmq1JZxaonorpvaMrIOpGhF)RqGR3SzLdlWL8eeHfY4m)Qj8GaLwOLLPm0BSLt5P4vkMct8VunTp4yh5h(KvymyoT23oMLyO2MXRPfHw6dFtZ(WRes5xe5TDyMx764v51hKjfoS0(YxnaTonu2MbJBo4c6FrTJJadNnegTSoy6ezLa8K8G2P1vTp73Eus4Dpzr9O7GQMUz6OS5RQyYNArnbu7ow4MLTljO16GlWDwy9ywLRwKhioUi0klnVrwyEZaDqpBiHAoTGAi5rPeHBrvimEfXvTbALaOf)jZyEw4KQVt8ugEH(g3xk3DsdXbJKxRZk7zEsx4vuzTLgen4IHAHeVb)SA9T8dc8dJI9GioYnLSlGsrFuNm2ELvepvouBEJDMLyOqWc8rfn2biKu6s38PdgkvLXGledrNO61uzu1cuAiKGyvh1jEPBWR5c)AYsPP8eM7C2y1H84tWgHH1XKu0dxJ73eQvd3Jg7DZt9TZ6YyCkX3CFP(DZq70DARQVVyOUr5YzieLxmF2PUkT(hkCubCnwE5qPhjHLypgOuHk2JMvPk7DQsvzBC16xB6vw6HNaXY4NDs1WTLJcCt1Oa9SaQxEmqCYdRAiYvJQQPZ0n5newt1azqynHa9uYd4zuHvZDkv66t9u2AjawukSwsc62(KLd7IUSXueLw77U2rrTmdlNDFVKlyjuWpEbyCczDOIZM89Bbos7jIHYLMCgu(phCZk5L5cUrYvsMSvMzC8wjsrA9B3mF21vJO3nq2Oku3gTUWaBidSapwS(Tqr6NQAVBW(QvkJMccOl)yHn7RGDsQDJB7Z72RVwQclW59ub6EEHurXFGmIjlP1SL1l4NYcBRtaV)Y7zlDl1ytv2eT8wJ6vLJeogkxIxgYebXygovV76r5jbyXm87)qxLn)6ved1pGZ2RQT86OVcIqNBaLUUvQN2(SOxWN40hhsHifpqlFqwH(o2z1qCE8AQZQi18RiSzQLP06IAhV3H7loBm42ojwUPEGOEJ)z54MC7fTXY2Ybi4J3r(lfA2skkbvB6Z7UQDOugpqguFagyWKr7HeGd1PL2N2qUQn5X8xs77KVjlXMY0hZv8AGemQqnlnxfdxrdYdwrl4qjORF9KZWE20gmwNgsWwactFIk4OuCvLgltvuDeAVxB8xPOzk8nUq0naJNNlStNmQ(ecfwoLAmpavYQ5PD5ST1kKiEBCkFAGUo7CIYtmkvqvLCJkBpn9OCBGgDKGAmhozrMKptYCNKIEIXAgKRRlEEMEMpXfYziLS6PSgn7GhKl3y4WAQriiK(W4PLBcIWuJHYGV2SAXvSZlKpBBSPYsDlKkjjqsNFEWFZ72zyxkI9IHdv6gjkLxx8Le(XR07sR0tfgRrGtslu2T3eAKSU1GJ((52DA4f1FBskFuY3uU0fUYi7aGZxR(jOMPYha9S9d1OQtFCwS50H4fGYnpSCwxWGYJ09MYpnz9FWohVHie2qGf9u08sqaf)9OBMm(6JlxZxW7CJgx1SB503I1UA2n3QIVzlldQhV6wVO6LG6BX1Lsb65Fm(8m8G)CDNNqZFxvnRw639AnhAqosgx6YAP9oA1LSBQHB2t1E)hlqdOL43ZgBOc16GulJw1aWYNszSv8PMNZ11wyP(kWLQp8yXl08NDurFt)OJkAH)jhvHXIqH4xpYquM)cgGYQ9ndLvBPoustU61MHWKo3m6K6xkYKEATOcVh4mylAW4RY2RdF8zXH0ajqvVZKdvTL8XN7M40G0uuuOWh9oTOJ0sdfAaDXklvtVwsJCZ0F6AP6JMF1er0lg0QY1sPMaBFXUHkJfUOnZrMra(QBTcirBSjHWplR1v(A8Yqb4GvMXSUdRFlAZXB8nBIKr2vtNOb4MIGZU9YvYcbyVi(fPgx5dMp30Z26mSfSb1Dyj8t)n9Vp2ZqOLGR4Sh((jM9S)eZQAIdER5pRSjTEJOoDqAF3fj945EEQimAWf91pbz)m34SLQqTAQEvmwClm6mqsKO2jEJSyidqfR1a(9VYPxA62Fx8Hm2Ij1VBTdDGnt4qqwGEEkzXeXDre8FUnL)KQegHKLyJ5cxYE2efRJM7oas(1zgo9c8cOwma61CgbGJ)vgo(c03qC8nJpoL57doTVQftBbRoA)m7iZeiCYVwN9zbZGeNjrdUcI288IPnOy9AnIvcLH(AuI(rjjQenEaB3jIcLzugYmlCyUFt9Z9RQzUnXF3m8iy6dq6NKGu1futMXMw2kqG4vUBXT88uicbKmDIH(V1gwsdrL4tGUCivP0t31dF5zWuNPWexhjNBithjYPPoRDopCBIlhMMdsEJjDw269Bu5ZkEpX1PYjyZltr6k1NugNvY)O(q40o4dICIYc1nocNmYpzuDAMjrLk5efj5KKfIuvu0kBQMsg2cFFD731qzU4Wn5sSCs0IiPzuFQKwWuUwDsjB1ZpDFIxLCrbz6sXZSRK2SDNgz1Z)Rz1DVreRNR6C5QE0LDqMRw6dxPIRt9S0RxwRruNjxvvMOLNwOTYuVZSedOwsIOix)MqTYNufFnu1YWWNvoTgU8ORwljoFvoHshQyWWdUXOuKiULRTQwtQUVsyaTWQWhlo(0vNIWxSVFqObegtnc1DAbPVRi66evYmEPu3(7vUu(8iwah3YfGiaYkXWYpOZJHzzgPrZ2p7SAospoXL4YGCIFDHZAQWn9BPEMCEod9eoAvb)uanD)8FfUfSEENvxPpZwRuanfCsxfeMsKTsmzRDw7xjNS7ejI99s9zH3BIf9JHCZvSOItx2wDF5JEvDECeLR3zk3jIQCC9SCvdNkn65MwCA4f3jHyCMetO0iX186psOwYAU6PnN274ATxY1((wU2PR5AMuQM6C982D0ZDUEM8CguiHrzzQArvZjYvXG6yPRXXWsjdU)eQUQq98cEBRz50DxH62Lf6l4TfsOEB913kU0YnpRz3lT)QeDUjL3P2E)KqlVtfV8mlewnv3PFtGTrKpjC27OLntpL162ay9887mq0V6y63rt1VEIRFO2(v6oOxjY)1L97N972Wcq9CuIJwtVcu58yRSrr3yiyfkcAihbpcscE6zjy7Oj4rXtWwtuq(sTUJ5Umh6KC6)MSm(UYIWwwVxMjFJ0iSbFuDN8qw8w5BkZ3QlBLsYuHKHCvLUp5GUdPP5l2GMfz9hsqnNeZc(fqn)FqYV4)9UcQnhZXmFZNlUMgQ(uN98lzkbe96(6x6IRO8F7nGdKUVE1ZYsE0DNzQ9dhxIFUjUXIxOQw4iRGICTXrSkn1kBs1UlLYSjYx(eoh5u552ra1DgZDmuMtfN5Yd(kSq2I1TQbG70oIonHNZ5UTA812cwBaLsmfp3Di7MP1cTAbZUlHCtPsEpYL82OUly6DZOwb1Y7rUL3gp1ewG3iILPAEpW182KQuKX2htOTeWOK659n3ZvLlT1I35pqjYfDvKrpXFU6vLsHBT4Eoodh0th4iyhp9Z2cVIJn97FMGV1(mb6VXe9)xj47ErNash3V6cZgDXacMUxN2Cm)5Zv5BAMCTac2QTuBE08pUpKhEMisC0g8uB()OBDCDoSC4pN(Vcw5nV4)o]]
+    20261128009,
+    [[Hekili:T3XFtQTn2pl7)WbtYXcSH0KmHDMKM2R5M20oz7n9)Wyab4Bn2UwMDV9MD4Z(9EsY2YYs2YGHSjxNoTfBl9(97PNEwpVtho93NEZs3eY0pnAWOxoC4OxnyWRNEtYdrKP3e5U4w31WpcC3c)3FCx8d7N19(W7PEBP9xeUThoMh8dDxIWz(op)KpgmDUwqsJilMEZF8Up)5p(RF(nRayn9MnElxs4tGqxOfdVz)SKnK9Ze37YvHXK7iX7NTKSYDNFY(zV73(59ZGBVFMy678Uerg9Y7DJJ9cJVCze9s3iFyYWa6d)Q))Mgg075aOJDdO(aXUe(DiIkp6(zUlxgg83GFCl5bA)9Z(GBI7B0qcD)Lp(7aq2KKerFZLxU2lzZU5ivFPYq7bWeOu35dwnya5fRw8QRaW(9HH(ldVpGI4E9AFGlbbcHcO6de3Kn7N9hE0nac(mzXT(ekna(xaRU(uGuNt24faKTxcCputTFgLKK4fSgMr4QvWiEitkH86n3tirWJHFLe7DlbzueamXBS7cpaUa0FVFy4sUSeM07jXus8TCO(d7Ij36I)WFxabfq)S36nj9aE5xd2pZhyvFgcI257tXz7MKGS1njUblG)pDxuuymsW)kivIcVhLImI4ZKGLay(xuyumka0eXuqMD)gcd0UXbOsIn4)aEM)9CUpiJgryLIi(SyCg9EVKfGSmkMaJ6oKT)myudi7xC9csCriCZUGL40Fx8w0okeU18qkLqfCwyaaOW4LEbUOfgjGSffoR8cafeGnpuz9d)hYIDjWaDbuqdrGG)Ydyc0OAh1Doklq8TL4ticyNeUB9ge5jUXRjjOyJ6EhrcEmB75e)W73pB0GmY)DZdXH9sXDG59N7i7G789G06U05LCFiNG9qopd5i7SF2prId9wKAqiMbWSi0fGBjtcIkvgubyehgUvmuxMhKhtZCJV7weQpNl)C5gLWv)(gH0979DJasyLqXW5xaUWWOc7ykWK9Zn4rJwa3mPhjDmBiU(O8ozdOr3aUqCeMREywF9f2rXGOry2izN8z2Dx4IY)yV1RX79paFvWZl2lGneUjuggzIaupIESaWHyxee1V3fTayW)32TfKTOOXNPR(yqcjoExucLZsG6cjpVeY2uFVpqadoa4)xUF5MWDj5Z)dKvKaQhi07dXzJdx55drHDxK4fgq7d2ZqKM5UjtMZ8YCOmB)NdskhW93z9ILtg(CVvtWGEoWOrXIyq7)NLGYZMC5InOgPmaeOzqhr8uNviRNDfGDqd6WvNz3Ldmhi(6AdOZDxsOyYwGtGWJtedxp8MNQEDqDocKexFsqsFVTGW7oYsNIJOpja9ix25Ic8LbGNAlvMu7wC(90lymawHQdv8iSUy(UvR6lF3(7I0p1yHpIdZ9KYMTfkidQExW2G)ahFpAYZXv8NaJWHz1SfJ0KoXJXE7SyL1o2wau4rAOjqeXYqH)W(3gaXd6iUiArYBNiwfM2xA6o8FNoUyI7s2QbkidMMtuiENdfF5qWcuszXWCMdHWqmKkoIUlYXln21JDDJ3sH7ruL9f1iCH61d6WVUpUMOxW4oxiUgmLPqYnJ7SKWSXx4srQgmVvVZDJavdIVienEjpKtm9KP(iw42Vcj88Wqv7cX4pnEqMnlx6rJ8DFWHLSqvgI84wYMupEHIHsVmjJ1wPvG(s2Lhmfe5rIxGGBt49(kOC04mPxmjbGtI8mbTH3wpyRj4S5HClo9HLMEh2f(OGlAxmDhKyGeaj8m0KnbRkOL1wAPtpaY6D(doIS3E7KHDey0jAJlL0HzGdmce8cd225cmP1mW5rDyxNeVJWITdwMcqnzyddwED9blPSS8CCXuOBDjIcl1v45jJZ(ueYVD8J6EwmzlKMkicVQGNO6AOkMddg06mIW4sGwCpmqMEYRoQDH4flDsy5LczJw7GvveQQ(oDvYyjpbimakNInKfthLP(y3Ay4E96vpfdSNy)NAYN6XUTQcidAl3fJbzEuVZ21dbkVMmOa(zjUpDqnYxaT7kC7WozgBm7W8H0hrjoZhlmUR7UquiaDJ9zDnbLlhHKOQY8jN4sRdhwjdMelBrcrftCKhrhTcu5ruViv7OfcvTpJjw)AtUsf12bIoZkTt544fJcCD5OaTmdAMFSGDMNxbO2ocSmAUZBrsigpEh4)UkCXokxw1M4Z8I5YusyA5WovKrbPBf7F7eH(o891QK4lMdnBbXm2xSIyh2(Z34bBUHnq2(1Hfm26L0r(o3sIsUEcNZ6NbK(lcPiPjIaKF)04imIjhNy(MpK(qzb19P1z84ehVsvC8ko)5hE9lh8eXEeciONMwWk7NwRKrToTXmg4yumxZe2gwTlfb8ot0xxnei4j)4fctq(teBNP49GulzvBQxg7KA3wGry2UpJHgX9fLT2GuOCrVAvgM5PSomM4SKxx0(OlvNUIkRv4jIYP9OLvDtWpVD04YH(1uOTtFQ5g41u6e2CzXm)YRCBE97AgbXEPpqQDPL5vABo8FX21mW1Ky1AnWiTlkUDWcm4WbQCiChMDfJyDUh214giaNpjf0L5igwolbeBw5rAtmZLjzmMMYTeta(9ufrXy2bC6AR4vuH5fhSmD3Jazww9H3UKc7lDfksxhF0tN15KjKe(RMcIO7gDCeGgdlJl0kuyYix4pZTfD9sCwbteRllxLVYZ3xe)mBzJctNLXt3luSLDVZ1ZNT7IspIBM3aOZxtAnUvD(csf3yFv5uEucwR1SOXNXSmRiFYIbrlSPkF3TToXFX2W7GaSML8iw1lXZw2nBPv2yJDdUDYOh7IXk24I62iczjqkz3iDxXtkoK)(G(xvul()z5uzCPTA3S8HvESYbjSQ8ys7ocyB8Oy4P(U(ky2gb(f51cGxsnHCPGBQqMw4voM6X0lVcfnHdRTaGslivCLI2rcxl(lOMBfuQtP2Knq1TKXwMXmKA85sUyAj5g9kLlx5MtgXFarT6QiPH1lUqt2kOG)fd69ii47M61KZufJdLznXVnBsgNtwbjKFuwOzntd4aq)FHECLdU8hOcS8NGGQxpP9qQPcNTNYX6mdKm0kRC0vBymZx0DsvZLjLyzblEDIYjgJr0YuVdhijx1fsmxvv4Hz1HwN4lhI5fCIdTUN4swzxjIv3gt3UMfaDIIj31FyXhbw3viZ681McevHNxs(S5Yvsv3aUsHduK5Nh6V(ka09qYO5IUD16gjZLJZR3Z3DLzxATEQaS6bojnqy3CtOEQYwlEjLh7jfRIQYXuffF1BfxMJr8PVATmz7RH1xl(Q9G9Vyq0iUDASubiEgimYcJMoemiAptZu9UC9vNTEbDv3O0Zbgu(6ExpO)yPaoQBWu2QR8MppmLw5c7(Tycj2vR4EMoIMpR8jO8BrPu5dfA2czGBqH9(PC2pQ)GEyicUr5rNko6nzus)cNC0jMoYNhsqC9KB6DnEQJZPMNXoiyK4fqIyvrsn0jVgcldLQ0w(zFzctw7G1PqdDP7KqKpH6pheAgR4uqO5jSZaHoAmpWewgclPYSjybvwESPuz5Nufvs4TQIDuiFW1tDkJtqzk3TsQc7BgQJpcFD2EhWPHrgKwWb6gDkFO7z8tdZHXo1Wn55(iDkCeRvx(45GUyf5QHJvKixp81JvsRyYvdKPE5GwLoNCvey7l2rMRV0j)Bc2jzGV6TorUjBw4gdxwuQRDASS3aYbtOH6mht7jzZXB8nAGIr2vdhyGWTLco72lxPYeG9ICTL6xQYRv27dYvZ4mStJovvtGRbsk93h7wLBiXLVf7VUQrszT9ZmCWSA9sN8xwlIcY80uqyfWLn7pbleyVXzdfHgLuTkBm9ga6uGtu6kC8TCrXMhxEzx46pX6mDX()M((02EuzC3Si2dYR2ZfBG8ZZQ32WUttG)5grRxRJzKw3aFygZvWPsM700tDak(0ilHlFBrYaK)6zpIUTdr)vwIEPgmPsAaySSwlbH)lSe(s93Km8TRJ5QUd9qYyCdiJ8(CQ5uIxD9UhsmV0KFrEV8jJzzd98wJ7PvVXHS13zGT4nb3xJC0RS0QrTycLD7L7dqeYVwbYfoAKf8ge2rYGuPN7QOP7SZFdONHdQNGkzBFkOjjNpKSuJ6wKS(0OXsMzYnvyjnGOzazavnKRcqhkb0Y9BOjixUndz4sn(AkGfLWwNxrvHXT22pD61D6(oI(pKXF2gFVY1pm0AImeOg5UUKiAvPOIyOYEwSUMwKXnQH(vn9gmiNdvENpNmMux)mYiwtb0vpIt8uaD4FHHKkAadiQXqZzcv7PZFoE2XrfS0qwsn4TCuqvQOv1uL64SM3YzwYZ51iKLJQ6QdPWiVLglifSThkpPnr5tpzpleWit7ksU0xfKMnROELlJw9I7wRblFQkZTDtwQ9GP5Wv66(YwM7nZRvXQMs4q6TaEQwjHHF1econOYC(n5CS85HeYvdlVcQStyPnEoiYCsjRUmk0HA6aNg64RNo3us8yzbwqPOP8uYEj8TJGTYEaLriMZ15WXQ12(f6YsR8cmNhtRsU11rOzu1OkQ(fB6ScwPMlYjIQn1td6BQHwURgAO0Paqzcjtjzu8W5CYeEmF8g2ZPhqtNYy162npULQZlBMvAES8egdJLE06ymHPvTl3qNhoZ8vrRQYKgQ5qC2cOZWUT1kUQQ(1MeL(2BLrQNP8hmMS1H3HRY77b1Nzb5q2Y0c6pvkAwAcsJyl7F1x4L9TzT(RuxRpDkYnjA7q5pXBJ2ttF0IY4xOMzIDzW2kcDRnxANwSLXUgF9U(UBpzC1jR3Bp4MVLjlutc5eX9Frtk9GYe9fMYSr7A51wJLdS8VA7Axg5zUCffHOL1nT0r8GHeJVdJIT5BXkjl0nfcwKQy5EWUhy)(AvTXr620lQwZ6WTtNaBnL1OT83oeJoBigTyE5)tuFbBLuYcN18nv)cZLcWM2mYMmqgB6DiyOWKNozdJAux8scXnRhJRUjJn2Ukv2VkTDdRCqDSsEjioIUE0c1HvMQLwxzS5vCB)wc9yAJvloULn5q2(f8u2EqfNDS66)QoAn6i4EUBF5tTI)K0aZNQoy2oF5ulHYBRFS5CTAclFs6U5JM3AJIgvDhrFgAj6Q6j6JUPOBPUIMjTnLyAfhzgRYJbHTAQL1xa3cQWdRtQl1k1w2l1hrZuF67M6wODQzAe1eSl7lvwn8Tzoz29ksu71AMq0ubatdOO(Uf(wvewikAPgXgfvV00ovmDKdR)uRzyviJIQQ6q7PSoti7V8pt)REtOT6nH6JRyN)No3plzf9lQyDOstRlAYjx7FRQqazQ(kTWcSMIMxzD1k0()Cpa5dAAd8b00bUnXuVCxWwut1SdR3ObQhkpwl42eJ)AiOdVHCpMoYvxl5Mf3ssr2a9w5ymhu2YnlcKTwfzFAi0tFnn9OAOsLpefzUdPNy3givZ)WruGYT9lvrl(PQOjI78pKe1t1A(Yv0IF6kAINk)JmrTuS6xYIw4tzHUf7msLsFqioMqBCIr7x2I2(tBrtwG1i7D(duIFQl09TUG7px(njPXTwoD9ZqraoG(U(aRmwtjV8sQ9nCTuROK3TEPu)lZPtWx0G2vwyh0L9mof1cndxkh4iZ2QnuAE0FCdAd(Hfsg2N5gCN))e5wpFV9Z6(JI)0WZE80)3]]
 )
 spec:RegisterPack(
     "Arms (wowsims.com)",

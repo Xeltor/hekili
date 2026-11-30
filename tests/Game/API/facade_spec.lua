@@ -133,6 +133,136 @@ describe("ns.Facade", function()
         assert.is_nil(observed())
     end)
 
+    describe("the player's projectile pull", function()
+        local function cast(event, id, recipient, castID)
+            castID = castID or "Cast-pull"
+            if event == "SENT" then
+                ctl.Fire("UNIT_SPELLCAST_SENT", "player", recipient, castID, id)
+            else
+                ctl.Fire("UNIT_SPELLCAST_" .. event, "player", castID, id)
+            end
+        end
+
+        before_each(function()
+            for _, name in ipairs({
+                "UnitGUID",
+                "UnitCanAttack",
+                "UnitExists",
+                "UnitIsPlayer",
+                "UnitAffectingCombat",
+                "UnitIsUnit",
+            }) do
+                answers[name] = api[name]
+            end
+            ctl.names.target, ctl.unitCombat.target = "Wolf", false
+            I.Build(fs.def(fs.new(9, false, false, true)), ctl.now)
+            ctl.now = 10
+        end)
+
+        it("engages only the launched bolt's living NPC and releases on its outcome", function()
+            cast("SENT", fs.SPENDER_P, "Wolf")
+            cast("START", fs.SPENDER_P)
+            assert.is_false(Facade.TargetInPlayerCombat())
+            ctl.now = 12
+            cast("SUCCEEDED", fs.SPENDER_P)
+            assert.are.equal(12, Facade.TargetPullInFlight())
+            assert.is_true(Facade.TargetInPlayerCombat())
+            ctl.now = 12.1
+            ctl.guid.target = "Creature-2"
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            assert.is_false(Facade.TargetInPlayerCombat())
+            ctl.now, ctl.guid.target = 12.2, "Creature-1"
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            assert.are.equal(12, Facade.TargetPullInFlight())
+            for _, field in ipairs({ "dead", "friendly", "isPlayer" }) do
+                ctl[field].target = true
+                assert.is_nil(Facade.TargetPullInFlight(), field)
+                ctl[field].target = false
+            end
+            ctl.now = 12.5
+            ctl.Fire("UNIT_COMBAT", "target", "WOUND", "", 18, 8)
+            assert.is_nil(Facade.TargetPullInFlight())
+            assert.is_false(Facade.TargetInPlayerCombat())
+        end)
+
+        it("keeps a queued bolt on its original recipient even across a switch before success", function()
+            cast("SENT", fs.SPENDER_P, "Wolf")
+            ctl.now, ctl.guid.target = 11, "Creature-2"
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            cast("SUCCEEDED", fs.SPENDER_P)
+            assert.is_nil(Facade.TargetPullInFlight())
+            ctl.now, ctl.guid.target = 11.1, "Creature-1"
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            assert.are.equal(11, Facade.TargetPullInFlight())
+        end)
+
+        it("expires a travelling DoT at its flight bound even while its ticks are pending", function()
+            cast("SENT", fs.SPENDER_S, "Wolf")
+            cast("SUCCEEDED", fs.SPENDER_S)
+            assert.are.equal(10, Facade.TargetPullInFlight())
+            ctl.now = 12
+            assert.is_nil(Facade.TargetPullInFlight())
+        end)
+
+        it("ends only the matching projectile pull when its first attributed outcome is a tick", function()
+            local kit = fs.new(9, false, false, true)
+            local dot = kit.Class.abilities.spender_m
+            dot.expects, dot.velocity = "travel", 20
+            I.Build(fs.def(kit), ctl.now)
+            cast("SENT", fs.SPENDER_M, "Wolf")
+            cast("SUCCEEDED", fs.SPENDER_M)
+            local tickets = I.Tickets
+            local direct = tickets.latestI
+            ctl.now = 10.1
+            cast("SENT", fs.SPENDER_P, "Wolf", "Cast-next")
+            cast("SUCCEEDED", fs.SPENDER_P, nil, "Cast-next")
+            assert.are.equal(10, Facade.TargetPullInFlight())
+            ctl.now = 10.9
+            ctl.Fire("UNIT_COMBAT", "target", "WOUND", "", 20, 64)
+            assert.are.equal(1, tickets.done[tickets.link[direct]])
+            assert.are.equal(tickets.OPEN, tickets.state[direct], "the direct outcome can still be attributed")
+            assert.are.equal(10.1, Facade.TargetPullInFlight(), "only the other projectile is still flying")
+        end)
+
+        it("recognizes a hidden GUID only through the same active plate generation", function()
+            ctl.guid.target, ctl.unitIs.target, ctl.exists.nameplate1 = fake.SECRET, "nameplate1", true
+            ctl.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            cast("SENT", fs.SPENDER_P, "Wolf")
+            cast("SUCCEEDED", fs.SPENDER_P)
+            assert.are.equal(10, Facade.TargetPullInFlight())
+            ctl.Fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+            assert.is_nil(Facade.TargetPullInFlight())
+            ctl.now = 10.1
+            ctl.Fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+            assert.is_nil(Facade.TargetPullInFlight(), "a returning plate cannot inherit the launch")
+        end)
+
+        it("requires an identifiable recipient, a successful launch, and a hostile projectile", function()
+            for _, recipient in ipairs({ "Other", fake.SECRET, "" }) do
+                cast("SENT", fs.SPENDER_P, recipient)
+                cast("SUCCEEDED", fs.SPENDER_P)
+                assert.is_nil(Facade.TargetPullInFlight())
+            end
+            ctl.exists.focus, ctl.names.focus = true, "Wolf"
+            cast("SENT", fs.SPENDER_P, "Wolf")
+            cast("SUCCEEDED", fs.SPENDER_P)
+            assert.is_nil(Facade.TargetPullInFlight())
+            ctl.exists.focus = false
+            cast("SUCCEEDED", fs.SPENDER_P, nil, "Cast-unknown")
+            assert.is_nil(Facade.TargetPullInFlight())
+            cast("SENT", fs.SPENDER_P, "Wolf")
+            cast("INTERRUPTED", fs.SPENDER_P)
+            assert.is_nil(Facade.TargetPullInFlight())
+            cast("SENT", fs.SPENDER_F, "Wolf")
+            cast("SUCCEEDED", fs.SPENDER_F)
+            assert.is_nil(Facade.TargetPullInFlight())
+            cast("SENT", fs.SPENDER_N, "Wolf")
+            cast("SUCCEEDED", fs.SPENDER_N)
+            assert.is_nil(Facade.TargetPullInFlight())
+        end)
+    end)
+
     it("requires positive group combat evidence for a living hostile target", function()
         for _, name in ipairs({
             "UnitExists",
@@ -222,7 +352,7 @@ describe("ns.Facade", function()
             assert.is_function(entry(n), n)
             assert.is_string(Facade.Why(n), n)
         end
-        assert.are.same({ passthrough = 131, hybrid = 50, virtual = 25, display = 3 }, count)
+        assert.are.same({ passthrough = 132, hybrid = 51, virtual = 25, display = 3 }, count)
         assert.is_nil(Facade.Status("NotAGameFunction"))
     end)
 

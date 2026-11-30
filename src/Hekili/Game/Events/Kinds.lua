@@ -170,7 +170,7 @@ function K.Band(i, p, t, isAvoid, act, sch, secret)
     end
     if k == TICKS then
         if isAvoid then -- only an alone ticket's application, before its first tick (decision 35)
-            if T.link[i] == -1 or T.done[i] > 0 then
+            if T.link[i] < 0 or T.done[i] > 0 then
                 return nil
             elseif T.speed[i] > 0 then
                 return K.Flight(i, p, t, T.speed[i], T.H[i], a0)

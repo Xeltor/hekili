@@ -35,8 +35,9 @@
 -- Disagreements (P7; floor 0.93 -> 0.98, decisions on-GCD 0.990 (97 of 98), n 98): shatter_curse -> shield_slam 45.03 (the Orc
 -- racial at <= 50% health; the replay does not replay our health: the old class). Nothing else disagrees.
 -- Owner L1805 (translator rule 23, replacing L1462's omission): the five lines reading the player's health (Last Stand
--- <= 40%, Shield Wall <= 35%, Stoneform and Shatter Curse <= 50%, Healthstone <= 30%) read the hidden-value band under
--- `health.known`. The 45.03 disagreement stays (the replay does not replay our health: the guard reads false).
+-- <= 40%, Shield Wall <= 35%, Stoneform and Shatter Curse <= 50%, Healthstone <= 30%) use configurable health thresholds.
+-- The 45.03 disagreement stays (the replay does not replay our health). The normal lines now need a
+-- readable client health pair; the hidden-health display lines hand the same thresholds to WoW.
 -- Thunder Clap's and Demoralizing Shout's `debuff.X.remains<=6` are wowsims's own refresh lines, kept as wowsims has
 -- them (R47, owner 2026-11-05: a refresh in the debuff's last 6 s is a maintenance need, not a filler).
 -- Measured after 5049ede22 (the replay's GCD end): 0.990 (98); ready-time real 3, all early (wowsims's queued Shield
@@ -46,6 +47,8 @@ local melee = "&target.within5&!target.outside5"
 local contextual = "prot_contextual&prot_attack_target&combat>0"
 local targetThreat = "prot_threat_spend"
 local packThreat = "(prot_threat_spend|prot_pack_threat_spend)"
+local ordinary = "prot_ordinary_pull&!" .. packThreat
+local durableSingle = ordinary .. "&prot_single_pull&warrior_sustained_target&!prot_finishing_pull"
 -- The selected recovery target has its own positive melee check, including a known matching dungeon plate.
 local groupedThreat = "((" .. contextual .. melee .. "&" .. targetThreat .. ")|prot_loose_victim)"
 local threatAttacks = "((" .. contextual .. melee .. ")|prot_loose_victim)"
@@ -53,6 +56,8 @@ local safeVictoryRush = contextual .. melee .. "&!" .. packThreat
 local pvpMelee = "warrior_pvp_target" .. melee
 local interruptWindow = "prot_attack_target&combat>0" .. melee .. "&debuff.casting.up&pve_priority_interrupt"
 local noMajorDefense = "(!action.last_stand.known|!buff.last_stand.up)&(!action.shield_wall.known|!buff.shield_wall.up)"
+local readableHealth = "health.readable"
+local healthCue = "(!health.known|!health.readable)"
 local charge = "prot_contextual&prot_attack_target&combat=0&prot_charge_range"
 
 local function rageBudget(spell, threat, followup)
@@ -81,6 +86,8 @@ local slamBudget = "!(action.revenge.known&buff.revenge_usable.up&cooldown.reven
     .. rageBudget("shield_slam", targetThreat, "revenge")
     .. ")&"
     .. rageBudget("shield_slam", targetThreat)
+
+local block = "toggle.defensives&prot_melee_target&buff.shield_block.down&" .. rageBudget("shield_block")
 
 return {
     class = "WARRIOR",
@@ -113,17 +120,18 @@ return {
     -- player-facing lines of the in-game description (the user's audit rulings, 2026-10-21)
     notes = {
         "Cooldowns toggle hides: Retaliation, Death Wish, Sweeping Strikes and the racials (Blood Fury, Berserking, Eureka, Elune's Light).",
-        "Low-health defensives use their configured thresholds while health is readable. Classic can also show low-health cues when it is hidden.",
+        "Low-health defensives use your configured thresholds. When health is hidden, Classic lets WoW show the cue at the same threshold.",
         "Outdoor pulls can use Charge or Attack. Dungeon attacks and Charge preparation require an enemy already fighting you or your party.",
         "Attack starts or resumes melee swings before routine buffs when autoattack is off. Vanguard lets you Charge without swapping stances.",
         "Without a shield, return to Defensive Stance when a dungeon enemy is confirmed to be tanked by you and the switch preserves your Rage.",
         "Grouped pulls favor Thunder Clap on nearby packs and Shield Slam, Revenge or Sunder Armor for immediate threat.",
-        "Outside raids, Thunder Clap repeats on nearby packs. On a single normal or rare enemy, use early Rend until Revenge is learned and limit routine Sunder to one stack.",
+        "On a controlled single, spend a live Revenge before Shield Slam or talented Bloodthirst. Shield Block can open Revenge or cover pressure when wounded.",
+        "Thunder Clap repeats on nearby packs. Routine Sunder stops at one stack on short normal or rare pulls. A lone grouped elite or a group target still engaged after 12 seconds can merit five.",
         "On controlled pulls, use Victory Rush before routine attacks when its full heal fits or only one global cooldown remains in its kill window.",
         "On a controlled, short single-target pull, Execute can finish an enemy from Battle or Berserker Stance when no Rage is needed for mitigation or interrupts.",
         "Allow Target Swaps can suggest spreading Sunder and Rend, or picking up a nearby enemy that is attacking a group member. Thunder Clap gets the first chance to recover it.",
         "Reckless Swings needs low Rage, readable health of at least 75%, an active autoattack and an elite or boss in melee range.",
-        "Shield Block is reserved for incoming melee. Heroic Strike and Cleave spend Rage left over after upcoming threat, mitigation and interrupts.",
+        "On ordinary pulls, queue Cleave or Heroic Strike above 30 Rage after reserving the next attacks, mitigation and interrupt. Heroic Strike is also an early weapon fallback.",
         "Shield Bash and Pummel cover your current target in PvE. Concussion Blow can stop a cast on a non-boss when you lack a ready interrupt.",
         "Protection saves Rage between casts only for NPC types observed casting interruptible spells. Grouped threat recovery can spend that reserve between casts.",
         "With Allow Target Swaps, Taunt is a last resort after repeated threat attacks fail on the same enemy. Bosses and planned tank swaps stay manual. Use Disarm against an enemy with a disarmable weapon.",
@@ -154,6 +162,12 @@ return {
     maintenance = { demoralizing_shout = { setting = "maintain_demoralizing_shout", orWhen = "prot_contextual" } },
     condition = { sweeping_strikes = "(prot_sustained&active_enemies>1)|(prot_cleave_targets>1)" },
     guard = {
+        last_stand = readableHealth,
+        shield_wall = readableHealth,
+        stoneform = readableHealth,
+        shatter_curse = readableHealth,
+        healthstone = readableHealth,
+        healing_potion = readableHealth,
         -- The simulator opens with a stance swap for Retaliation. Outdoor and dungeon pulls use the lines below.
         battle_stance = "prot_sustained",
         defensive_stance = "prot_sustained|prot_contextual&equipped.shield",
@@ -172,7 +186,8 @@ return {
         battle_shout = "prot_attack_target&(prot_sustained|combat=0)&" .. rageBudget("battle_shout"),
         death_wish = "prot_attack_target&(prot_sustained|!prot_threat_spend)&" .. rageBudget("death_wish"),
         sweeping_strikes = rageBudget("sweeping_strikes"),
-        bloodthirst = "prot_attack_target&" .. rageBudget("bloodthirst", targetThreat),
+        bloodthirst = "prot_attack_target&(!prot_ordinary_pull|target.within5&!target.outside5)&"
+            .. rageBudget("bloodthirst", targetThreat),
         mortal_strike = "prot_attack_target&" .. rageBudget("mortal_strike", targetThreat),
         blood_fury = "prot_attack_target",
         berserking = "prot_attack_target",
@@ -209,27 +224,47 @@ return {
                 .. "&(!action.shield_bash.known|!action.shield_bash.ready|debuff.casting.v2=1)"
                 .. "&(!action.pummel.known|!action.pummel.ready|debuff.casting.v2=1)",
         },
-        -- Keep Classic cues at the default cutoffs when the translated health settings cannot read the player's health.
+        -- Hand the same settings to the client when the health band could be stale, including across a pull.
         {
             before = "death_wish",
-            line = "last_stand,use_off_gcd=1,display_below=40,if=!health.known&!buff.last_stand.up&(!action.shield_wall.known|!buff.shield_wall.up)",
+            line = "last_stand,use_off_gcd=1,display_below=settings.last_stand_health,if="
+                .. healthCue
+                .. "&!buff.last_stand.up&(!action.shield_wall.known|!buff.shield_wall.up)",
         },
         {
             before = "death_wish",
-            line = "shield_wall,display_below=35,if=!health.known&!buff.shield_wall.up&(!action.last_stand.known|!buff.last_stand.up)",
+            line = "shield_wall,display_below=settings.shield_wall_health,if="
+                .. healthCue
+                .. "&!buff.shield_wall.up&(!action.last_stand.known|!buff.last_stand.up)",
         },
         -- Preserve this pack's existing cleanse-only policy now that the shared racial also permits mitigation.
         {
             before = "death_wish",
-            line = "stoneform,display_below=50,if=!health.known&"
+            line = "stoneform,display_below=settings.stoneform_health,if="
+                .. healthCue
+                .. "&"
                 .. noMajorDefense
                 .. "&(buff.dispellable_poison.up|buff.dispellable_disease.up)",
         },
-        { before = "death_wish", line = "shatter_curse,display_below=50,if=!health.known&" .. noMajorDefense },
-        { before = "death_wish", line = "healthstone,use_off_gcd=1,display_below=30,if=!health.known" },
         {
             before = "death_wish",
-            line = "healing_potion,use_off_gcd=1,display_below=40,if=!health.known&prot_contextual&combat>0",
+            line = "shatter_curse,display_below=settings.shatter_curse_health,if="
+                .. healthCue
+                .. "&"
+                .. noMajorDefense,
+        },
+        {
+            before = "death_wish",
+            line = "healthstone,use_off_gcd=1,display_below=settings.healthstone_health,if=" .. healthCue,
+        },
+        {
+            before = "death_wish",
+            line = "healing_potion,use_off_gcd=1,display_below=settings.healing_potion_health,if=combat>0&"
+                .. healthCue,
+        },
+        {
+            before = "death_wish",
+            line = "execute,if=prot_finishing_pull&prot_controlled_finisher&execute_phase" .. melee,
         },
         {
             before = "death_wish",
@@ -268,10 +303,26 @@ return {
             before = "sweeping_strikes",
             line = "thunder_clap,if=prot_nearby_enemies>1&" .. rageBudget("thunder_clap", packThreat),
         },
-        { before = "sweeping_strikes", line = "shield_slam,if=" .. threatAttacks .. "&" .. slamBudget },
+        -- Keep the existing Slam-first order for bosses and immediate threat recovery.
+        {
+            before = "sweeping_strikes",
+            line = "shield_block,use_off_gcd=1,if=" .. ordinary .. "&" .. block .. "&prot_opening_block",
+        },
+        {
+            before = "sweeping_strikes",
+            line = "shield_slam,if=" .. threatAttacks .. "&!(" .. ordinary .. ")&" .. slamBudget,
+        },
         {
             before = "sweeping_strikes",
             line = "revenge,focus=1,if=" .. threatAttacks .. "&" .. rageBudget("revenge", targetThreat),
+        },
+        {
+            before = "sweeping_strikes",
+            line = "shield_slam,if=" .. ordinary .. melee .. "&" .. rageBudget("shield_slam"),
+        },
+        {
+            before = "sweeping_strikes",
+            line = "bloodthirst,if=" .. ordinary .. melee .. "&" .. rageBudget("bloodthirst"),
         },
         {
             before = "sweeping_strikes",
@@ -281,18 +332,32 @@ return {
         { before = "sweeping_strikes", line = "execute,if=prot_controlled_finisher&execute_phase" .. melee },
         {
             before = "sweeping_strikes",
+            line = "sunder_armor,if="
+                .. durableSingle
+                .. melee
+                .. "&!solo&!execute_phase&(debuff.sunder_armor.stack<5|debuff.sunder_armor.remains<=3)&"
+                .. rageBudget("sunder_armor"),
+        },
+        {
+            before = "sweeping_strikes",
+            line = "thunder_clap,if=" .. durableSingle .. "&prot_melee_target&debuff.thunder_clap.down&" .. rageBudget(
+                "thunder_clap"
+            ),
+        },
+        {
+            before = "sweeping_strikes",
             line = "battle_shout,if="
                 .. contextual
                 .. "&!"
                 .. packThreat
-                .. "&buff.battle_shout.remains<=10&"
+                .. "&!prot_finishing_pull&buff.battle_shout.remains<=10&"
                 .. rageBudget("battle_shout"),
         },
         {
             before = "sweeping_strikes",
             line = "demoralizing_shout,if=prot_shout_targets>0&!"
                 .. packThreat
-                .. "&toggle.defensives&!execute_phase"
+                .. "&toggle.defensives&!execute_phase&!prot_finishing_pull"
                 .. "&debuff.demoralizing_shout.down&(prot_shout_targets>1|prot_melee_target)&"
                 .. rageBudget("demoralizing_shout"),
         },
@@ -303,10 +368,7 @@ return {
         },
         {
             before = "sweeping_strikes",
-            line = "shield_block,use_off_gcd=1,if="
-                .. "prot_contextual&combat>0"
-                .. "&toggle.defensives&prot_melee_target&buff.shield_block.down&"
-                .. rageBudget("shield_block"),
+            line = "shield_block,use_off_gcd=1,if=prot_contextual&combat>0&" .. block .. "&!prot_finishing_pull",
         },
         -- Leave room for incoming Rage before spending more GCDs on Rend/Sunder. The guide's main
         -- abilities still lead, and the usual reserve and end-of-pull pooling rules still apply.
@@ -320,7 +382,7 @@ return {
             line = "heroic_strike,use_off_gcd=1,focus=2,if="
                 .. contextual
                 .. melee
-                .. "&prot_cleave_targets<=1&!(arms_open_world&arms_short_pull&execute_phase)&prot_current_rage>=80&"
+                .. "&prot_cleave_targets<=1&(prot_finishing_pull|!(arms_open_world&arms_short_pull&execute_phase))&prot_current_rage>=80&"
                 .. dumpBudget("heroic_strike"),
         },
         {
@@ -330,7 +392,7 @@ return {
                 .. melee
                 .. "&!"
                 .. packThreat
-                .. "&!arms_skip_rend&!execute_phase&debuff.rend.down"
+                .. "&!arms_skip_rend&!execute_phase&!prot_finishing_pull&debuff.rend.down"
                 .. "&(!action.revenge.known|!prot_short_pull)&"
                 .. rageBudget("rend"),
         },
@@ -347,7 +409,7 @@ return {
             line = "sunder_armor,if="
                 .. contextual
                 .. melee
-                .. "&!execute_phase&debuff.sunder_armor.stack=0&(!prot_short_pull|prot_current_rage>=25)&"
+                .. "&!execute_phase&!prot_finishing_pull&debuff.sunder_armor.stack=0&(!prot_short_pull|prot_current_rage>=25)&"
                 .. rageBudget("sunder_armor"),
         },
         {
@@ -369,17 +431,19 @@ return {
         },
         {
             before = "sweeping_strikes",
-            line = "cleave,use_off_gcd=1,focus=2,if=prot_cleave_targets>1&" .. dumpBudget("cleave"),
+            line = "cleave,use_off_gcd=1,focus=2,if=prot_cleave_targets>1&(!prot_ordinary_pull|prot_current_rage>30)&"
+                .. dumpBudget("cleave"),
         },
         {
             before = "sweeping_strikes",
             line = "heroic_strike,use_off_gcd=1,focus=2,if="
                 .. contextual
                 .. melee
-                .. "&prot_cleave_targets<=1&!(arms_open_world&arms_short_pull&execute_phase)&"
+                .. "&prot_cleave_targets<=1&(prot_finishing_pull|!(arms_open_world&arms_short_pull&execute_phase))&"
+                .. "(!prot_ordinary_pull|prot_current_rage>30|!action.rend.known&!action.sunder_armor.known&!action.revenge.known)&"
                 .. dumpBudget("heroic_strike"),
         },
         -- The simulator has no kill window. Keep the original max-level placement before Bloodthirst.
-        { before = "bloodthirst", line = "victory_rush,focus=1,if=prot_sustained" },
+        { before = "bloodthirst", last = true, line = "victory_rush,focus=1,if=prot_sustained" },
     },
 }

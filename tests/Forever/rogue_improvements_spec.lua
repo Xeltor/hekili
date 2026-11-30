@@ -174,6 +174,7 @@ describe("Rogue PvE follow-through", function()
         local o = {
             prepull = true,
             poison = true,
+            noTarget = true,
             deadly = true,
             settings = { main_hand_poison = "deadly", off_hand_poison = "instant" },
         }
@@ -199,17 +200,17 @@ describe("Rogue PvE follow-through", function()
         assert.is_not_equal("deadly_poison", rec.actionName)
     end)
 
-    it("offers a finisher from Stealth but leaves an unstealthed idle dungeon pull alone", function()
+    it("offers a finisher from Stealth and prepares Stealth before a dungeon pull", function()
         local H = rogue("Combat", 20, { prepull = true, stealthed = true, points = 5 })
         assert.are.equal("eviscerate", pick(H).actionName)
         H = rogue("Combat", 20, { prepull = true, instance = "party", group = 5 })
-        assert.is_nil(pick(H).actionName)
+        assert.are.equal("stealth", pick(H).actionName)
         H = rogue("Combat", 26, { prepull = true, stealthed = true })
         assert.are.equal("cheap_shot", pick(H).actionName)
     end)
 
     it("applies the Off Hand forecast when the main hand is unequipped", function()
-        local H = rogue("Combat", 20, { prepull = true, poison = true, noMainWeapon = true })
+        local H = rogue("Combat", 20, { prepull = true, poison = true, noMainWeapon = true, noTarget = true })
         local rec = pick(H)
         assert.are.equal("instant_poison", rec.actionName)
         assert.are.equal("Off Hand", rec.label)

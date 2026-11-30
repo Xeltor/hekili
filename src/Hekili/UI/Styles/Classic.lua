@@ -674,6 +674,7 @@ function Classic.Draw( d, conf, out, status )
                     end
 
                     b.Texture:Show()
+                    local rank = Hekili:SetRankBadge( b, action, b.Texture )
                     b.Label:SetText( ability.label )
 
                     if i == 1 then
@@ -701,7 +702,7 @@ function Classic.Draw( d, conf, out, status )
                         b.Icon:Hide()
                     end
 
-                    if ( caption and conf.classic.captions.enabled or Registry.Abilities()[ action ].caption ) and ( i == 1 or conf.classic.captions.queued ) then
+                    if caption ~= rank and ( caption and conf.classic.captions.enabled or Registry.Abilities()[ action ].caption ) and ( i == 1 or conf.classic.captions.queued ) then
                         b.Caption:SetText( caption )
                     else
                         b.Caption:SetText(nil)
@@ -1031,6 +1032,7 @@ end
 function Classic.Clear( d )
     for _, b in ipairs( d.styleFrames.classic ) do
         b:Hide()
+        Hekili:SetRankBadge( b, nil, b.Texture )
         b.Action = nil
         b.recIndex = 0
     end

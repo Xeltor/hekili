@@ -22,6 +22,7 @@ end
 
 -- Outdoor and dungeon windows, then the three sustained WoWSims lines.
 local ROGUE = {
+    "riposte=1",
     "garrote=1",
     "garrote=1",
     "ambush=1",
@@ -105,8 +106,9 @@ local WARLOCK_SHADOW_BRAND = {
 
 local PACKS = {
     ["Rogue/APLs/Assassination"] = ROGUE,
-    ["Rogue/APLs/Combat"] = { "riposte=1", unpack(ROGUE) }, -- Riposte leads (owner R70)
+    ["Rogue/APLs/Combat"] = ROGUE,
     ["Rogue/APLs/Subtlety"] = {
+        "riposte=1",
         "ambush=1",
         "garrote=1",
         "garrote=1",

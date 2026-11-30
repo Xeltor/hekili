@@ -13,6 +13,11 @@ local GetSpellTexture = C_Spell.GetSpellTexture
 class.file = UnitClassBase( "player" )
 local all = Hekili:NewSpecialization( 0, "All", "Interface\\AddOns\\Hekili\\Textures\\HekiliForever" )
 
+local function isAutoRepeat( unit, spellID )
+    local ability = unit == "player" and spellID and class.abilities[ spellID ]
+    return ability and ability.autoRepeat
+end
+
 ------------------------------------------------------------------------------------------------------------------------
 -- The `all` spec's engine keys: what core reads by name (the cast and movement auras, the GCD, the APL verbs). Shared game
 -- content (auras, consumables, items) is in Hekili_Shared/Shared/*.lua, racials in the race packs.
@@ -28,7 +33,7 @@ all:RegisterAuras( {
             if unit == "player" or UnitCanAttack( "player", unit ) then
                 local spell, _, _, startCast, endCast, _, _, notInterruptible, spellID = UnitCastingInfo( unit )
 
-                if spell then
+                if spell and not isAutoRepeat( unit, spellID ) then
                     startCast = startCast / 1000
                     endCast = endCast / 1000
 
@@ -60,7 +65,7 @@ all:RegisterAuras( {
 
                 -- Use the client's actual end time for a recognized player channel, including long drains.
                 local channel = spell and class.abilities[ spellID ]
-                if spell and duration > 0 and ( duration <= 10 or unit == "player" and channel and channel.channeled ) then
+                if spell and not isAutoRepeat( unit, spellID ) and duration > 0 and ( duration <= 10 or unit == "player" and channel and channel.channeled ) then
                     t.name = spell
                     t.count = 1
                     t.expires = endCast

@@ -3663,8 +3663,8 @@ function M.translate(rotation, c)
                     at,
                     action
                         .. (a.gcd == "off" and ",use_off_gcd=1" or "")
-                        .. ",if=health.known&health.pct<=settings."
-                        .. key
+                        .. ",if="
+                        .. guarded(c, action, "health.known&health.pct<=settings." .. key)
                 )
                 table.insert(origin.default, at, false)
                 c.healthSettings = c.healthSettings or {}

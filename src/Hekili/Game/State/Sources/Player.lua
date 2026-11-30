@@ -293,9 +293,9 @@ S.Poll(1.5, function(api, t)
     local raw = api.UnitHealth("player") -- secret: Plain next
     Note("UnitHealth player", S.StatusOf(api, raw))
     local v = Plain(api, raw)
-    if type(v) == "number" and I.healthMax > 0 then
-        Direct(Obs.Read, t, 0, v / I.healthMax, ReadOf.Health) -- nonzero: healthMax > 0 checked
-    elseif api.issecretvalue(raw) then
+    if type(v) == "number" and type(max) == "number" and max > 0 and v >= 0 and v <= max then
+        Direct(Obs.Read, t, 0, v / max, ReadOf.Health)
+    else
         Direct(Obs.Read, t, 0, -1, ReadOf.Health)
     end
 end)

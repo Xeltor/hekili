@@ -212,6 +212,7 @@ function Casts.Facts(index, now)
         up, channel, bar, interrupts, spell, startMS, endMS, hiddenSpell = readCast(api, U.TOKENS[index])
     end
     if up then
+        local measuredEndMS = endMS
         if Casts.Ended(index, channel, bar) then
             return false
         end
@@ -230,7 +231,7 @@ function Casts.Facts(index, now)
                 startMS, endMS = record.start * 1000, (record.start + I.TARGET_CAST_DEFAULT) * 1000
             end
         end
-        return true, interrupts, channel, bar, spell, startMS, endMS
+        return true, interrupts, channel, bar, spell, startMS, endMS, measuredEndMS
     end
     if
         record.start

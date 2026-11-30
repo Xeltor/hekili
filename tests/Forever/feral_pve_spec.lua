@@ -232,6 +232,30 @@ describe("Feral leveling and group tanking", function()
         assert.are.equal(25, bands.frenzied_regeneration)
         assert.are.equal(60, bands.barkskin)
     end)
+    it("uses the Cat Barkskin slider in either pack when combat health is hidden", function()
+        for _, spec in ipairs({ "Feral", "Guardian" }) do
+            local action, out = druid({
+                spec = spec,
+                known = { 768, 1082, 22812 },
+                form = "cat_form",
+                combat = true,
+                health = SECRET,
+                setup = function(H)
+                    local settings = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id].settings
+                    settings.barkskin_cat_health, settings.barkskin_health = 47, 68
+                end,
+            })
+            assert.are.equal("claw", action, spec)
+            local thresholds = {}
+            for i = 1, out.healthCues.n do
+                local cue = out.healthCues[i]
+                if cue.action == "barkskin" then
+                    thresholds[#thresholds + 1] = cue.percent
+                end
+            end
+            assert.are.same({ 47 }, thresholds, spec)
+        end
+    end)
     it("uses auto-unshift for a self heal only when the cast can actually reach the player", function()
         local o = { level = 10, known = { 5185, 5487, 6807 }, health = 350, form = "bear_form", autoUnshift = "1" }
         assert.are.equal("healing_touch", (druid(o)))

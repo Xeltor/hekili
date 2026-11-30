@@ -5,8 +5,90 @@
 local loop = require("Game.harness.loop")
 local headless = require("Game.harness.headless")
 local ww = require("Forever.helpers.warrior_world")
+local arcane = require("Forever.helpers.mage_world").Arcane
 
 describe("the per-frame alpha check of a combat-only display", function()
+    it("shows the next rank-one Fireball as the level-one Mage's first Fireball launches", function()
+        local character = arcane.character()
+        character.level, character.instanceType = 1, "none"
+        character.known, character.talents = { 133 }, {}
+        character.power.max, character.power.value = 100, 100
+        local H = headless.new({ character = character })
+        assert.are.same({}, H.loadErrors)
+        local ctl, output = H.ctl, H.ns.Output
+        ctl.names.target, ctl.level.target, ctl.distance.target = "Young Wolf", 1, 20
+        ctl.unitCombat.target = false
+        local vis = H.Hekili.DB.profile.displays.Primary.visibility
+        vis.advanced = true
+        vis.pve.always, vis.pve.target, vis.pve.combat, vis.pve.combatTarget = 0, 0, 0, 1
+        H.Fire("PLAYER_TARGET_CHANGED")
+        H.Hekili:UpdateDisplayVisibility()
+        local display = H.env.HekiliDisplayPrimary
+        local start = ctl.now
+        ctl.casting = { start * 1000, (start + 1.5) * 1000 }
+        H.Fire("UNIT_SPELLCAST_SENT", "player", ctl.names.target, "Cast-fireball", 133)
+        H.Fire("UNIT_SPELLCAST_START", "player", "Cast-fireball", 133)
+        assert(headless.cycle(H, start + 1))
+        assert.are.equal(arcane.PACK, output.status.packName)
+        assert.are.equal(0, display.alpha)
+
+        ctl.now, ctl.casting = start + 1.5, nil
+        H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-fireball", 133)
+        assert(headless.cycle(H, ctl.now + 0.1))
+        assert.are.equal(1, display.alpha)
+        assert.is_true(output.Primary.count > 0)
+        assert.are.equal(133, output.Primary.recs[1].actionID)
+        assert.is_false(output.status.combat)
+        display.__scripts.OnUpdate(display, 0.1)
+        assert.are.equal("fireball", display.Buttons[1].Action)
+
+        ctl.now, ctl.combat, ctl.unitCombat.target = start + 2.3, true, true
+        ctl.unitIs.targettarget = "player"
+        H.Fire("UNIT_COMBAT", "target", "WOUND", "", 20, 4)
+        H.Fire("PLAYER_REGEN_DISABLED")
+        assert(headless.cycle(H, ctl.now + 0.1))
+        assert.is_nil(H.ns.Facade.TargetPullInFlight())
+        assert.is_true(output.status.combat)
+        assert.are.equal(1, display.alpha)
+        assert.are.equal(133, output.Primary.recs[1].actionID)
+        assert.are.same({}, H.errors)
+    end)
+
+    for _, setting in ipairs({ "combat", "combatTarget" }) do
+        it("shows " .. setting .. " while a projectile is traveling to the selected enemy", function()
+            local H = headless.new({ character = ww.Raid.character(), pack = ww.PACK })
+            local ctl, output = H.ctl, H.ns.Output
+            local vis = H.Hekili.DB.profile.displays.Primary.visibility
+            vis.advanced = true
+            vis.pve.always, vis.pve.target, vis.pve.combat, vis.pve.combatTarget = 0, 0, 0, 0
+            vis.pve[setting] = 0.75
+            ctl.inRange.target, ctl.level.target = true, 60
+            H.Fire("PLAYER_TARGET_CHANGED")
+            H.Hekili:UpdateDisplayVisibility()
+            local display = H.env.HekiliDisplayPrimary
+            local launch = ctl.now + 1
+            H.ns.Facade.TargetPullInFlight = function()
+                if ctl.now >= launch and ctl.now < launch + 1 then return launch end
+            end
+            assert(headless.cycle(H, launch - 0.2))
+            assert.are.equal(0, display.alpha)
+            assert(headless.cycle(H, launch + 0.2))
+            assert.are.equal(0.75, display.alpha)
+            assert.is_true(output.Wanted("Primary"))
+            assert.is_false(output.status.combat)
+            assert.are.equal(0, output.status.combatStart)
+            assert(headless.cycle(H, launch + 1))
+            assert.are.equal(0, display.alpha)
+            assert.is_false(output.Wanted("Primary"))
+
+            launch = ctl.now + 1
+            assert(headless.cycle(H, launch + 0.2))
+            assert.are.equal(0.75, display.alpha)
+            H.Fire("PLAYER_TARGET_CHANGED")
+            assert.are.equal(0, display.alpha) -- the old target's forecast is still published
+        end)
+    end
+
     it("shows recommendations on the first pull after an idle combat-end event at login", function()
         local H = headless.new({ character = ww.Raid.character(), pack = ww.PACK })
         local hekili, ctl = H.Hekili, H.ctl

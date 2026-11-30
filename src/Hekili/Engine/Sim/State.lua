@@ -770,7 +770,7 @@ do
             if changedTarget and cDebuff.down and state.active_dot[ aura ] < state.cycle_enemies then
                 local hostile, dead = UnitCanAttack( "player", "target" ), UnitIsDead( "target" )
                 if not Facade.issecretvalue( hostile ) and hostile and not Facade.issecretvalue( dead ) and dead == false
-                    and C_Spell.IsSpellInRange( ability.rangeSpell or ability.id, "target" ) == true
+                    and ns.AbilityTargetRange( ability ) == true
                     and not Facade.DebuffBlocked( ability.key, state.now )
                     and ns.callHook( "CanAcceptCycleTarget", ability.key ) ~= false then
                     -- The first pick requested a different target. This one can receive the spell directly.
@@ -5704,7 +5704,7 @@ local mt_default_action = {
         elseif k == "in_range" then
             if ability.onNextSwing then return not beyondMelee() end -- gap 13: the client's answer is always yes
             -- Forever (audit H10): the facade asks by the known rank's ID; nil (an unknown rank, no range) reads as in range.
-            if UnitExists( "target" ) and UnitCanAttack( "player", "target" ) and C_Spell.IsSpellInRange( ability.rangeSpell or ability.id, "target" ) == false then
+            if UnitExists( "target" ) and UnitCanAttack( "player", "target" ) and ns.AbilityTargetRange( ability ) == false then
                 return false
             end
 
@@ -6857,8 +6857,7 @@ do
             state.health.initialized = true
         end
         state.health.current = nil
-        state.health.actual = UnitHealth( "player" ) or 10000
-        state.health.max = max( 1, UnitHealthMax( "player" ) or 10000 )
+        state.health.actual, state.health.max, state.health.readable = Facade.PlayerHealthSnapshot()
         state.health.regen = 0.001
 
         -- Trying again to have partial resets for the low-impact (single icon displays).
@@ -7377,7 +7376,8 @@ local function computeKnown( sID )
         return false, "could not find valid ID" -- no ability
     end
 
-    local ability = class.abilities[ sID ]
+    local candidate = class.abilities[ original ]
+    local ability = candidate and rawget( candidate, "exactRank" ) and candidate or class.abilities[ sID ]
 
     if not ability then
         Error( "IsKnown() - " .. tostring( sID ) .. " / " .. original .. " not found in abilities table.\n\n" .. debugstack() )
@@ -7456,12 +7456,12 @@ local function computeKnown( sID )
 
 end
 
--- Cached by numeric ability ID for this prediction. A nil knowledge answer is stored as false.
+-- Cached per prediction by family ID, or by action key for an explicitly learned downrank.
 function state:IsKnown( sID )
     local id = sID
     if type( id ) ~= "number" then
         local a = class.abilities[ id ]
-        id = a and a.id
+        id = a and ( rawget( a, "exactRank" ) and sID or a.id )
         if not id then return false, "could not find valid ID" end
     end
 
@@ -7672,7 +7672,7 @@ do
 
         if self.rangefilter and UnitExists( "target" ) then
             -- Forever (audit H10): the facade asks by the known rank's ID; nil (an unknown rank, no range) reads as in range.
-            if C_Spell.IsSpellInRange( ability.rangeSpell or ability.id, "target" ) == false then
+            if ns.AbilityTargetRange( ability ) == false then
                 return false, "filtered out of range"
             end
 
@@ -7734,7 +7734,7 @@ do
                 end
                 if not ok then return false, "target's creature type not in usable_on" end
             else
-                local r, secret = C_Spell.IsSpellInRange( ability.rangeSpell or ability.id, "target" )
+                local r, secret = ns.AbilityTargetRange( ability )
                 if secret then return false, "creature type unknown; range secret: unconfirmed" end
                 if r == nil then
                     if ct == "any" then return false, "range nil: not a valid target" end

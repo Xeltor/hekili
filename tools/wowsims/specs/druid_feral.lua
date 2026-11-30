@@ -98,7 +98,10 @@ return require("tools.wowsims.feral_pve")({
     },
     leveling = {},
     extra = {
-        { first = true, line = "barkskin,if=health.known&health.pct<=settings.barkskin_cat_health&buff.barkskin.down" },
+        {
+            first = true,
+            line = "barkskin,if=health.known&health.readable&health.pct<=settings.barkskin_cat_health&buff.barkskin.down",
+        },
     },
     settings = {
         barkskin_cat_health = { default = 50, desc = "player health threshold, percent" },

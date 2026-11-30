@@ -120,6 +120,23 @@ describe("the priority importer", function()
         end
     end)
 
+    it("imports a player health cue bound to a pack setting", function()
+        local out = H.Hekili:ParseActionList("actions=slam,display_below=settings.last_stand_health\n")
+        assert.are.equal("last_stand_health", out[1].display_below)
+        for _, modifier in ipairs({
+            "display_below=settings.",
+            "display_below=settings.2bad",
+            "display_below=settings.threshold+10",
+            "display_target_below=settings.target_health",
+            "display_pet_below=settings.pet_health",
+            "display_below=settings.last_stand_health,display_target_below=20",
+        }) do
+            out = H.Hekili:ParseActionList("actions=slam," .. modifier .. "\n")
+            assert.is_false(out[1].enabled)
+            assert.is_nil(out[1].display_below)
+        end
+    end)
+
     it("splits a line only at commas outside parentheses", function()
         local out = H.Hekili:ParseActionList("actions+=/slam,use_off_gcd=1,if=min(rage,energy)>max(1,2),focus=2\n")
         assert.are.equal(1, #out)

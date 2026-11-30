@@ -16,7 +16,7 @@ KIT[#KIT + 1] = "last_stand"
 
 local function warrior(level, rage, options)
     options = options or {}
-    local character = ws.content(world.Protection, {
+    local character = ws.content(options.dualWield and world.Fury or world.Protection, {
         level = level,
         learn = ws.learn("WARRIOR"),
         kit = KIT,
@@ -25,7 +25,7 @@ local function warrior(level, rage, options)
     if not options.noAttackSpell then
         character.known[#character.known + 1] = 6603
     end
-    local talentSpells = { 12809, 12975, 23922, 1310317, 1329555 }
+    local talentSpells = { 12809, 12975, 23881, 23922, 1310317, 1329555 }
     for _, spell in ipairs(talentSpells) do
         if character.talents[spell] then
             character.known[#character.known + 1] = spell
@@ -53,6 +53,7 @@ local function warrior(level, rage, options)
     local H = headless.new({
         character = character,
         pack = options.pack or PACK,
+        beforeLoad = options.beforeLoad,
         beforeLogin = function(core)
             if options.autoAttackProbe then
                 local current = core.Client.C_Spell.IsCurrentSpell

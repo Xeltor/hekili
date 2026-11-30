@@ -194,6 +194,7 @@ describe("every built-in priority's Defensives lines", function()
     it("keeps the health guard on upstream priorities and a defensive line in every priority", function()
         local PVE = {
             Druid = { ["Feral (wowsims.com)"] = true, ["Guardian (wowsims.com)"] = true },
+            Mage = { ["Arcane (wowsims.com)"] = true },
             Paladin = { ["Protection (wowsims.com)"] = true },
             Rogue = true,
             Warlock = true,

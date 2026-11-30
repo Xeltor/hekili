@@ -814,6 +814,13 @@ end)
 I.On(Obs.TargetGone, function(o)
     local s = o.a
     if s > 0 then
+        -- A late observation must leave flights cast after this slot was forgotten.
+        for k = nStackFlights, 1, -1 do
+            local flight = stackFlights[k]
+            if flight.slot == s and flight.cast <= o.t then
+                finishStackFlight(k, nil)
+            end
+        end
         for j = 1, U.nAura do -- all of them (review m2): a reused slot's load must bring no old mob's stacks
             memExp[s][j], memApplied[s][j], memStacks[s][j], memInst[s][j], memSer[s][j] = 0, 0, 0, 0, 0
             memOpen[s][j] = 0

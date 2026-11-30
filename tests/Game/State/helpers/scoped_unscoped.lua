@@ -67,6 +67,7 @@ return {
     ["Game/State/Families/Auras.lua: paidSt"] = BASE,
     ["Game/State/Families/Auras.lua: paidT"] = BASE,
     ["Game/State/Families/Auras.lua: stackHi"] = BASE,
+    ["Game/State/Families/Auras.lua: stackFlights"] = "preallocated flight records; OnBuild clears the active count",
     ["Game/State/Families/Auras.lua: stackLo"] = BASE,
     ["Game/State/Families/Auras.lua: undo"] = "per-target per-aura journals made at build and released when a memory slot is forgotten",
     ["Game/State/Families/Expect.lua: X"] = BASE,

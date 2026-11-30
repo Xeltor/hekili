@@ -340,6 +340,36 @@ describe("now handlers", function()
             assert.are.same({ 1, 5.3125 }, { stackAt(5.47) })
         end)
 
+        it("drops queued stacks on a build and accepts new flights on the same target", function()
+            begin()
+            local slot = I.curSlot
+            cast(bolt, 5)
+            assert.is_nil(stackAt(5.05))
+
+            ctl.now = 5.1
+            ns.BuildTracked()
+            I.Sources.Direct(VS.Obs.TargetRange, 5.2, 10, 15)
+            VS.Drain(5.4)
+            assert.are.equal(slot, I.curSlot)
+            assert.is_nil(stackAt(5.4))
+
+            cast(bolt, 5.5)
+            VS.Drain(5.9)
+            assert.are.same({ 1, 5.8125 }, { stackAt(5.9) })
+        end)
+
+        it("does not apply a queued stack after a known target death", function()
+            begin()
+            cast(bolt, 5)
+            ctl.now, ctl.dead.target = 5.1, true
+            ctl.Tick(5.1)
+            I.Sources.RunPolls(5.1)
+            VS.Drain(5.12)
+            assert.is_nil(stackAt(5.12))
+            VS.Drain(5.4)
+            assert.is_nil(stackAt(5.4))
+        end)
+
         it("cancels a stack if a matched refusal precedes its estimated impact", function()
             begin()
             cast(fs.SPENDER_C, 4.2)

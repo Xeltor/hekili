@@ -819,7 +819,7 @@ describe("the headless loop's ledger events (loop.events)", function()
             healthCues = {
                 n = 2,
                 { action = "spend_health", texture = 1, playerFloor = 65, percent = 100 },
-                { action = "heal", texture = 2, percent = 75, gcdStart = 9, gcdDuration = 1.5 },
+                { action = "heal", texture = 2, percent = 80, gcdStart = 9, gcdDuration = 1.5 },
             },
         }
         local H = {

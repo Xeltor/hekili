@@ -927,61 +927,74 @@ it("ships both target swap icons in the client's DXT3 texture format", function(
 end)
 
 for _, style in ipairs({ "classic", "timeline" }) do
-    it("draws the exact rank on the shared spell artwork and clears it on the next full-rank pick in " .. style, function()
-        local H, d = (style == "classic" and boot or tlBoot)()
-        local b = d.Buttons[1]
-        local family = H.Hekili.Class.abilities.mortal_strike
-        H.ns.Output.steady = false
-        H.Hekili.Class.abilities.test_rank =
-            setmetatable({ exactRank = true, rankLabel = "R1", caption = "R1" }, { __index = family })
-        H.ctl.usable[family.name], H.ctl.usable[family.id] = { false, true }, { true, false }
-        H.ctl.distance.target, H.ctl.ranges[family.id] = 20, { 0, 10 }
-        local function pick(action, caption)
-            local function edit(s)
-                s[1].actionName, s[1].caption, s[1].indicator = action, caption, nil
-                s[1].iconOverride = "same override"
-                if style == "timeline" then s[2].alts[1].actionName = action end
+    it(
+        "draws the exact rank on the shared spell artwork and clears it on the next full-rank pick in " .. style,
+        function()
+            local H, d = (style == "classic" and boot or tlBoot)()
+            local b = d.Buttons[1]
+            local family = H.Hekili.Class.abilities.mortal_strike
+            H.ns.Output.steady = false
+            H.Hekili.Class.abilities.test_rank = setmetatable(
+                { exactRank = true, rankLabel = "R1", caption = "R1" },
+                { __index = family }
+            )
+            H.ctl.usable[family.name], H.ctl.usable[family.id] = { false, true }, { true, false }
+            H.ctl.distance.target, H.ctl.ranges[family.id] = 20, { 0, 10 }
+            local function pick(action, caption)
+                local function edit(s)
+                    s[1].actionName, s[1].caption, s[1].indicator = action, caption, nil
+                    s[1].iconOverride = "same override"
+                    if style == "timeline" then
+                        s[2].alts[1].actionName = action
+                    end
+                end
+                if style == "classic" then
+                    publish(H, edit)
+                else
+                    tlPublish(H, nil, edit)
+                end
+                H.ctl.now = H.ctl.now + 0.2
+                d.__scripts.OnUpdate(d, 0.2)
             end
-            if style == "classic" then
-                publish(H, edit)
-            else
-                tlPublish(H, nil, edit)
+            pick("test_rank", "R1")
+            local badge = assert(b.Texture.rankBadge)
+            assert.is_true(d.resolved[1].usable, "the exact rank can be afforded")
+            assert.is_false(d.resolved[1].inRange, "the target is outside the exact rank's range")
+            assert.are.equal("R1", badge.rank)
+            local alt = style == "timeline" and d.Buttons[2].Alts[1].rankBadge
+            if style == "timeline" then
+                assert.are.equal("R1", alt.rank)
             end
-            H.ctl.now = H.ctl.now + 0.2
-            d.__scripts.OnUpdate(d, 0.2)
+            assert.is_nil(b.Caption:GetText(), "the badge already contains the rank")
+            assert.are.equal("same override", b.Texture:GetTexture())
+            assert.are.equal(b, badge.tint:GetParent())
+            assert.are.equal(b, badge.text:GetParent())
+            instrument(badge.tint)
+            instrument(badge.text)
+            pick("mortal_strike", "full")
+            assert.is_nil(badge.rank)
+            if alt then
+                assert.is_nil(alt.rank)
+            end
+            assert.is_false(badge.tint:IsShown())
+            assert.is_false(badge.text:IsShown())
+            assert.are.equal("full", b.Caption:GetText())
+            H.ctl.usable[family.id] = { false, true }
+            H.ctl.distance.target = 5
+            pick("test_rank", "R1")
+            assert.is_false(d.resolved[1].usable, "the exact rank now costs too much")
+            assert.is_true(d.resolved[1].inRange)
+            assert.are.equal("R1", badge.text:GetText())
+            assert.is_true(badge.tint:IsShown())
+            assert.is_true(badge.text:IsShown())
+            d.style.Clear(d)
+            assert.is_nil(badge.rank)
+            if alt then
+                assert.is_nil(alt.rank)
+            end
+            assert.are.same({}, H.errors)
         end
-        pick("test_rank", "R1")
-        local badge = assert(b.Texture.rankBadge)
-        assert.is_true(d.resolved[1].usable, "the exact rank can be afforded")
-        assert.is_false(d.resolved[1].inRange, "the target is outside the exact rank's range")
-        assert.are.equal("R1", badge.rank)
-        local alt = style == "timeline" and d.Buttons[2].Alts[1].rankBadge
-        if style == "timeline" then assert.are.equal("R1", alt.rank) end
-        assert.is_nil(b.Caption:GetText(), "the badge already contains the rank")
-        assert.are.equal("same override", b.Texture:GetTexture())
-        assert.are.equal(b, badge.tint:GetParent())
-        assert.are.equal(b, badge.text:GetParent())
-        instrument(badge.tint)
-        instrument(badge.text)
-        pick("mortal_strike", "full")
-        assert.is_nil(badge.rank)
-        if alt then assert.is_nil(alt.rank) end
-        assert.is_false(badge.tint:IsShown())
-        assert.is_false(badge.text:IsShown())
-        assert.are.equal("full", b.Caption:GetText())
-        H.ctl.usable[family.id] = { false, true }
-        H.ctl.distance.target = 5
-        pick("test_rank", "R1")
-        assert.is_false(d.resolved[1].usable, "the exact rank now costs too much")
-        assert.is_true(d.resolved[1].inRange)
-        assert.are.equal("R1", badge.text:GetText())
-        assert.is_true(badge.tint:IsShown())
-        assert.is_true(badge.text:IsShown())
-        d.style.Clear(d)
-        assert.is_nil(badge.rank)
-        if alt then assert.is_nil(alt.rank) end
-        assert.are.same({}, H.errors)
-    end)
+    )
 
     it("renders a navigation-only record without asking the client about a spell in " .. style, function()
         local H, d = (style == "classic" and boot or tlBoot)()

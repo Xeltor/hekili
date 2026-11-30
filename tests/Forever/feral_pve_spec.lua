@@ -241,8 +241,9 @@ describe("Feral leveling and group tanking", function()
                 combat = true,
                 health = SECRET,
                 setup = function(H)
-                    local settings = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id].settings
-                    settings.barkskin_cat_health, settings.barkskin_health = 47, 68
+                    local specID = H.Hekili.State.spec.id
+                    assert.is_true(H.ns.SetSpecSetting(specID, "barkskin_cat_health", 47))
+                    assert.is_true(H.ns.SetSpecSetting(specID, "barkskin_health", 68))
                 end,
             })
             assert.are.equal("claw", action, spec)

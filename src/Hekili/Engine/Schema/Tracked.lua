@@ -196,24 +196,28 @@ end
 -- (providers spec §3.4, decision 82) The build config's providers. The router is always injected; without the viewer
 -- leaf it covers nothing (the Default path). No engine where a test loads the schema alone.
 local NO_META, NO_SETTINGS = {}, {}
--- The active spec's settings (Engine.settings.specs[id].settings, the profile's) copied as plain values into
--- def.settings, which Families/Now.lua's `settings` reads: a pack's `usable` may gate on one (`settings.behind`).
--- The sim's `state.settings` reads the profile live; the record is refreshed by Hekili:SettingsChanged at every write.
+-- The active spec's effective setting values (the settings store, Engine/Settings.lua: saved for its selected priority,
+-- else the default) rebuilt into Engine.effective, which the sim's `state.settings` reads (Sim/State.lua mt_settings),
+-- and copied as plain values into def.settings, which Families/Now.lua's `settings` reads: a pack's `usable` may gate
+-- on one (`settings.behind`). Refreshed by Hekili:SettingsChanged: a setting written, the spec, its priority or the
+-- profile changed.
 local function settingsOf()
     local e = Hekili.Engine
     local specs = e and e.settings.specs
-    local spec = specs and state and state.spec and specs[state.spec.id]
-    local src = spec and spec.settings or NO_SETTINGS
+    local id = state and state.spec and state.spec.id
+    local spec = specs and id and rawget(specs, id)
+    local reg = class.specs and class.specs[id or 0]
+    local src = e and e.FillSettings(e.effective, spec, reg and reg.settings, ns.PackID(spec and spec.package))
+        or NO_SETTINGS
     local dst = def.settings
     wipe(dst)
     for k, v in pairs(src) do
-        if type(v) ~= "table" and type(v) ~= "function" then
-            dst[k] = v
-        end
+        dst[k] = v
     end
 end
 
---- A spec setting changed (Spec.lua's setters, Options/ChatCommands.lua): the belief's plain copy follows. No rebuild.
+--- A spec setting, the spec's priority or the profile changed (the store's writes, Options/ChatCommands.lua, the
+--- priority switches): the effective values and the belief's plain copy follow. No rebuild.
 function Hekili:SettingsChanged()
     settingsOf()
 end
@@ -289,6 +293,7 @@ local function buildDef()
         local swing, value, offValue, auraRegen, swingAura = 0, nil, nil, nil, nil
         local crit, offCrit -- a white crit's extra amount by hand (Resources.lua, I.SwingCrit)
         local width, offWidth -- a swing value's half-width by hand: a proc the belief cannot see (I.SwingWidth)
+        local critMay, offCritMay -- what a crit may add besides, by hand: the top only (L1969; I.SwingCritMay)
         local taken -- the paying entry's gain from a hit on the player (Resources.lua, tank design §1.2)
         local model = r.state and r.state.regenModel
         if model then
@@ -296,10 +301,10 @@ local function buildDef()
                 if m.forecastOnly then -- luacheck: ignore 542
                     -- the sim's forecast only: the belief pays it another way (a reaction), so it never reads it
                 elseif m.swing == "offhand" then
-                    offValue, offCrit, offWidth = m.value, m.crit, m.width
+                    offValue, offCrit, offWidth, offCritMay = m.value, m.crit, m.width, m.critMay
                 elseif m.swing and HANDS[m.swing] and swing == 0 then
                     swing, value, swingAura = HANDS[m.swing], m.value, m.aura -- `aura`: swings pay only while it is up
-                    crit, width, taken = m.crit, m.width, m.taken
+                    crit, width, taken, critMay = m.crit, m.width, m.taken, m.critMay
                 elseif
                     name ~= DECAY
                     and name ~= TAKEN
@@ -316,6 +321,7 @@ local function buildDef()
         if swing == 0 and offValue ~= nil then
             swing, value, offValue, crit, offCrit = 2, offValue, nil, offCrit, nil -- the off hand alone pays it
             width, offWidth = offWidth, nil
+            critMay, offCritMay = offCritMay, nil
         end
         local meta = r.state and r.state.meta or NO_META
         local d = {
@@ -335,6 +341,8 @@ local function buildDef()
             swingOffCrit = offCrit,
             swingWidth = width,
             swingOffWidth = offWidth,
+            swingCritMay = critMay,
+            swingOffCritMay = offCritMay,
             swingAura = swingAura,
             taken = taken,
             auraRegen = auraRegen,
@@ -519,21 +527,34 @@ end
 --- (bands integration design 3.3, lane B7) The active priority's harvested thresholds (Scripts.lua
 --- scripts:ApplyBands: { [resource key] = { points, deficit, pct } }, sorted plain numbers, a resource over the cap
 --- already left out) as def.bandPoints = { [powerType] = { points, deficit, pct } } at a new def.bandGen; a key that
---- is not a resource of this spec is dropped. Every build re-maps them and moves the generation (buildDef).
-local bandSource = {}
+--- is not a resource of this spec is dropped. Every build re-maps them and moves the generation (buildDef). The
+--- player's buffs' stack edges (lane aura-stacks, L2023; PackBands' second return) go as def.bandStacks =
+--- { [aura key] = { edge, ... } } at the same generation, by the tracked aura's own key (an alias resolved), one the
+--- build does not track dropped.
+local bandSource, stackSource = {}, {}
 resolveBands = function()
-    local out = {}
+    local out, stacks, tracked = {}, {}, {}
     for key, e in pairs(bandSource) do
         local r = class.resources[key]
         if r and type(r.type) == "number" then
             out[r.type] = { points = e.points, deficit = e.deficit, pct = e.pct }
         end
     end
-    def.bandPoints, def.bandGen = out, (def.bandGen or 0) + 1
+    for j = 1, #def.auras do
+        tracked[def.auras[j].key] = true
+    end
+    for key, edges in pairs(stackSource) do
+        local a = class.auras[key]
+        local k = a and rawget(a, "key") or key
+        if tracked[k] then
+            stacks[k] = edges
+        end
+    end
+    def.bandPoints, def.bandStacks, def.bandGen = out, stacks, (def.bandGen or 0) + 1
 end
 
-function ns.SetAplBands(records)
-    bandSource = records
+function ns.SetAplBands(records, stacks)
+    bandSource, stackSource = records, stacks or {}
     resolveBands()
 end
 

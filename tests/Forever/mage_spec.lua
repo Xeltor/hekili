@@ -154,6 +154,8 @@ describe("Forever Mage", function()
         e.talent.improved_frostbolt = { rank = 5 }
         e.talent.permafrost = { rank = 3 }
         e.talent.master_of_elements = { rank = 3 }
+        e.talent.winters_chill_talent = { rank = 5 }
+        e.debuff.winters_chill = { stack = 4 }
         local high, low = w.abilities.frostbolt, w.abilities.frostbolt_rank_1
         assert.are.same({ 2.5, 1 }, { ld.run(high.cast, e), ld.run(low.cast, e) })
         e.buff = buffs({ presence_of_mind = 1 })
@@ -162,8 +164,10 @@ describe("Forever Mage", function()
             e.cast_id = row[1]
             ld.run(high.now, e)
             assert.are.equal(near(row[3] * 1.33), near(e.durations.frostbolt_slow))
+            assert.are.same({ "winters_chill", 1 }, e.added[#e.added])
             ld.run(row[2].handler, e)
             assert.are.equal(near(row[3] * 1.33), near(e.durations.frostbolt_slow))
+            assert.are.equal(5, e.stacks.winters_chill)
             ld.run(high.onCrit, e)
             assert.are.equal(near(row[4] * 0.3), near(e.gained[#e.gained][1]))
         end
@@ -180,7 +184,9 @@ describe("Forever Mage", function()
             assert.are.equal(8, w.auras.frost_nova.duration)
             ld.run(w.abilities.cold_snap.handler, e)
             local reset = {}
-            for _, cd in ipairs(e.cooldowns) do reset[cd[1]] = cd[2] end
+            for _, cd in ipairs(e.cooldowns) do
+                reset[cd[1]] = cd[2]
+            end
             assert.are.same({ 0, 0 }, { reset.frost_nova, reset.frost_nova_rank_1 })
         end
     end)
@@ -621,25 +627,32 @@ describe("Forever Mage through the engine", function()
         local slots = { [1] = 116 }
         local c = character()
         c.known = { 116 }
-        local H = headless.new({ character = c, beforeLoad = function(h)
-            h.env.GetActionInfo = function(slot)
-                if slots[slot] then return "spell", slots[slot] end
-            end
-            h.env.GetBindingAction = function(key)
-                return ({ ["1"] = "ACTIONBUTTON1", ["2"] = "ACTIONBUTTON2" })[key]
-            end
-            h.env.GetBindingKey = function(command)
-                return ({ ACTIONBUTTON1 = "1", ACTIONBUTTON2 = "2" })[command]
-            end
-        end })
+        local H = headless.new({
+            character = c,
+            beforeLoad = function(h)
+                h.env.GetActionInfo = function(slot)
+                    if slots[slot] then
+                        return "spell", slots[slot]
+                    end
+                end
+                h.env.GetBindingAction = function(key)
+                    return ({ ["1"] = "ACTIONBUTTON1", ["2"] = "ACTIONBUTTON2" })[key]
+                end
+                h.env.GetBindingKey = function(command)
+                    return ({ ACTIONBUTTON1 = "1", ACTIONBUTTON2 = "2" })[command]
+                end
+            end,
+        })
         assert.are.same({}, H.loadErrors)
         local class, S = H.Hekili.Class, H.Hekili.State
         local display = H.Hekili.DB.profile.displays.Primary
         H.env.ActionButton1, H.env.ActionButton2 = { action = 1 }, { action = 2 }
         local function bindings()
             H.ns.ReadKeybindings()
-            return { H.Hekili:GetBindingForAction("frostbolt", display, 1),
-                (H.Hekili:GetBindingForAction("frostbolt_rank_1", display, 1)) }
+            return {
+                H.Hekili:GetBindingForAction("frostbolt", display, 1),
+                (H.Hekili:GetBindingForAction("frostbolt_rank_1", display, 1)),
+            }
         end
         assert.are.same({ "1", "1" }, bindings())
         assert.is_nil((H.ns.ResolveAction("macro", 116)), "macro feedback cannot verify either shared binding")
@@ -678,18 +691,25 @@ describe("Forever Mage through the engine", function()
     it("shows Fireball's highest trained rank on a native button or resolved macro, leaving lower ranks out", function()
         local c = character()
         c.known = { 133 }
-        local H = headless.new({ character = c, beforeLoad = function(h)
-            h.env.GetMacroSpell = function(i)
-                return i == 7 and 143 or nil
-            end
-            h.env.GetBindingAction = function(key)
-                return ({ ["ALT-1"] = "MULTIACTIONBAR1BUTTON1", ["2"] = "MULTIACTIONBAR1BUTTON2" })[key]
-            end
-            h.env.GetActionInfo = function(slot)
-                if slot == 61 then return "macro", 7 end
-                if slot == 62 then return "spell", 133 end
-            end
-        end })
+        local H = headless.new({
+            character = c,
+            beforeLoad = function(h)
+                h.env.GetMacroSpell = function(i)
+                    return i == 7 and 143 or nil
+                end
+                h.env.GetBindingAction = function(key)
+                    return ({ ["ALT-1"] = "MULTIACTIONBAR1BUTTON1", ["2"] = "MULTIACTIONBAR1BUTTON2" })[key]
+                end
+                h.env.GetActionInfo = function(slot)
+                    if slot == 61 then
+                        return "macro", 7
+                    end
+                    if slot == 62 then
+                        return "spell", 133
+                    end
+                end
+            end,
+        })
         local fireball = H.Hekili.Class.abilities.fireball
         assert.are.equal("fireball", (H.ns.ResolveAction("spell", 133)))
         assert.are.equal(133, H.ns.RecommendedSpellID(fireball))
@@ -709,15 +729,24 @@ describe("Forever Mage through the engine", function()
 
     it("moves the exact-rank glow when the two Frostbolt buttons trade slots", function()
         local slots = { 116, 25304 }
-        local H = headless.new({ character = character(), beforeLoad = function(h)
-            h.env.GetActionInfo = function(slot)
-                if slots[slot] then return "spell", slots[slot] end
-            end
-        end })
+        local H = headless.new({
+            character = character(),
+            beforeLoad = function(h)
+                h.env.GetActionInfo = function(slot)
+                    if slots[slot] then
+                        return "spell", slots[slot]
+                    end
+                end
+            end,
+        })
         local BG, lit = H.ns.UI.BarGlow, {}
         BG.Glower = {
-            ProcGlow_Start = function(button) lit[button] = true end,
-            ProcGlow_Stop = function(button) lit[button] = nil end,
+            ProcGlow_Start = function(button)
+                lit[button] = true
+            end,
+            ProcGlow_Stop = function(button)
+                lit[button] = nil
+            end,
         }
         local cfg = H.Hekili.DB.profile.barGlow
         cfg.enabled, cfg.combatOnly = true, false
@@ -747,11 +776,16 @@ describe("Forever Mage through the engine", function()
         assert.are.same({}, H.loadErrors)
         local I, VS, S = H.ns.VirtualStateInternal, H.ns.VirtualState, H.Hekili.State
         local observed
-        I.On(VS.Obs.CastSuccess, function(o) observed = o.b end)
+        I.On(VS.Obs.CastSuccess, function(o)
+            observed = o.b
+        end)
         for _, row in ipairs({
-            { "frostbolt_rank_1", 116, 25 }, { "frostbolt", 25304, 290 },
-            { "frost_nova_rank_1", 122, 55 }, { "frost_nova", 10230, 145 },
-            { "polymorph_rank_1", 118, 60 }, { "polymorph", 12826, 150 },
+            { "frostbolt_rank_1", 116, 25 },
+            { "frostbolt", 25304, 290 },
+            { "frost_nova_rank_1", 122, 55 },
+            { "frost_nova", 10230, 145 },
+            { "polymorph_rank_1", 118, 60 },
+            { "polymorph", 12826, 150 },
         }) do
             local key, id, price = unpack(row)
             local t = H.ctl.now + 1

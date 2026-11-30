@@ -193,6 +193,7 @@ local function announce(api, t, s, fresh)
     local attackable = s > 0 and Plain(api, api.UnitCanAttack("player", "target")) == true
     dead, seen, lastLo, lastHi = false, false, -1, -1
     Direct(Obs.TargetSwap, t, s, fresh and 1 or 0, attackable and 1 or 0)
+    I.Fact() -- a retarget or a revive (lane R14, Pr-5)
     I.targetSwapN = I.targetSwapN + 1 -- I.curSwapN copies it at the fold (Sources/Auras.lua waits for it)
 end
 
@@ -277,6 +278,9 @@ end)
 local sentCast, sentSpell, sentSlot, sentGone, sentGUID = nil, 0, 0, 0, nil
 local stCast, stSpell, stSlot, stGone, stGUID = nil, 0, 0, 0, nil
 local pinT, pinSlot, pinGone = {}, {}, {}
+I.Scope(pinT, -1, "target.build") -- scoped state (refactor Pr-10), per ability
+I.Scope(pinSlot, 0, "target.build")
+I.Scope(pinGone, 0, "target.build")
 -- Whether a cast event names the pinned cast: the same castGUID, or (one secret: nil) both nil and the same spell.
 local function same(castGUID, spellID, cast, spell)
     if castGUID ~= nil then
@@ -374,7 +378,7 @@ end
 I.OnBuild(function(def)
     sentCast, sentSpell, stCast, stSpell = nil, 0, nil, 0
     for a = 1, #def.abilities do
-        pinT[a], pinSlot[a], pinGone[a] = -1, 0, 0
+        I.Reset("target.build", a)
     end
     for s = 1, I.TARGET_CAP do -- the build made the memory anew: no pin across it
         goneN[s] = goneN[s] + 1
@@ -475,12 +479,15 @@ S.Poll(4, function(api, t)
             if u > 0 then
                 I.Units.Dead(u, t) -- its first death logs the slot and sets the latch (died, below)
             end
-            if not dead and (u > 0 or I.Units.Secret(api, 1)) then
-                Direct(Obs.TargetGone, t, 0) -- a death told before this swap, or no identity
-                local s = I.targetSlot
-                if s > 0 then
-                    goneN[s] = goneN[s] + 1 -- an arriving cast still cannot apply to this dead target
+            if not dead then -- died() counted nothing: no registry slot told it
+                if u > 0 or I.Units.Secret(api, 1) then
+                    Direct(Obs.TargetGone, t, 0) -- a death told before this swap, or no identity
+                    local s = I.targetSlot
+                    if s > 0 then
+                        goneN[s] = goneN[s] + 1 -- an arriving cast cannot apply to the dead target
+                    end
                 end
+                I.Fact() -- the target's death (lane R14, Pr-5)
             end
             dead = true
         end
@@ -537,8 +544,9 @@ local function died(uid, g, why, t)
     for s = 1, I.TARGET_CAP do
         if guid[s] == g then
             gone(t, s)
-            if s == I.targetSlot then
+            if s == I.targetSlot and not dead then
                 dead = true
+                I.Fact() -- the target's death, told first by the registry (lane R14, Pr-5; once: poll 4 then skips)
             end
             return
         end

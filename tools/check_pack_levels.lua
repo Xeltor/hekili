@@ -1,5 +1,5 @@
 -- tools/check_pack_levels.lua (wowsims packs plan, docs/superpowers/plans/2026-10-19-wowsims-packs.md, Task 4): the
--- leveling rule's static check. A pack line may read another ability X's state (cooldown.X.*, action.X.* but known,
+-- leveling rule's static check. A pack line may read another ability X's state (cooldown.X.*, action.X.* except known and disabled,
 -- buff.X.*, debuff.X.*, dot.X.* with X an ability key) only inside a guard for X that drops the read's term while X
 -- is unlearned (tools/wowsims/apl.lua rule 6). The criteria parse to and/or/not; each term must read the identity of its
 -- operator when dropped: true at the top and as a term of an `&`, false as a term of a `|`, each `!` flipping it. A
@@ -16,6 +16,11 @@
 local M = {}
 
 local KINDS = { cooldown = true, action = true, buff = true, debuff = true, dot = true }
+
+-- Knowledge and profile eligibility both have meaningful answers for an unlearned ability.
+local function needsKnown(kind, field)
+    return KINDS[kind] and not (kind == "action" and (field == "known" or field == "disabled"))
+end
 
 -- The criteria's logic tree: { op = "or"|"and", ... }, { op = "not", x } or { op = "atom" } (a read, a comparison
 -- or arithmetic, parentheses inside it included), `&` binding tighter than `|`; s, e: an atom's or a chain's span.
@@ -103,7 +108,7 @@ function M.unguarded(criteria, self, isAbility)
     local walk
     local function plain(text, covered, bad)
         for kind, x, field in text:gmatch("(%a+)%.([%w_]+)%.([%w_]+)") do
-            if KINDS[kind] and x ~= self and isAbility(x) and not (kind == "action" and field == "known") then
+            if needsKnown(kind, field) and x ~= self and isAbility(x) then
                 if not covered[x] then
                     bad[#bad + 1] = kind .. "." .. x .. "." .. field
                 end
@@ -174,7 +179,7 @@ function M.unguarded(criteria, self, isAbility)
             local tests = criteria:sub(head.s, head.e)
             for kind, x, field in criteria:sub(head.e + 1, n.e):gmatch("(%a+)%.([%w_]+)%.([%w_]+)") do
                 local ofKey = tests:find("action." .. x .. ".known", 1, true)
-                if KINDS[kind] and ofKey and not (kind == "action" and field == "known") then
+                if ofKey and needsKnown(kind, field) then
                     bad[#bad + 1] = "guard " .. tests
                     break
                 end

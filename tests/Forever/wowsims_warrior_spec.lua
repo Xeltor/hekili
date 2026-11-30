@@ -165,10 +165,11 @@ describe("the Warrior wowsims.com packs #slow #wowsims", function()
     -- Sunders up, the rage going to the off-GCD Heroic Strike; L40 the same with Slam and Spearing Strike cooling.
     -- Re-pin e2842f0a78 (lane 14): 7.4 / 8.6 / 5.6 measured; L40 12.8 -> 8.6 (R6, R41: 37.4-45.4 s, Slam 8.5 s and
     -- Spearing Strike cooling, Rend up 8.1 s, five Sunders up, rage 12-28 pooling to the off-GCD Heroic Strike: nothing
-    -- useful to cast). L40 uses the leveling talent build with Improved Slam and Mortal Strike.
-    -- The updated live world accepts Overpower, extending rage-starved gaps at L60.
-    -- L60 runs the long-fight priority in a raid context.
-    local ARMS_LIVE = { [10] = 7.4, [40] = 8.6, [60] = 9.6 }
+    -- useful to cast). The fork's L40 build has Improved Slam and Mortal Strike. L60 runs the raid priority.
+    -- WT-1 shifts the L10 fight and the L40 Rage trajectory. With the guide's L40 build the old world measures
+    -- 4.4 s, the corrected world 9.2 s, equal to upstream's. Until the last swing, only already-active buffs/debuffs
+    -- and Hamstring were affordable. Keep upstream's L40 limit while running the guide's build.
+    local ARMS_LIVE = { [10] = 9.0, [40] = 10.0, [60] = 9.6 }
     for _, level in ipairs({ 10, 40, 60 }) do
         it("Arms (wowsims.com) stays live at level " .. level, function()
             local base = level == 60 and ww.Raid or ww
@@ -217,9 +218,21 @@ describe("the Warrior wowsims.com packs #slow #wowsims", function()
             -- (R46 latency) overpower -> rend 12.00, -> bloodthirst 18.10, -> whirlwind 29.40 and 51.61, -> reckless_swings
             -- 139.36; whirlwind -> sunder_armor 0.00 (the opening) and 117.30, -> rend 53.15, -> reckless_swings 62.26;
             -- sunder_armor -> overpower 124.96; execute -> sunder_armor 161.30 (not traced per row)
-            -- 89/101 after merging resource bands. The fork still leaves Reckless Swings' delayed rage
-            -- to the observed resource, so Rend at 136.96 waits.
-            0.881,
+            -- 0.89 -> 0.881 (89 of 101; L1560): fix (a): a reaction gain netted against its own swing's lift (L1504/L1538);
+            -- one decision moves, 141.96 rend -> bloodthirst: at 141.80 the old floor read 6.49 over the log's 5.43 after
+            -- each un-netted Reckless Swings +5 (133.20, 135.40, 137.40), the netted one 1.87, so the 10-rage Rend waits
+            -- lane eng3-p3 (L138 windows): measured 0.891 (90 of 101), floor kept; timing fixture re-recorded, 2 decisions:
+            -- 12.00 overpower never -> shown at the cast: in Battle Stance (11.87) the client's yes opens the window
+            -- (base: the 6.00 Sunder dodge's row, age 5.99997 < 6, applied a non-positive span and shadowed the yes);
+            -- 79.76 sunder_armor a 1.5 -> 0: the raw set at 79.60 is the same (sunder, then battle_stance), base held its
+            -- weave icon one update (steady icons: new at 79.40 from the 77.63 dodge's row), the head's showed since 78.80
+            -- (the window from the client's yes at 77.80)
+            -- 0.881 -> 0.891 (90 of 101; L2037, form-reread): the replay's client answers form 0 for one poll inside our own
+            -- stance cast's window (1093.12, 1152.23); the same-frame rule waits and reads the stance on the next poll instead
+            -- of logging the 0. One decision moves, 53.15 whirlwind (cost on): never -> late 1.89 s
+            -- Confirmed Reckless Swings hits reconcile against exact Rage observations and keep the forecast.
+            -- The combined replay measures 91/101 decisions and 10 real timing differences at a 0.64 s median.
+            0.891,
             FURY_REPLAY
         )
     end)
@@ -235,9 +248,50 @@ describe("the Warrior wowsims.com packs #slow #wowsims", function()
     local FURY_LIVE = { [10] = 10.4, [40] = 8.4, [60] = 8.6 } -- 10.4 / 8.4 / 8.6
     for _, level in ipairs({ 10, 40, 60 }) do
         it("Fury (wowsims.com) stays live at level " .. level, function()
-            ws.live("Fury (wowsims.com)", fury.content(level), FURY_LIVE[level])
+            if level == 40 then
+                local C = content("warrior_fury", FURY_RAID, "Fury (wowsims.com)", level, FURY_LIVE_KIT)
+                local _, _, run = ws.live("Fury (wowsims.com)", C, FURY_LIVE[level])
+                assert.is_true((run.pressedBy.whirlwind or 0) > 0, "the sustained build uses Berserker Stance")
+            else
+                ws.live("Fury (wowsims.com)", fury.content(level), FURY_LIVE[level])
+            end
         end)
     end
+
+    it("Fury in outdoor Battle Stance waits for a safe Slam below Bloodthirst", function()
+        local C = fury.content(40)
+        local c = C.character()
+        local function contains(values, value)
+            for _, item in ipairs(values) do
+                if item == value then
+                    return true
+                end
+            end
+            return false
+        end
+        assert.is_nil(c.talents[23881], "Bloodthirst")
+        assert.is_nil(c.talents[12295], "Improved Tactical Mastery")
+        assert.is_true(contains(c.known, 1310185), "Tactical Mastery keeps 10 Rage, below Whirlwind's 25")
+        assert.is_true(contains(c.known, 1680), "Whirlwind is learned but the stance change cannot fund it")
+
+        -- Both the exact fork and merged field worlds take 15.2 s through Slam's 15 s recharge and the next safe swing.
+        local _, _, run = ws.live("Fury outdoor Battle Stance", C, 15.2)
+        assert.are.equal(1, run.us.form)
+        assert.is_nil(run.pressedBy.whirlwind)
+        local slamAt, resumed
+        for _, event in ipairs(run.W.truth) do
+            if event.kind == "castStart" and event.src == run.us and contains(ww.IDS.slam, event.spell) then
+                if slamAt and event.t >= 55.8 and event.t < 56.3 then
+                    local gap = event.t - slamAt
+                    assert.is_true(gap >= 15 and gap <= 15 + c.speed[1] + loop.TICK)
+                    resumed = true
+                    break
+                end
+                slamAt = event.t
+            end
+        end
+        assert.is_true(resumed, "Slam resumes on a safe swing after its cooldown")
+    end)
     -- Central fix 18 (in game, level 30 beta: no Mortal Strike or Bloodthirst before 40): the leveling Sunder line
     -- fired at 5 stacks. Below 40, with ours driving on the secret client (target auras raise in combat), the first
     -- icon is never Sunder while the target's true 5 stacks have more than 15 s left (past any wait the queue shows)

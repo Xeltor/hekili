@@ -156,7 +156,9 @@ local methods = {
     -- `now_finish`: a channel's `finish` twin in the belief, run when the channel ran to its
     -- end (aura audit C11). `startsAtLanding = true`, beside a `velocity`: the belief starts the auras its `now` puts on
     -- the target at the cast's landing, the target's believed distance over the velocity after the cast (a projectile
-    -- DoT, L482); the sim's `handler` still applies at the cast. `spendBase = true`:
+    -- DoT, L482); the sim's `handler` still applies at the cast. A `now` can use
+    -- `addDebuffStack(aura, duration, stacks)` to read and increment the target's stacks at that landing.
+    -- `spendBase = true`:
     -- its `spend` (scalar or function) is a fraction of its pool's base power at any magnitude, to the nearest whole, in
     -- both layers
     -- (a percent-of-base cost a stacking aura raises past 100%); without it only a cost between 0 and 1 is a fraction.

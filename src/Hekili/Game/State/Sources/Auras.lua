@@ -78,6 +78,7 @@ local pending = false
 -- Whether the last player walk completed (plain): then it wins over the overlay reads, except that a permanent aura with
 -- `overlay` still goes down while its glow is off.
 local playerPlain = true
+I.playerWalkPlain = true -- its copy for Families/Auras.lua (the stack band)
 local targetPlain = true -- its twin for the target's walk (presence, providers decision 80)
 -- The player auras with a numeric `overlay`: their aura indices and overlay spell IDs (built at OnBuild).
 local OVL_J, OVL_ID, OVL_N = {}, {}, 0
@@ -98,11 +99,15 @@ I.presenceFacts, I.presenceDisagree, I.auraExitFix = facts, disagree, exitFix
 local KEY = {} -- aura index -> its key, for the Snapshot lines
 -- Who opened the record's current application (cdm-default rule 2.5.1, decision 111), by the same key: ours[k] 0 none,
 -- BY_CAST our cast (Families/Now.lua, I.AuraOurs), BY_CDM a CDM UP that opened it, BY_WALK an out-of-combat walk read with source
--- player or pet; valid only while the record's applied time is still oursAp[k] (another application, a target swap's
--- other mob, an undone cast or a close all move it). upAt[k]: the last poll the reduced fact read UP.
--- claimT[k]: the t of the CDM UP or walk read that set ours; its fold re-anchors oursAp (I.AuraClaimFolded).
+-- player or pet; valid only while the record's application is still the one ours names (oursSer[k]: another
+-- application, a target swap's other mob, an undone cast or a close all move it). upAt[k]: the last poll the reduced
+-- fact read UP. claimT[k]: the t of the CDM UP or walk read that set ours; its fold re-anchors oursAp and oursSer
+-- (I.AuraClaimFolded).
 local BY_CAST, BY_CDM, BY_WALK = 1, 2, 3
 local ours, oursAp, upAt, claimT = {}, {}, {}, {}
+-- oursSer[k]: the application serial (Families/Auras.lua U.ser) ours names; oursAp stays its applied time, for the
+-- windows that count from it (refactor Pr-6: identity by serial, time by time).
+local oursSer = {}
 I.auraOurs = ours
 -- Rules 3-4 (C2, decision 112 as amended by the owner's rule, L310: trust the belief's duration). A CDM UP with no model
 -- record behind it opens one at once: its registered duration (DUR[j], -1 none) from max(fact.t, applied) when that
@@ -157,7 +162,8 @@ I.presenceHold = holdN
 -- closed once. By key: W[k] its window
 -- (W0 for a walk or CDM opener, max(W0, travel + TOL) for our cast), verdictAt[k] the last verdict's t while a light
 -- within STRIKE_WIN may still prove it wrong (0 none); per fight verdictN, strikeN, darkN (1: pdark seen) and refundN
--- (the closes that refunded our missed cast, L1029) and backN (those refunds a strike took back); refPend[k] 1 while
+-- (the closes that refunded our missed cast, L1029), backN (those refunds a light took back) and lateN (the lights
+-- within LATE of a verdict: re-opened, any refund taken back, no strike; L1781 M-b); refPend[k] 1 while
 -- the last verdict's refund may still be struck (its strike window). A verdict is counted when its close folds (I.AuraVerdictClosed),
 -- never at the stage.
 -- W0 and TOL (owner ruling O1 (a), L1770; were the spec's 1.0 s and 0.3 s, then LAT): 0.5 s after the write and after a
@@ -172,39 +178,87 @@ local LATE = 1.0
 -- strikePend[k]: the t of a light within STRIKE_WIN of a verdict (0 none), decided at the next poll, after this drain's
 -- fold has run our recast's write (the first Opus round's M2: the polls run before the fold).
 local W, verdictAt, verdictN, strikeN, darkN, strikePend, refundN = {}, {}, {}, {}, {}, {}, {}
-local backN, refPend = {}, {}
-I.auraVerdict = { W = W, at = verdictAt, n = verdictN, strikes = strikeN, refunds = refundN, back = backN } -- read-only
+local backN, refPend, lateN = {}, {}, {}
+I.auraVerdict = -- read-only
+    { W = W, at = verdictAt, n = verdictN, strikes = strikeN, refunds = refundN, back = backN, late = lateN }
 I.presenceVerdict, I.presenceStrike = verdictN, strikeN -- the harness's names (loop.lua sums them per unit)
 -- lateTo[k]: STRIKE_WIN past the last close of k by the Cooldown Manager (rule 1's stage or a verdict's fold), 0 none. A
 -- family item lit before it with no member up names that member (the leaf's member()): its late light re-opens and
 -- strikes as a one-aura item's does (cdm-verdict §2.7).
 local lateTo = {}
 I.auraLateTo = lateTo
+-- L451: a light past LATE within STRIKE_WIN of a verdict that is the aura's own re-application is no strike (the
+-- refund take-back stands: a client fact after the verdict may be our cast landing late, L1029). (A) AGAIN[j]: the pack
+-- declares the aura `reapplies` (it comes back on its own). (D) a flip: a client fact (the overlay glow while the walk
+-- is not plain, a complete walk under its trust rule) showed it gone after the verdict, then back, folded in a drain
+-- before the light's. By key, while a strike window is open (verdictAt), reset at the verdict's fold: goneD the drain
+-- serial folding the latest gone, backD the first back after it. spare[k] 1: the light pending a strike is the
+-- aura's own (decided at the light). drains counts the drains (poll 10); foldD the serial a walk inside poll 10 gets
+-- (an event's walk folds at the next drain: drains + 1). A level-triggered glow or walk of an aura up throughout (a
+-- wrong verdict) never shows it gone: no flip, the strike stands.
+local AGAIN, goneD, backD, spare = {}, {}, {}, {}
+local drains, foldD = 0, nil
 local FAM = {} -- aura index -> the pack's family name (compared, never interpreted), false none
 -- The verdict's deadline (cdm-facts item 2, L1764): poll 15 judges only in a drain and a drain runs only in a Hekili
 -- update, so with no update at the deadline the close waited for the next one (live: the next cast's, rake-miss
--- investigation §1). dueAt[k]: applied + W of a record our cast wrote over a proven item dark at the write (a verdict
--- possible), 0 none; nextDue the earliest. The OnUpdate lane forces one cycle at it through onEdge's own path
--- (UNIT_AURA on the unit's token): that drain sweeps and poll 15 judges, every guard as before. A light since the
--- write, or the record no longer that cast's, cancels it. It fires only in combat and for a record judgeable then
--- (fix round 1 M4: each fire is a forced update and a full core aura rescan; tested at the fire, so an opener cast just
--- before the combat flag keeps its wake). The owner approved this content-free target UNIT_AURA from a timer, through
--- onEdge's own delivery (O2, L1771).
+-- investigation §1). dueAt[k]: the verdict's own deadline (due() below, refactor Pr-3: one computation for the verdict
+-- and its wake) of a target record our cast wrote, armed at the write over a proven item dark (a verdict possible)
+-- and moved later by a verdict that declined only for time (the watch began after the write), 0 none; nextDue the
+-- earliest. The
+-- OnUpdate lane forces one cycle at it through onEdge's own path (UNIT_AURA on the target token): that drain sweeps and
+-- poll 15 judges, every guard as before. A light since the write, or the record no longer that cast's, cancels it. It
+-- fires only in combat and for a record judgeable then (fix round 1 M4: each fire is a forced update and a full core
+-- aura rescan; tested at the fire, so an opener cast just before the combat flag keeps its wake). The owner approved
+-- this content-free target UNIT_AURA from a timer, through onEdge's own delivery (O2, L1771), gated to the target token
+-- (L1827, refactor plan Q10): a player record is never armed.
 local dueAt, nextDue = {}, HUGE
 local judgeable -- (j, u): defined below, with apply's guards
-local function zeroVerdict(k)
-    W[k], verdictAt[k], verdictN[k], strikeN[k], darkN[k], strikePend[k], refundN[k] = W0, 0, 0, 0, 0, 0, 0
-    backN[k], refPend[k], lateTo[k], dueAt[k] = 0, 0, 0, 0
+-- The verdict's deadline for record k (refactor Pr-3, taxonomy D-A3; cdm-verdict §2.3): W past the latest of the
+-- application judged (ap), the last UP and the start of the watched dark (fact.pdarkT: a swap back, a viewer shown
+-- again, a re-point: W counts from when the watching began). The verdict and its wake both read it. Allocates nothing.
+local function due(k, ap, F)
+    local from, since = upAt[k] > ap and upAt[k] or ap, F.pdarkT[k]
+    if since > from then
+        from = since
+    end
+    return from + W[k]
+end
+
+-- Scoped state (refactor Pr-10, VirtualState.lua's I.Scope): each per-record array (by key k) with the scopes that
+-- reset it. build: every record (OnBuild); pull: a fight's start (PLAYER_REGEN_DISABLED, dueAt kept by design: a wake
+-- armed before the pull still fires); target: a target change, the target's records; application: a close of the
+-- record (closeRecord). floor (player only, beside DUR) and the scalars stay hand-written.
+local B, P, TG, AP = "aura.build", "aura.pull", "aura.target", "aura.application"
+I.Scope(lastE, 0, B, P, AP)
+I.Scope(lastSt, 0, B, P, AP)
+I.Scope(longE, 0, B, P, AP)
+for _, a in ipairs({ facts, disagree, staged, exitFix }) do
+    I.Scope(a, 0, B, P)
+end
+for _, a in ipairs({ ours, oursAp, oursSer, upAt, claimT, anAp, cyD, cyAp, cyE, seedAp }) do
+    I.Scope(a, 0, B)
+end
+for _, a in ipairs({ emcN, emcSum, emcLast, cyN, cySum, cyObs, cyMod, verdictN, strikeN, darkN, refundN, backN, lateN }) do
+    I.Scope(a, 0, B, P)
+end
+I.Scope(W, W0, B)
+for _, a in ipairs({ cyT, verdictAt, strikePend, refPend, lateTo, goneD, backD, spare }) do
+    I.Scope(a, 0, B, P, TG)
+end
+I.Scope(dueAt, 0, B, TG)
+
+-- A close of record k (rule 1, the verdict, the avoid undo, no live slot, dark past the model's expiry, a target
+-- change, a fight's start): the debounce memory goes, so a light at the next poll re-opens at once instead of waiting
+-- on the old expiry (review I-1). What else a close sets (lateTo, the verdict's stamps) stays at its site. Allocates
+-- nothing.
+local function closeRecord(k)
+    I.Reset(AP, k)
 end
 -- The class's talent spells (def.talents) that a tracked aura lists as a `copy` (not its own ID), set at the build: an
 -- aura that copies its talent's ID (the Cooldown Manager links both) must not read the talent's own passive aura, which
 -- has no expiry, as the buff (the walk below). An aura whose own ID is the talent's (a form, an until-used buff) reads
 -- as before.
 local TALENT_COPY = {}
-local function zeroEdge(k)
-    anAp[k], emcN[k], emcSum[k], emcLast[k] = 0, 0, 0, 0
-    cyT[k], cyD[k], cyAp[k], cyE[k], cyN[k], cySum[k], cyObs[k], cyMod[k], seedAp[k] = 0, 0, 0, 0, 0, 0, 0, 0, 0
-end
 
 I.OnBuild(function(def)
     dispelN = 0
@@ -241,19 +295,15 @@ I.OnBuild(function(def)
         end
     end
     playerPlain, targetPlain = true, true
+    I.playerWalkPlain = true
     for j = 1, U.nAura do
         KEY[j] = tostring(def.auras[j].key)
         FAM[j] = type(def.auras[j].family) == "string" and def.auras[j].family
+        AGAIN[j] = rawget(def.auras[j], "reapplies") == true
         local d = rawget(def.auras[j], "duration")
         DUR[j], floor[j] = type(d) == "number" and d or -1, 0
-        facts[j], disagree[j], staged[j], exitFix[j], ours[j], oursAp[j], upAt[j], claimT[j] = 0, 0, 0, 0, 0, 0, 0, 0
-        local k = I.AURA_UNIT + j
-        facts[k], disagree[k], staged[k], exitFix[k], ours[k], oursAp[k], upAt[k], claimT[k] = 0, 0, 0, 0, 0, 0, 0, 0
-        lastE[j], lastSt[j], longE[j], lastE[k], lastSt[k], longE[k] = 0, 0, 0, 0, 0, 0
-        zeroEdge(j)
-        zeroEdge(k)
-        zeroVerdict(j)
-        zeroVerdict(k)
+        I.Reset(B, j)
+        I.Reset(B, I.AURA_UNIT + j)
     end
     floorSet, anyLong, anyLast = false, false, false
     holdN.waits, holdN.fires = 0, 0
@@ -269,6 +319,22 @@ local function foldApplied(u, j, t)
     end
     return t
 end
+-- And its serial: an up record keeps its own; a down one's comes at the fold (-1 until then: I.AuraClaimFolded names it).
+local function foldSer(u, j)
+    local U = I.auras
+    return U.exp0[u][j] > 0 and U.ser[u][j] or -1
+end
+
+-- (L451 D) A client fact folded at drain serial d showed record k's aura up or gone: stamped only in a strike window.
+local function flip(k, up, d)
+    if verdictAt[k] == 0 then
+        return
+    elseif not up then
+        goneD[k] = d
+    elseif backD[k] <= goneD[k] then
+        backD[k] = d
+    end
+end
 
 -- One unit's walk at t; returns whether it completed. Allocates nothing (the client allocates its aura tables).
 local function walk(api, u, unit, t)
@@ -277,6 +343,7 @@ local function walk(api, u, unit, t)
         dispelN = 0 -- a partial/secret next walk must not leave an old cleanse recommendation standing
     end
     serial = serial + 1
+    local d = foldD or drains + 1
     local complete = true
     local count = exiting and u <= 2 and not I.inCombat
     for f = 1, #FILTERS do
@@ -341,10 +408,14 @@ local function walk(api, u, unit, t)
                         exitFix[(u - 1) * I.AURA_UNIT + j] = 1
                     end
                     local k = (u - 1) * I.AURA_UNIT + j
+                    if u <= 2 then
+                        flip(k, true, d)
+                    end
                     if u <= 2 and not I.inCombat then -- rule 2.5.1: its source says whose it is (out of combat only)
                         local src = Plain(api, data.sourceUnit)
                         if src == "player" or src == "pet" then
                             ours[k], oursAp[k], W[k], claimT[k] = BY_WALK, foldApplied(u, j, t), W0, t
+                            oursSer[k] = foldSer(u, j)
                         elseif not (again and ours[k] == BY_WALK) then -- ours and a partner's in one walk: ours
                             ours[k] = 0
                         end
@@ -373,20 +444,25 @@ local function walk(api, u, unit, t)
         for j = 1, U.nAura do
             -- a form or stealth aura is left to its reads (Sources/Forms.lua), a weapon enchant to Sources/Enchants.lua
             if
-                e[j] > 0
-                and found[u][j] ~= serial
+                found[u][j] ~= serial
                 and (not I.inCombat or seen[u][j])
                 and not (u == 1 and (I.formAura[j] or I.enchantAura[j]))
             then
-                if count and exitFix[(u - 1) * I.AURA_UNIT + j] == 0 and e[j] > t then -- lapsed by time: no change
-                    exitFix[(u - 1) * I.AURA_UNIT + j] = 1
+                if u <= 2 then
+                    flip((u - 1) * I.AURA_UNIT + j, false, d) -- (L451) gone, the record down or up
                 end
-                Direct(Obs.Read, t, (u - 1) * I.AURA_UNIT + j, 0, ReadOf.Aura)
+                if e[j] > 0 then
+                    if count and exitFix[(u - 1) * I.AURA_UNIT + j] == 0 and e[j] > t then -- lapsed by time: no change
+                        exitFix[(u - 1) * I.AURA_UNIT + j] = 1
+                    end
+                    Direct(Obs.Read, t, (u - 1) * I.AURA_UNIT + j, 0, ReadOf.Aura)
+                end
             end
         end
     end
     if u == 1 then
         playerPlain = complete
+        I.playerWalkPlain = complete -- Families/Auras.lua's stack band waits while it is
     elseif u == 2 then
         targetPlain = complete
     end
@@ -420,13 +496,16 @@ end)
 -- Poll 10 (after the form read, 9, so a walk's form-aura skip sees this frame's form): once combat has ended, walk the
 -- player and an existing target again; retried each poll until the player walk completes.
 S.Poll(10, function(api, t)
+    drains = drains + 1 -- (L451) the first of this file's polls: one per drain
     if not pending or I.inCombat or not I.built then
         return
     end
+    foldD = drains -- these walks fold in this drain
     pending = not walk(api, 1, "player", t)
     if I.auras.n >= 2 and Plain(api, api.UnitExists("target")) == true then
         walk(api, 2, "target", t)
     end
+    foldD = nil
     exiting = exiting and pending
 end)
 
@@ -443,6 +522,9 @@ S.Poll(11, function(api, t)
         local on = nil
         if ok then
             on = Plain(api, raw)
+        end
+        if not playerPlain and (on == true or on == false) then
+            flip(j, on, drains) -- (L451) the glow's fact, the record down or up
         end
         if on == true and not playerPlain and e[j] <= t then
             Direct(Obs.Read, t, j, -1, ReadOf.Aura)
@@ -469,7 +551,8 @@ function I.AuraClaimFolded(k, t, ap, b)
         if seedAp[k] == oursAp[k] and seedAp[k] ~= 0 then
             seedAp[k] = ap
         end
-        oursAp[k] = ap
+        local u = k > I.AURA_UNIT and 2 or 1
+        oursAp[k], oursSer[k] = ap, I.auras.ser[u][k - (u - 1) * I.AURA_UNIT]
         if b then
             ours[k], W[k] = BY_CDM, W0
             if b == LONG or b < 0 then
@@ -488,39 +571,42 @@ function I.AuraOurs(u, j, travel)
         local k = (u - 1) * I.AURA_UNIT + j
         local w = (travel or 0) + TOL
         ours[k], oursAp[k], W[k] = BY_CAST, I.auras.applied[u][j], w > W0 and w or W0
+        oursSer[k] = I.auras.ser[u][j]
         local P = I.presence
         local F = P and P.fact
-        if F and F.pdark and F.pdark[k] and P.Leaf and P.Leaf() ~= nil and not I.verdictOff then
-            dueAt[k] = oursAp[k] + W[k]
+        if u == 2 and F and F.pdark and F.pdark[k] and P.Leaf and P.Leaf() ~= nil and not I.verdictOff then
+            dueAt[k] = due(k, oursAp[k], F) -- (Pr-3) a watch begun since applied counts from its start
             if dueAt[k] < nextDue then
                 nextDue = dueAt[k]
             end
+        else
+            dueAt[k] = 0 -- (R12 m4) a new application: an older one's later deadline would block the verdict's arm
         end
     end
 end
 
--- The OnUpdate lane (item 2): at the earliest deadline, the records still our cast's with no light since force one
--- cycle per unit. Allocates nothing.
+-- The OnUpdate lane (item 2): at the earliest deadline, the target records still our cast's with no light since force
+-- one cycle on the target token (only target records are armed, L1827 Q10). Allocates nothing.
 local function wake(now)
     if now < nextDue or not I.built then
         return
     end
-    local U, nxt, fire1, fire2 = I.auras, HUGE, false, false
-    for u = 1, (U.n < 2 and U.n or 2) do
+    local U, nxt, fire = I.auras, HUGE, false
+    if U.n >= 2 then
         for j = 1, U.nAura do
-            local k = (u - 1) * I.AURA_UNIT + j
+            local k = I.AURA_UNIT + j
             local d = dueAt[k]
             if d > 0 and now >= d then
                 dueAt[k] = 0
                 if
                     ours[k] == BY_CAST
-                    and oursAp[k] == U.applied[u][j]
+                    and oursSer[k] == U.ser[2][j]
                     and upAt[k] < oursAp[k]
-                    and U.exp0[u][j] > now
+                    and U.exp0[2][j] > now
                     and I.inCombat
-                    and judgeable(j, u)
+                    and judgeable(j, 2)
                 then
-                    fire1, fire2 = fire1 or u == 1, fire2 or u == 2
+                    fire = true
                 end
             elseif d > 0 and d < nxt then
                 nxt = d
@@ -528,11 +614,9 @@ local function wake(now)
         end
     end
     nextDue = nxt
-    for u = 1, 2 do
-        if u == 1 and fire1 or u == 2 and fire2 then
-            local token = U.token[u]
-            I.Events.Deliver("UNIT_AURA", token, I.Events.AURA_INFO[token])
-        end
+    if fire then
+        local token = U.token[2]
+        I.Events.Deliver("UNIT_AURA", token, I.Events.AURA_INFO[token])
     end
 end
 S.OnStart(function()
@@ -565,7 +649,7 @@ end
 -- after our cast, only once the fact read UP REFRESH_LAG past it (D14).
 local function closes(k, u, j)
     local c = ours[k]
-    if c == 0 or oursAp[k] ~= I.auras.applied[u][j] then
+    if c == 0 or oursSer[k] ~= I.auras.ser[u][j] then
         return false
     end
     return c ~= BY_CAST or upAt[k] >= oursAp[k] + REFRESH_LAG
@@ -602,7 +686,7 @@ local function apply(j, u, up, t, edge)
     if up then
         upAt[k] = t
         if u == 2 and I.VerdictLit then -- any record of our cast lit: it landed, no verdict refunds it (L1029)
-            I.VerdictLit(j, t)
+            I.VerdictLit(j)
         end
     end
     if not judgeable(j, u) then
@@ -611,6 +695,8 @@ local function apply(j, u, up, t, edge)
     if up and verdictAt[k] > 0 and strikePend[k] == 0 then -- a light after a verdict (cdm-verdict §2.5)
         if t - verdictAt[k] <= STRIKE_WIN then
             strikePend[k] = t -- judged at the next poll, once this drain's fold wrote any recast of ours (review M2)
+            -- (L451) the aura's own: declared, or a flip folded before this drain (a light's drain fact never counts)
+            spare[k] = (AGAIN[j] or goneD[k] > 0 and backD[k] > goneD[k] and backD[k] < drains) and 1 or 0
         else
             verdictAt[k] = 0
         end
@@ -647,10 +733,11 @@ local function apply(j, u, up, t, edge)
         return false -- staged already in this drain (an edge, then the poll): the fold has not taken it yet
     end
     facts[k], staged[k] = facts[k] + 1, t
+    I.Fact() -- the edge opens or closes the record (lane R14, Pr-5); an edge the belief already holds bumps nothing
     if not up then
-        -- rule 1's close; like any close it drops the debounce's memory (§2.6), so a light at the next poll re-opens
-        -- at once instead of waiting on the old expiry (review I-1)
-        lateTo[k], lastE[k], lastSt[k], longE[k] = t + STRIKE_WIN, 0, 0, 0
+        -- rule 1's close (§2.6)
+        lateTo[k] = t + STRIKE_WIN
+        closeRecord(k)
     end
     if (e > t) ~= up then
         disagree[k] = disagree[k] + 1
@@ -658,6 +745,7 @@ local function apply(j, u, up, t, edge)
     local stacks = 0
     if up then -- an UP stages only on a record still down
         ours[k], oursAp[k], W[k], claimT[k] = BY_CDM, foldApplied(u, j, t), W0, t -- a CDM UP opened it
+        oursSer[k] = foldSer(u, j)
         stacks = lastSt[k] -- re-established: the model's last stacks (else 0)
         if seed then
             seedAp[k] = oursAp[k]
@@ -697,7 +785,7 @@ local function edgeMatch(j, u, k, te, t)
     if e <= t or e == HUGE or longE[k] == e or ap == anAp[k] then
         return
     -- ap == te: a cast stamped at the edge's own sweep (or an applied the CDM open set): no lag to measure
-    elseif ours[k] ~= BY_CAST or oursAp[k] ~= ap or ap == te or ap - te > EDGE_WIN or te - ap > EDGE_WIN then
+    elseif ours[k] ~= BY_CAST or oursSer[k] ~= U.ser[u][j] or ap == te or ap - te > EDGE_WIN or te - ap > EDGE_WIN then
         return
     end
     local dur = e - ap
@@ -733,11 +821,15 @@ local function verdict(j, u, k, a, t, F)
         -- that drain) is a new cast too; the judged application is at least W older than verdictAt, never equal
         if not (ours[k] == BY_CAST and oursAp[k] >= verdictAt[k]) then
             if strikePend[k] - verdictAt[k] > LATE then
-                strikeN[k] = strikeN[k] + 1
-                local P = I.presence
-                if P.Strike then
-                    P.Strike(j, u)
+                if spare[k] == 0 then -- (L451) the aura's own light strikes nothing; the take-back below stands
+                    strikeN[k] = strikeN[k] + 1
+                    local P = I.presence
+                    if P.Strike then
+                        P.Strike(j, u)
+                    end
                 end
+            else
+                lateN[k] = lateN[k] + 1 -- (L1781 M-b) a late light: the close undone, no strike
             end
             -- it landed: the refund our verdict gave comes back out (L1029, the dangerous side: above the truth)
             if refPend[k] > 0 and I.VerdictTakeBack and I.VerdictTakeBack(j, t) then
@@ -757,33 +849,39 @@ local function verdict(j, u, k, a, t, F)
     end
     local U = I.auras
     local ap = U.applied[u][j]
-    if U.exp0[u][j] <= t or ours[k] == 0 or oursAp[k] ~= ap or staged[k] == t then
+    if U.exp0[u][j] <= t or ours[k] == 0 or oursSer[k] ~= U.ser[u][j] or staged[k] == t then
         return
     end
-    local from, since = upAt[k] > ap and upAt[k] or ap, F.pdarkT[k]
-    if since > from then
-        from = since -- a swap back, a viewer shown again, a re-point: W counts from when the watching began
-    end
-    if t >= from + W[k] then
+    local d = due(k, ap, F)
+    if t >= d then
         staged[k] = t
         Direct(Obs.Read, t, k, ap, ReadOf.AuraVerdict) -- names the application judged; counted when it folds
+    elseif k > I.AURA_UNIT and d > dueAt[k] and ours[k] == BY_CAST and upAt[k] < oursAp[k] then
+        -- (Pr-3, lane R12) a watch that began after the wake's arm (a viewer shown again, a re-point; 0: fired, or
+        -- no proven dark at the write): the wake moves to this deadline. Only a later one, and only from a verdict
+        -- declined for time, so a wake never repeats; the target only (L1827 Q10)
+        dueAt[k] = d
+        if d < nextDue then
+            nextDue = d
+        end
     end
 end
 
 --- The fold closed record k by the verdict staged at t (Families/Auras.lua: the record was still the application the
---- verdict judged). Counted here, not at the stage: a close the fold drops (our recast folded first in the same
+--- verdict judged: applied time ap, serial ser). Counted here, not at the stage: a close the fold drops (our recast folded first in the same
 --- drain, Fable 5.2 review M1) is no verdict, opens no strike window and counts nothing. Like any close it drops the
 --- debounce's memory, so a late light re-opens at once (rule 4) instead of waiting on the old expiry. The provider
 --- counts it against the items dark for the thing (review M3: silent verdicts suspend a proof). A target record our
---- cast wrote (`ap` the application judged) that never read UP since that write is the cast's miss: its cost share
---- comes back (L1029, Families/Now.lua I.VerdictRefund). One that read UP since landed and was then removed (no
---- refund); the error: a refresh into a still-lit item reads UP from the old application, so its miss is not
---- refunded. Allocates nothing.
-function I.AuraVerdictClosed(k, t, ap)
+--- cast wrote (`ap` the application judged) is the cast's miss unless it landed since the cast (I.LandedSince, read
+--- by Families/Now.lua I.VerdictRefund): its cost share comes back (L1029). One that landed and was then removed
+--- gives no refund. Allocates nothing.
+function I.AuraVerdictClosed(k, t, ap, ser)
     verdictAt[k], verdictN[k], refPend[k], lateTo[k] = t, verdictN[k] + 1, 0, t + STRIKE_WIN
-    lastE[k], lastSt[k], longE[k] = 0, 0, 0
-    if k > I.AURA_UNIT and ours[k] == BY_CAST and oursAp[k] == ap and upAt[k] < ap and I.VerdictRefund then
-        if I.VerdictRefund(k - I.AURA_UNIT, ap, t) then
+    goneD[k], backD[k] = 0, 0 -- (L451) a flip counts only from here
+    I.Fact() -- the verdict (lane R14, Pr-5)
+    closeRecord(k)
+    if k > I.AURA_UNIT and ours[k] == BY_CAST and oursSer[k] == ser and I.VerdictRefund then
+        if I.VerdictRefund(k - I.AURA_UNIT, ser, t) then
             refundN[k], refPend[k] = refundN[k] + 1, 1
         end
     end
@@ -794,12 +892,15 @@ function I.AuraVerdictClosed(k, t, ap)
     end
 end
 
---- (L1810 F4b) Whether target record j's Cooldown Manager item lit since castT (UP, its state changed at or after the
---- cast: dark before it, so a refresh proves nothing): our cast of it landed. Allocates nothing.
-function I.AuraLitSince(j, castT)
+--- (refactor Pr-4, lane R13) Whether record k's Cooldown Manager item says our cast at `since` landed: the one
+--- "landed since the cast" (it was spelled four ways: the avoid undo's L1810 F4b and its close, the verdict's refund
+--- and its memory, L1029). The item turned UP (from dark or UNKNOWN) at or after the cast: a light already on at the
+--- cast (a refresh into a lit item, the old application's lag) proves nothing; one that came after it proves the
+--- landing whatever the item shows later (the router's fact.t moves only on a change to UP); counted from the cast,
+--- not the modelled landing (a light can come before a projectile's worst-case travel). Allocates nothing.
+function I.LandedSince(k, since)
     local F = I.presence and I.presence.fact
-    local k = I.AURA_UNIT + j
-    return F ~= nil and F.state[k] == I.UP and (F.t[k] or 0) >= castT
+    return F ~= nil and (F.t[k] or 0) >= since
 end
 
 --- Our cast's avoid undo closed target record j (Families/Now.lua) at t; castT the undone cast's time, preE the
@@ -810,10 +911,10 @@ end
 function I.AuraUndone(j, castT, preE, t)
     local k = I.AURA_UNIT + j
     local F = I.presence and I.presence.fact
-    if F and F.state[k] == I.UP and (F.t[k] or 0) < castT then
-        lastE[k], anyLast = preE > 0 and preE or t, true
+    if F and F.state[k] == I.UP and not I.LandedSince(k, castT) then
+        lastE[k], anyLast = preE > 0 and preE or t, true -- kept: judged against the earlier application
     else
-        lastE[k], lastSt[k], longE[k] = 0, 0, 0
+        closeRecord(k)
     end
 end
 
@@ -880,7 +981,7 @@ S.Poll(15, function(_, t)
                     if longE[k] > 0 then
                         clamp(j, u, t)
                     end
-                    lastE[k], lastSt[k] = 0, 0 -- not lit continuously: a record still up sets it again
+                    closeRecord(k) -- not lit continuously: a record still up sets it again (longE: 0 by the clamp)
                 end
             end
             anyLong, anyLast = false, false
@@ -915,8 +1016,8 @@ S.Poll(15, function(_, t)
             end
             if a ~= I.UP and lastE[k] > 0 and U.exp0[u][j] <= t then
                 -- dark past the model's expiry (a NONE counts only for a record up: UNKNOWN here): no debounce, a
-                -- later light is a new application
-                lastE[k], lastSt[k] = 0, 0
+                -- later light is a new application (longE: 0 by the clamp above)
+                closeRecord(k)
             end
         end
     end
@@ -934,19 +1035,16 @@ S.On("PLAYER_TARGET_CHANGED", nil, function(_, t)
         if longE[k] > 0 and I.targetSwapN == I.curSwapN then -- a second change in one drain: the first one clamped
             clamp(j, 2, t)
         end
-        longE[k], lastE[k], lastSt[k], cyT[k] = 0, 0, 0, 0
+        closeRecord(k)
         -- (review S1) a light on the next mob says nothing of mob A's verdict
-        verdictAt[k], strikePend[k], refPend[k], lateTo[k], dueAt[k] = 0, 0, 0, 0, 0
+        I.Reset(TG, k)
     end
 end)
 
 S.On("PLAYER_REGEN_DISABLED", nil, function()
     for k in pairs(facts) do
-        facts[k], disagree[k], staged[k], exitFix[k] = 0, 0, 0, 0
-        lastE[k], lastSt[k], longE[k] = 0, 0, 0 -- out of combat the walk answered
-        emcN[k], emcSum[k], emcLast[k], cyT[k], cyN[k], cySum[k], cyObs[k], cyMod[k] = 0, 0, 0, 0, 0, 0, 0, 0
-        verdictAt[k], verdictN[k], strikeN[k], darkN[k], strikePend[k], refundN[k] = 0, 0, 0, 0, 0, 0
-        backN[k], refPend[k], lateTo[k] = 0, 0, 0
+        closeRecord(k) -- out of combat the walk answered
+        I.Reset(P, k)
     end
     holdN.waits, holdN.fires = 0, 0
     anyLong, anyLast = false, false
@@ -988,7 +1086,7 @@ I.OnSnapshot(function(out, now)
             local itemD, lost = P.disagree and P.disagree[k] or 0, P.lost and P.lost[k] or 0
             if facts[k] > 0 or exitFix[k] > 0 or n > 0 or st ~= I.UNDECIDED or amb + itemD + lost > 0 then
                 local walk = not I.inCombat and (u == 1 and playerPlain or u == 2 and targetPlain)
-                local mine = ours[k] ~= 0 and oursAp[k] == U.applied[u][j] and U.exp0[u][j] > now
+                local mine = ours[k] ~= 0 and oursSer[k] == U.ser[u][j] and U.exp0[u][j] > now
                 out[#out + 1] = string.format(
                     "presence %s unit=%s fact=%s from=%s n=%d via=%s agree=%s ours=%s facts=%d beliefDisagree=%d"
                         .. " itemDisagree=%d ambiguous=%d lost=%d exitFix=%d",
@@ -1056,7 +1154,7 @@ I.OnSnapshot(function(out, now)
             if verdictN[k] + strikeN[k] + darkN[k] > 0 then
                 out[#out + 1] = string.format(
                     "presence-verdict %s unit=%s W=%.2f verdicts=%d strikes=%d pdark=%s darkSlots=%d refunds=%d"
-                        .. " back=%d",
+                        .. " back=%d late=%d",
                     KEY[j],
                     u == 1 and "player" or "target",
                     W[k],
@@ -1065,7 +1163,8 @@ I.OnSnapshot(function(out, now)
                     tostring(F and F.pdark and F.pdark[k] == true),
                     select(7, leaf.Counts(j, u)) or 0,
                     refundN[k],
-                    backN[k]
+                    backN[k],
+                    lateN[k]
                 )
             end
         end

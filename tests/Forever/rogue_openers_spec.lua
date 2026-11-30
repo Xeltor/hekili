@@ -57,6 +57,24 @@ describe("Rogue melee Stealth intent", function()
         end)
     end
 
+    it("uses Start in Stealth for a planned pull and keeps the contextual field cue", function()
+        local options = { prepull = true, boss = true, instance = "raid", settings = { start_in_stealth = false } }
+        local H = rogue("Combat", 60, options)
+        assert.are.equal("sinister_strike", pick(H).actionName)
+
+        local specID = H.Hekili.State.spec.id
+        assert.is_true(H.ns.SetSpecSetting(specID, "start_in_stealth", true))
+        assert.are.equal("stealth", pick(H).actionName)
+
+        assert.are.equal(
+            "stealth",
+            pick(rogue("Combat", 60, {
+                prepull = true,
+                settings = { start_in_stealth = false },
+            })).actionName
+        )
+    end)
+
     it("does not treat unreadable target-of-target as proof that a positional opener is blocked", function()
         local H = rogue("Combat", 20, { prepull = true, stealthed = true, daggers = true })
         local original = H.Hekili.Client.UnitIsUnit

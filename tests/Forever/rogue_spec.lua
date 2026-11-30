@@ -184,6 +184,17 @@ describe("Forever Rogue", function()
         assert.are.same({}, env.applied)
     end)
 
+    -- (rows-1 re-review R1) Premeditation opens no ticket (startsCombat false): with no `now` the belief never booked its
+    -- +2, so the client's plain read of them proved an avoided builder's landing (Families/Now.lua point fact)
+    it("books Premeditation's 2 combo points in its `now`, as its handler does", function()
+        local a = w.abilities.premeditation
+        for _, field in ipairs({ "now", "handler" }) do
+            local env = ld.env(w)
+            ld.run(a[field], env)
+            assert.are.same({ { 2, "combo_points" } }, env.gained, field)
+        end
+    end)
+
     it("gives Shank's 2 combo points only at Boot Knife 5/5 (the chance at ranks 1-4 is not modelled)", function()
         local a = w.abilities.shank
         w.game.known = { [1329283] = true }
@@ -310,19 +321,12 @@ describe("Forever Rogue", function()
         for n, want in ipairs({ 8, 6, 4 }) do -- Camouflage 13975's second effect: -2 s a rank on Stealth
             assert.are.equal(want, cd("stealth", "camouflage", n))
         end
-        -- the runHandler hook: a combat-starting press out of Stealth starts Stealth's cooldown, Camouflage's too
-        for n, want in pairs({ [0] = 10, 8, 6, 4 }) do
-            local env = ld.env(w)
-            env.talent = setmetatable({ camouflage = { rank = n, enabled = n > 0 } }, { __index = rank(0) })
-            env.buff = setmetatable({ stealth = { up = true } }, {
-                __index = function()
-                    return { up = false }
-                end,
-            })
-            env.class = { abilities = { sap = { startsCombat = true } } }
-            ld.run(w.hooks.runHandler, env, "sap")
-            assert.are.same({ { "stealth", want } }, env.cooldowns, "camouflage " .. n)
-        end
+        assert.are.equal("stealth", w.abilities.stealth.cooldownAfter)
+        local env = ld.env(w)
+        env.buff = { stealth = { up = true }, vanish = { up = false } }
+        env.class = { abilities = { sinister_strike = { startsCombat = true } } }
+        ld.run(w.hooks.runHandler, env, "sinister_strike")
+        assert.are.same({ "stealth", "vanish" }, env.removed)
     end)
 
     -- Preparation (owner, ledger L854): every other Rogue ability's cooldown, the set taken from the pack's own tables
@@ -549,7 +553,7 @@ describe("Forever Rogue", function()
     -- L139: the window the client's usability answer opens (Riposte usable only in the 5 s after a parry).
     it("opens the Riposte window on the client's usability flip, 5 s, closing when it flips back", function()
         local win = w.windows.riposte
-        assert.are.same({ 5, true }, { win.duration, win.close_on_false })
+        assert.are.same({ 5, true, true }, { win.duration, win.close_on_false, win.reopen })
         local function evaluates(usable)
             w.game.usable[14251] = usable
             return win.evaluator()
@@ -666,8 +670,9 @@ describe("Forever Rogue priorities", function()
             for list, entries in pairs(p.lists) do
                 for i, e in ipairs(pe.flat(entries)) do
                     local where = name .. " " .. list .. " " .. i
-                    assert.is_not_nil(
-                        merged.abilities[e.action] or pe.LINE[e.action] or pe.SHARED[e.action],
+                    local listCall = e.action == "call_action_list" and p.lists[e.list_name] ~= nil
+                    assert.is_true(
+                        merged.abilities[e.action] ~= nil or pe.LINE[e.action] or pe.SHARED[e.action] or listCall,
                         where .. ": " .. e.action
                     )
                     for kind, key in (e.criteria or ""):gmatch("(%a+)%.([%w_]+)") do
@@ -712,6 +717,29 @@ describe("Forever Rogue priorities", function()
         end
         local _, r = line("Subtlety (wowsims.com)", "rupture")
         assert.are.equal(1, r.focus) -- Rupture 1 in every pack (focus_roles_spec.lua)
+    end)
+end)
+
+describe("Forever Rogue sustained rotation settings", function()
+    local fixture = require("Forever.helpers.rogue_pve")
+    local function pick(o)
+        o.instance, o.boss, o.snd = "raid", true, true
+        o.settings.use_vanish_for_damage = false
+        return fixture.pick(fixture.rogue("Combat", 60, o)).actionName
+    end
+
+    it("uses Backstab with a dagger from behind and falls back without either requirement", function()
+        local settings = { use_backstab = true, behind = true }
+        assert.are.equal("backstab", pick({ daggers = true, settings = settings }))
+        assert.are.equal("sinister_strike", pick({ settings = settings }))
+        settings.behind = false
+        assert.are.equal("sinister_strike", pick({ daggers = true, settings = settings }))
+    end)
+
+    it("reserves points for Expose Armor only when it is learned", function()
+        local settings = { use_expose_armor = true }
+        assert.are.equal("expose_armor", pick({ points = 5, spells = { 8647 }, settings = settings }))
+        assert.are.equal("eviscerate", pick({ points = 5, settings = settings }))
     end)
 end)
 
@@ -1099,6 +1127,63 @@ describe("Forever Rogue Shank after learning rank 2", function()
         H.ctl.known[R1], H.ctl.known[R2] = nil, true
         H.Fire("SPELLS_CHANGED")
         assert.are.equal(25 + fos, gained())
+        assert.are.same({}, H.errors)
+    end)
+end)
+
+-- L138 / L139 (ENG-3 Part 3): Riposte's span is a belief window on the client's usability flip (Rogue.lua), so the
+-- forecast sees it, our cast spends it, a rebuild re-derives it, its own cooldown still gates it, and a yes that holds
+-- past the 5 s (a second parry the client counts) opens it again a Drain later.
+describe("Forever Combat Riposte's window (L138, L139)", function()
+    local RIPOSTE = 14251
+    it("is seen by the forecast, spent by the cast, re-derived by a rebuild and reopened by a held yes", function()
+        local C = require("Forever.helpers.rogue_world").Combat
+        local c = C.character()
+        c.known[#c.known + 1] = RIPOSTE
+        local H = headless.new({ character = c, pack = C.PACK })
+        assert.are.same({}, H.loadErrors)
+        local S, VS = H.Hekili.State, H.ns.VirtualState
+        H.ctl.inRange.target, H.ctl.level.target = true, 60
+        H.Fire("PLAYER_TARGET_CHANGED")
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        local t = H.ctl.now
+        local function at(dt)
+            t = t + dt
+            H.ctl.now = t
+            H.Fire("SPELL_UPDATE_USABLE")
+            assert.is_true(headless.cycle(H, t))
+            S.reset("Primary", true)
+        end
+        at(0.2)
+        assert.is_false(S.window.riposte.up)
+        H.ctl.usable[RIPOSTE] = { true, false } -- a parry
+        at(0.2)
+        local t0 = t
+        assert.are.same({ true, t0, t0 + 5, 0, 0 }, { VS.Window("riposte") })
+        assert.is_true((S:IsUsable("riposte")))
+        S.advance(5.1)
+        assert.is_false((S:IsUsable("riposte"))) -- the forecast's copy runs out with the belief's
+        at(5) -- the client still says yes past it: a second parry
+        at(0.2)
+        assert.are.same({ true, t, t + 5, 0, 0 }, { VS.Window("riposte") })
+        H.Hekili:SpecializationChanged() -- a rebuild: re-derived from the flip
+        at(0.2)
+        assert.is_true((VS.Window("riposte")))
+        H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", RIPOSTE)
+        local SECRET = require("Game.State.helpers.fake_api").SECRET
+        H.ctl.cooldown[RIPOSTE] = { isActive = true, isOnGCD = false, startTime = SECRET, duration = SECRET }
+        H.Fire("SPELL_UPDATE_COOLDOWN")
+        at(0.1)
+        at(0.2) -- the client's yes lags the cast: spent
+        assert.is_false((VS.Window("riposte")))
+        assert.is_false((S:IsUsable("riposte")))
+        H.ctl.usable[RIPOSTE] = nil
+        at(0.2)
+        H.ctl.usable[RIPOSTE] = { true, false } -- a new parry inside the cooldown
+        at(0.2)
+        assert.is_true((S:IsUsable("riposte")))
+        assert.is_false(S.cooldown.riposte.ready) -- the span is open, the cooldown still gates it
         assert.are.same({}, H.errors)
     end)
 end)

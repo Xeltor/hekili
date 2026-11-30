@@ -138,7 +138,7 @@ return require("tools.wowsims.warrior_dps")({
         -- Until Rend is trained, Heroic Strike is the only damage spender. After that, keep rage for Rend and Overpower.
         "heroic_strike,use_off_gcd=1,focus=2,if=level<60&combat>0&" .. meleeTarget .. "&!action.rend.known",
         -- One armor stack gives the early kit a useful alternative against a bleed-immune short pull.
-        "sunder_armor,if="
+        "sunder_armor,if=settings.sunder_armor!='none'&"
             .. fieldAttack
             .. melee
             .. "&"
@@ -148,7 +148,7 @@ return require("tools.wowsims.warrior_dps")({
             .. meleeTarget
             .. "&!action.mortal_strike.known&(rage.lo>=40|(!arms_open_world|arms_skip_rend)&rage.lo>=30)",
         "thunder_clap,if=warrior_attack_target&(!warrior_field|(target.within8&!target.outside8))&!action.mortal_strike.known&!debuff.thunder_clap.up",
-        "sunder_armor,if="
+        "sunder_armor,if=settings.sunder_armor!='none'&"
             .. meleeTarget
             .. "&!warrior_pvp_target&!action.mortal_strike.known&debuff.sunder_armor.stack<5&!"
             .. shortPull,

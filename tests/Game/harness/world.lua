@@ -131,6 +131,16 @@ function M.new(seed)
     function W.emit(ev)
         ev.t = ev.t or W.t
         W.truth[#W.truth + 1] = ev
+        local h = ev.kind == "aura" and ev.stacks == 0 and ev.dst and ev.dst.held and ev.dst.held[ev.aura]
+        if h then -- a held cooldown's aura left: the cooldown starts now, in the truth and the client ("cooldown")
+            for id, x in pairs(ev.dst.held) do
+                if x == h then
+                    ev.dst.held[id] = nil
+                end
+            end
+            ev.dst.cdUntil[h.key] = ev.t + h.cd
+            W.emit({ kind = "cooldown", src = ev.dst, ids = h.ids, cd = h.cd })
+        end
         local me = W.ents[1]
         if me then -- who our target is, and whether it targets us, at this event (the tokens that fire for it)
             ev.ourTarget, ev.onUs = me.target, me.target ~= nil and me.target.target == me
@@ -349,7 +359,14 @@ function M.new(seed)
         if gcdLen then
             e.gcdUntil = t + gcdLen
         end
-        if (p.cooldown or 0) > 0 and not p.onNextSwing then -- a queued strike's starts at its swing
+        local held = p.heldBy and (p.cooldown or 0) > 0
+        if held then -- cooldown on event: held until its aura leaves us (W.emit), the client's flag held meanwhile
+            e.cdUntil[key] = math.huge
+            local h = { key = key, cd = p.cooldown, ids = p.ids or { p.spell } }
+            for _, id in ipairs(p.heldBy) do
+                e.held[id] = h
+            end
+        elseif (p.cooldown or 0) > 0 and not p.onNextSwing then -- a queued strike's starts at its swing
             e.cdUntil[key] = t + p.cooldown
         end
         local hard = (p.cast or 0) > 0 and not p.onNextSwing
@@ -371,7 +388,8 @@ function M.new(seed)
                 ids = p.ids,
                 cost = p.cost,
                 pt = p.pt,
-                cd = p.cooldown,
+                cd = not held and p.cooldown or nil,
+                held = held and p.cooldown or nil, -- the client reads it held (isEnabled false) until the release
                 gcd = gcd,
                 order = gcd and order or nil,
                 hard = hard or nil, -- its UNIT_SPELLCAST_START came at the press
@@ -479,6 +497,20 @@ function M.new(seed)
         W.emit({ kind = "cdreset", src = e, ids = ids })
     end
 
+    --- (lane FMT) Combo points on one mob (W.comboTarget; forever-combo-points-plain): a builder of `e`'s that LANDED
+    --- on a mob not holding its pool `pt` first clears the pool and moves it there (a "combo" event: the observer's
+    --- GetComboPoints answer). Off (the default) nothing is emitted.
+    function W.comboMove(e, pt)
+        if W.comboTarget and e.comboOn ~= e.target then
+            local n = W.res(e, pt)
+            if n > 0 then
+                W.emit({ kind = "gain", src = e, pt = pt, cost = n })
+            end
+            e.comboOn = e.target
+            W.emit({ kind = "combo", src = e, on = e.target })
+        end
+    end
+
     --- The generic effects of press `p` by `e` (W.press's gain, points, drain, aura, shift), after its `effect`.
     function W.effects(e, p)
         if p.gain then
@@ -491,6 +523,7 @@ function M.new(seed)
                     W.emit({ kind = "gain", src = e, pt = pt, cost = W.res(e, pt) })
                 end
             elseif e.lastHit and e.lastHit.act == "WOUND" then
+                W.comboMove(e, pt)
                 W.emit({ kind = "gain", src = e, pt = pt, rage = n })
             end
         end

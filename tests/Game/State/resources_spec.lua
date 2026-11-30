@@ -456,6 +456,118 @@ describe("resources", function()
         end)
     end)
 
+    -- (L1828, arms-trace-2 item 5) Assassination 67.70: one client frame runs Mutilate's spend (60 -> 0), the answers
+    -- after it (short at 5, 20, 25, 40), the dodge's refund (0 -> 48), the answers after it (usable at all four) and
+    -- then the avoid row. The four yeses are one jump the belief has not booked, not four regen crossings.
+    describe("a same-instant cost crossing (L1828: energy, 10/s; costs 5, 20, 25, 40)", function()
+        local SHANK, EVIS, KICK, SS = 1, 2, 3, 4
+        local T0 = 10 -- the cast; its answers 1 and 2 us later, as the frame model stamps them
+
+        before_each(function()
+            boot({
+                abilities = {
+                    { key = "shank", spend = 5 },
+                    { key = "eviscerate", spend = 20 },
+                    { key = "kick", spend = 25 },
+                    { key = "sinister_strike", spend = 40 },
+                },
+                abilityIds = { { 1001 }, { 1002 }, { 1003 }, { 1004 } },
+                abilitySlot = { 1, 1, 1, 1 },
+                resources = { { key = "energy", type = ENERGY, token = "ENERGY", max = 100, rest = true, regen = 10 } },
+                auras = {},
+                auraIds = {},
+                talents = {},
+                units = { "player", "target" },
+            })
+        end)
+
+        -- the frame up to the avoid row: spend, the shorts it leaves (every cost but `noShort`'s), the yeses in `order`
+        local function frame(order, noShort)
+            I.Fold(T0, false)
+            I.ResourceShift(1, -60, T0, Obs.CastSuccess) -- the spend; the pool was 60 (the belief: 100 at rest)
+            for a = 1, 4 do
+                if a ~= noShort then
+                    obs(Obs.Usable, T0 + 1e-6, a, 0, 1)
+                end
+            end
+            I.Fold(T0 + 1e-6, false)
+            within(5 - I.EPS, VS.Power(ENERGY, T0 + 1e-6).hi) -- under the cheapest: the pool after the spend
+            for _, a in ipairs(order) do
+                obs(Obs.Usable, T0 + 2e-6, a, 1, 0)
+            end
+            I.Fold(T0 + 2e-6, false)
+        end
+
+        for _, case in ipairs({
+            { "ascending", { SHANK, EVIS, KICK, SS } },
+            { "descending", { SS, KICK, EVIS, SHANK } },
+            { "the frame's (a rung first, then the flips)", { EVIS, KICK, SHANK, SS }, EVIS },
+        }) do
+            it("bounds the jump at the dearest yes, never under it, the top open (" .. case[1] .. ")", function()
+                frame(case[2], case[3])
+                local e = VS.Power(ENERGY, T0 + 2e-6)
+                within(40, e.lo) -- every answer proved at least its cost: the dearest holds
+                assert.is_true(e.est >= 40 - 1e-9, tostring(e.est))
+                assert.is_true(e.hi >= 48, tostring(e.hi)) -- the truth (0 + the refund 48) stays under the top
+            end)
+        end
+
+        it("leaves the floor a same-instant yes proved when a cheaper flip folds after it", function()
+            frame({ SS, SHANK })
+            within(40, VS.Power(ENERGY, T0 + 2e-6).lo)
+        end)
+
+        it("lets no short answer from before the jump cap the refund (I.Refund's top)", function()
+            frame({ EVIS, KICK, SHANK, SS }, EVIS)
+            I.Refund(1, 48, T0) -- the avoid row's refund, dated at the cast
+            local e = VS.Power(ENERGY, T0 + 2e-6)
+            assert.is_true(e.lo <= 48 + 1e-9 and e.lo >= 40 - 1e-9, tostring(e.lo))
+            assert.is_true(e.hi >= 48, tostring(e.hi)) -- truth 48: the .700003 shorts saw the pool before the refund
+        end)
+
+        it("learns no regen from a pin window holding the jump", function()
+            obs(Obs.Usable, T0, SS, 0, 1)
+            obs(Obs.Usable, T0, SS, 1, 0) -- a pin at 40
+            I.Fold(T0, false)
+            I.ResourceShift(1, -40, T0, Obs.CastSuccess) -- 0
+            obs(Obs.Usable, T0 + 1.5, KICK, 0, 1) -- 15 at 10/s: short at 25
+            I.Fold(T0 + 1.5, false)
+            obs(Obs.Usable, T0 + 1.5 + 1e-6, SHANK, 0, 1) -- and at 5: the regen model's floor was over the truth
+            I.Fold(T0 + 1.5 + 1e-6, false)
+            obs(Obs.Usable, T0 + 1.5 + 2e-6, KICK, 1, 0) -- 4.99 at most, then 25: an unseen gain, no 16.7/s regen
+            I.Fold(T0 + 1.5 + 2e-6, false)
+            within(10, VS.Regen(ENERGY, T0 + 1.5 + 2e-6).est)
+            obs(Obs.Usable, T0 + 2.9, SS, 0, 1) -- 39 at 10/s from 25
+            I.Fold(T0 + 2.9, false)
+            obs(Obs.Usable, T0 + 3, SS, 1, 0) -- the next crossing: its window from the pin at T0 holds the jump
+            I.Fold(T0 + 3, false)
+            within(10, VS.Regen(ENERGY, T0 + 3).est)
+        end)
+
+        it("still pins a lone regen crossing at its cost (the short and the yes a frame apart) #pin", function()
+            I.Fold(T0, false)
+            I.ResourceShift(1, -80, T0, Obs.CastSuccess) -- 20
+            obs(Obs.Usable, T0 + 0.4, KICK, 0, 1) -- 24 believed: short at 25
+            I.Fold(T0 + 0.4, false)
+            obs(Obs.Usable, T0 + 0.5, KICK, 1, 0) -- the crossing, inside PIN_EXACT
+            I.Fold(T0 + 0.5, false)
+            local e = VS.Power(ENERGY, T0 + 0.5)
+            assert.are.same({ 25, 25 }, { e.lo, e.est })
+        end)
+
+        -- the crossing came at most 0.1 s ago: the truth is 25 to 26 at 10/s; an exact pin measures at the cost, but its
+        -- top must hold that regen (belief-range-is-a-range: the rogue replays' hi-under polls, 0.04-1 under)
+        it("keeps the regen since the short answer under an exact crossing's top", function()
+            I.Fold(T0, false)
+            I.ResourceShift(1, -80, T0, Obs.CastSuccess)
+            obs(Obs.Usable, T0 + 0.4, KICK, 0, 1)
+            I.Fold(T0 + 0.4, false)
+            obs(Obs.Usable, T0 + 0.5, KICK, 1, 0)
+            I.Fold(T0 + 0.5, false)
+            assert.is_true(VS.Power(ENERGY, T0 + 0.5).hi >= 26 - 1e-9, tostring(VS.Power(ENERGY, T0 + 0.5).hi))
+        end)
+    end)
+
     describe("a ladder precondition (C9: a spender that also needs points)", function()
         local FINISHER, PLAIN, NOLADDER = 1, 2, 3
 
@@ -657,6 +769,18 @@ describe("resources", function()
             assert.are.equal(100, r.hi) -- nothing bounded it from above yet
         end)
 
+        -- L2019 (1): a roll under half a proc (Unbridled Wrath below 5/5: 0.238 at 2/5, the top a whole 1) has a spread
+        -- over its mean; a gain never takes rage away, so its floor gains none and loses none
+        it("never lowers the floor by a gain whose spread is over its amount (I.ResourceGainSpread)", function()
+            local R = I.res
+            R.est0[1], R.lo0[1], R.hi0[1] = 12, 10, 20
+            I.ResourceGainSpread(1, 0.238, 0.762, 5, Obs.CastSuccess)
+            local r = VS.Power(fs.RAGE, 5)
+            within(10, r.lo)
+            within(12.238, r.est)
+            within(21, r.hi)
+        end)
+
         it("dates an avoided cast's refund at the cast: a short answer since bounds it (I.Refund)", function()
             local R = I.res
             R.est0[1], R.lo0[1], R.hi0[1] = 12, 10, 20
@@ -680,6 +804,20 @@ describe("resources", function()
             obs(Obs.Usable, 5.4, A, 1, 0)
             I.Fold(5.4, false)
             assert.are.equal(10, VS.Power(fs.RAGE, 5.4).lo)
+        end)
+
+        -- (L1828, Fury L60 readyShort 4 -> 5) a yes over a rage top is a swing's rage its row has not booked yet, not an
+        -- unseen gain: the jump rule (no regen slack on a swing slot) marked it, and the pin windows it voided moved the
+        -- swing scale
+        it("marks no jump on a swing-paid slot: a yes over the top keeps the pin window", function()
+            local R = I.res
+            obs(Obs.Usable, 5, I.ab.bySpell[fs.SPENDER_A], 0, 1) -- short of 10: the top 9.99
+            I.Fold(5, false)
+            R.pinValid[1] = true
+            obs(Obs.Usable, 5.5, I.ab.bySpell[fs.SPENDER_B], 1, 0) -- the first answer at 15: over the top
+            I.Fold(5.5, false)
+            assert.is_true(VS.Power(fs.RAGE, 5.5).lo >= 15 - 1e-9) -- still at least its cost
+            assert.are.same({ true, false }, { R.pinValid[1], R.jumpT[1] > 0 })
         end)
 
         it("moves a short answer's cap on a refund by what the slot gained since that answer", function()
@@ -915,7 +1053,26 @@ describe("resources", function()
             I.Fold(23.5, false)
             obs(Obs.Read, 24, 1, v, I.ReadOf.Resource) -- the next instant's first pin closes the window at 23.5
             I.Fold(24, false)
-            within(1 + I.ALPHA * (v / 13.5 / per - 1), I.res.scale[1])
+            within(1 + I.ALPHA * (v / 45 - 1), I.res.scale[1]) -- per booked step (L1992): five landed steps of 9
+        end)
+
+        -- (L2011 (4)) the boot spread is the scale's deviation before any window: one window's ratio moves it by alpha,
+        -- it does not replace it (a deviation booted at 0 left alpha x |ratio - scale|, 0.1 -> ~0.03 on the first close)
+        it("keeps the boot spread's weight through the swing scale's first window", function()
+            obs(Obs.Read, 10, 1, 0, I.ReadOf.Resource)
+            for k = 0, 4 do
+                obs(Obs.Swing, 10.5 + 2.6 * k, 1, 2.6, 4)
+                obs(Obs.Swing, 10.5 + 2.6 * k, 1, 0, 1)
+            end
+            I.Fold(21, false)
+            local v = 45 * 1.05 -- five landed steps of 9, 5% over the model
+            obs(Obs.Read, 23.5, 1, v, I.ReadOf.Resource)
+            I.Fold(23.5, false)
+            obs(Obs.Read, 24, 1, v, I.ReadOf.Resource)
+            I.Fold(24, false)
+            local s = 1 + I.ALPHA * 0.05
+            within(s, I.res.scale[1])
+            within(I.REGEN_SPREAD + I.ALPHA * (math.abs(1.05 - s) - I.REGEN_SPREAD), I.res.spread[1])
         end)
 
         it(
@@ -1015,6 +1172,162 @@ describe("resources", function()
             assert.are.same({ 1, 0, 0 }, { I.res.scale[1], I.res.swAccT[1], I.res.swAccG[1] })
         end)
 
+        -- (L1992, owner L1947 + L1969) a world whose landed swing pays exactly the model's 9: a landed swing's floor step
+        -- (value x (scale - spread)) never above 9 and its top step (value x (scale + spread)) never under it, whatever
+        -- else the hand did. Exact reads, so every window's gain is the truth: any lift is the scale's reference.
+        describe("on a fixed-step world (L1992)", function()
+            -- 40 swings 2.6 s apart from t 12.6; `avoided(k)` swings land nothing (settled as a dodge), `held(k)` ones are
+            -- a swing an on-next-swing strike took (no white step) inside an interval held out by a known gain of 5. An
+            -- exact read 0.1 s after each swing (the flip a swing's rage causes, before its credit's row, ~0.35 s on)
+            -- and 1.3 s after it; each landed credit folds after the first read. Returns the worst floor and top factors.
+            local function chain(avoided, held)
+                local R, truth, worstLo, worstHi = I.res, 0, -math.huge, math.huge
+                local function check()
+                    local s, sp = R.scale[1], R.spread[1]
+                    worstLo = math.max(worstLo, s - sp)
+                    worstHi = math.min(worstHi, s + sp)
+                end
+                obs(Obs.Read, 10, 1, 0, I.ReadOf.Resource)
+                I.Fold(10, false)
+                for k = 1, 40 do
+                    local t = 10 + 2.6 * k
+                    obs(Obs.Swing, t, 1, 2.6, 4)
+                    I.Fold(t, false)
+                    local landed = not avoided(k) and not held(k)
+                    if landed then
+                        truth = truth + 9
+                    elseif held(k) then
+                        I.ResourceShift(1, 5, t, Obs.CastSuccess)
+                        truth = truth + 5
+                    end
+                    obs(Obs.Read, t + 0.1, 1, truth, I.ReadOf.Resource)
+                    I.Fold(t + 0.1, false)
+                    check()
+                    if landed then
+                        obs(Obs.Swing, t, 1, 0, 1)
+                        obs(Obs.SwingSettled, t + 0.45, 1, t, I.HitKind.WOUND)
+                    elseif avoided(k) then
+                        obs(Obs.SwingSettled, t + 0.45, 1, t, I.HitKind.DODGE)
+                    end
+                    I.Fold(t + 0.45, false)
+                    check()
+                    obs(Obs.Read, t + 1.3, 1, truth, I.ReadOf.Resource)
+                    I.Fold(t + 1.3, false)
+                    check()
+                end
+                assert.is_true(R.regen[1].last.modelled.t > 10, "no window closed") -- the chain measured
+                return worstLo, worstHi
+            end
+
+            it("keeps the floor and top steps around the true step with a quarter of the swings avoided", function()
+                local lo, hi = chain(function(k)
+                    return k % 4 == 0
+                end, function()
+                    return false
+                end)
+                assert.is_true(lo <= 1 + 1e-9, ("floor factor %.4f over the true step"):format(lo))
+                assert.is_true(hi >= 1 - 1e-9, ("top factor %.4f under the true step"):format(hi))
+            end)
+
+            -- (L1992 hull) a scale that reads off the declared step (source C: usable pins are bracket middles) still
+            -- leaves the declared step inside the range: a landed swing's floor step at most value x 1, its top step at
+            -- least value x 1, and the regen's lo / hi around the declared rate.
+            local function hull(s, sp)
+                local R = I.res
+                R.scale[1], R.spread[1] = s, sp
+                R.est0[1], R.lo0[1], R.hi0[1] = 20, 20, 20
+                obs(Obs.Swing, 10.5, 1, 2.6, 4)
+                obs(Obs.Swing, 10.5, 1, 0, 1)
+                I.Fold(11, false)
+                local v, w, per = I.SwingValue(1, 1), I.SwingWidth(1, 1), I.SwingPerSecond(1)
+                local fl, fh = math.min(s - sp, 1), math.max(s + sp, 1)
+                within(20 + (v - w) * fl, R.lo0[1], 1e-9)
+                within(20 + (v + w) * fh, R.hi0[1], 1e-9)
+                local g = VS.Regen(fs.RAGE, 11)
+                within(per * fl, g.lo, 1e-9)
+                within(per * fh, g.hi, 1e-9)
+            end
+
+            it("keeps a landed swing's floor step at most the declared step when the scale reads high", function()
+                hull(1.2, 0.05)
+            end)
+
+            it("keeps a landed swing's top step at least the declared step when the scale reads low", function()
+                hull(0.8, 0.05)
+            end)
+
+            it("books a landed step whose row is heard after the pin into the window that holds its swing", function()
+                local R = I.res
+                obs(Obs.Read, 10, 1, 0, I.ReadOf.Resource)
+                obs(Obs.Swing, 10.5, 1, 2.6, 4)
+                obs(Obs.Read, 10.6, 1, 9, I.ReadOf.Resource) -- the flip its rage caused, before its row
+                I.Fold(10.6, false)
+                assert.are.same({ 0, 9 }, { R.swAccV[1], R.swAccG[1] })
+                obs(Obs.Swing, 10.5, 1, 0, 1)
+                I.Fold(11, false)
+                assert.are.equal(9, R.swAccV[1])
+            end)
+
+            it("books an assumed share and its confirmation's rest: one whole step", function()
+                local R = I.res
+                obs(Obs.Read, 10, 1, 0, I.ReadOf.Resource)
+                obs(Obs.Swing, 10.5, 1, 2.6, 4)
+                obs(Obs.Swing, 10.5, 1, 2, 5) -- record 2 assumed at the hit rate's share
+                obs(Obs.Swing, 10.5, 1, 2, 7) -- and confirmed
+                obs(Obs.Read, 11, 1, 9, I.ReadOf.Resource)
+                I.Fold(11, false)
+                within(9, R.swAccV[1], 1e-9)
+            end)
+
+            it("closes no window while a swing inside it has no outcome yet", function()
+                local R = I.res
+                obs(Obs.Read, 10, 1, 0, I.ReadOf.Resource)
+                I.Fold(10, false)
+                for k = 1, 5 do
+                    local t = 10 + 2.6 * k
+                    obs(Obs.Swing, t, 1, 2.6, 4)
+                    obs(Obs.Swing, t, 1, 0, 1)
+                end
+                obs(Obs.Swing, 25.6, 1, 2.6, 4) -- a sixth swing, its row still out at the next two pins
+                obs(Obs.Read, 25.7, 1, 6 * 10.8, I.ReadOf.Resource) -- 20% over the model
+                I.Fold(25.7, false)
+                obs(Obs.Read, 26, 1, 6 * 10.8, I.ReadOf.Resource)
+                I.Fold(26, false)
+                assert.are.equal(1, R.scale[1]) -- the window ends at 25.7 and holds the sixth swing: no close
+                obs(Obs.Swing, 25.6, 1, 0, 1)
+                I.Fold(26.1, false)
+                obs(Obs.Read, 26.5, 1, 6 * 10.8, I.ReadOf.Resource)
+                I.Fold(26.5, false)
+                within(1 + I.ALPHA * (6 * 10.8 / 54 - 1), R.scale[1]) -- six booked steps of 9, the truth's 10.8 each
+            end)
+
+            it("drops the window and holds the open interval out when a credit is taken back", function()
+                local R = I.res
+                obs(Obs.Read, 10, 1, 0, I.ReadOf.Resource)
+                obs(Obs.Swing, 10.5, 1, 2.6, 4)
+                obs(Obs.Swing, 10.5, 1, 1, 1) -- record 1 credited
+                obs(Obs.Read, 11, 1, 9, I.ReadOf.Resource)
+                I.Fold(11, false)
+                assert.is_true(R.swAccT[1] > 0)
+                obs(Obs.Swing, 11.2, 1, 1, 6) -- taken back
+                I.Fold(11.2, false)
+                assert.are.same({ 0, 0, 0, true }, { R.swAccG[1], R.swAccT[1], R.swAccV[1], R.pinOwn[1] })
+            end)
+
+            it(
+                "keeps them there when the swings an on-next-swing strike took are held out with a known gain",
+                function()
+                    local lo, hi = chain(function()
+                        return false
+                    end, function(k)
+                        return k % 3 == 0
+                    end)
+                    assert.is_true(lo <= 1 + 1e-9, ("floor factor %.4f over the true step"):format(lo))
+                    assert.is_true(hi >= 1 - 1e-9, ("top factor %.4f under the true step"):format(hi))
+                end
+            )
+        end)
+
         describe("a white crit (Swing c = 3 after the landed swing)", function()
             local function crits(crit)
                 local def = fs.def(fs.new(9))
@@ -1033,7 +1346,7 @@ describe("resources", function()
                 I.Fold(7.6, false)
                 local r = VS.Power(fs.RAGE, 7.6)
                 within(2 * 9 * 1.2 + 7, r.est)
-                within(2 * 9 * (1.2 - I.REGEN_SPREAD) + 7, r.lo)
+                within(2 * 9 * math.min(1.2 - I.REGEN_SPREAD, 1) + 7, r.lo) -- the floor's factor at most 1 (L1992 hull)
             end)
 
             it("loses the bonus above the cap", function()
@@ -1064,6 +1377,25 @@ describe("resources", function()
                 within(landed[2], confirmed[2])
             end)
 
+            -- (L1969, L1992 round 4) a crit's possible proc (`critMay`: a chance under 1, the Guardian's Primal Fury at
+            -- 1/2) is in the top, never in the floor or the estimate: the range holds the truth either way
+            it("lets the top allow a crit's possible proc (`critMay`), the floor and the estimate never", function()
+                local function crit(may)
+                    crits(7)
+                    I.res.swingCritMay[1] = may
+                    I.res.hi0[1] = 0 -- the top from 0 too (it starts at the maximum)
+                    obs(Obs.Swing, 7.6, 1, 2.6, 1)
+                    obs(Obs.Swing, 7.6, 1, 0, 3)
+                    I.Fold(7.6, false)
+                    local r = VS.Power(fs.RAGE, 7.6)
+                    return r.lo, r.est, r.hi
+                end
+                local lo0, est0, hi0 = crit(0)
+                local lo, est, hi = crit(5)
+                assert.are.same({ lo0, est0 }, { lo, est })
+                within(hi0 + 5, hi)
+            end)
+
             it("changes nothing for a swing entry without `crit`", function()
                 crits(nil)
                 obs(Obs.Swing, 5, 1, 2.6, 1)
@@ -1092,13 +1424,13 @@ describe("resources", function()
                 I.Fold(5, false)
                 local r = VS.Power(fs.RAGE, 5)
                 within(9 * 1.2, r.est)
-                within(7 * (1.2 - sp), r.lo)
+                within(7 * math.min(1.2 - sp, 1), r.lo) -- the floor's factor at most 1 (L1992 hull)
                 within(11 * (1.2 + sp), r.hi)
                 obs(Obs.Swing, 5.5, 2, 2.6, 1) -- the off hand: its own width
                 I.Fold(5.5, false)
                 r = VS.Power(fs.RAGE, 5.5)
                 within((9 + 4.5) * 1.2, r.est)
-                within((7 + 3.5) * (1.2 - sp), r.lo)
+                within((7 + 3.5) * math.min(1.2 - sp, 1), r.lo)
             end)
 
             it("lifts lo by the step without the width when a provider's assumed hit is confirmed", function()
@@ -1109,7 +1441,7 @@ describe("resources", function()
                 assert.are.equal(0, R.lo0[1])
                 obs(Obs.Swing, 5, 1, 3, 7) -- its row
                 I.Fold(5.1, false)
-                within(7 * (1.2 - sp), R.lo0[1])
+                within(7 * math.min(1.2 - sp, 1), R.lo0[1])
                 within(9 * 1.2, R.est0[1])
             end)
 
@@ -1144,6 +1476,46 @@ describe("resources", function()
                 assert.is_true(R.lo0[1] <= 10 + I.EPS, "lo " .. R.lo0[1]) -- the rung, not 6 + 7 x 0.98
             end)
 
+            -- L2019 (6), review m1: "what the other hand alone may have paid" is an upper bound: the top factor, its
+            -- crit and the crit's possible proc, never the floor factor
+            it(
+                "bounds the other hand's pay by its top step (top factor, crit, critMay) before a yes shows a hand",
+                function()
+                    -- floor 4, spread 0.1: the off hand (4.5 +- 1) alone may have paid 5.5 x 1.1 = 6.05, so a yes at 10 (6
+                    -- over the floor) does not show the main hand (its low step 7 x 0.9 would lift lo to 10.3)
+                    widths(2, 1)
+                    local R, A = I.res, I.ab.bySpell[fs.SPENDER_A]
+                    R.scale[1], R.spread[1] = 1, 0.1
+                    R.est0[1], R.lo0[1], R.hi0[1] = 4, 4, 30
+                    obs(Obs.Swing, 4.8, 2, 1.8, 4)
+                    obs(Obs.Swing, 5.1, 1, 2.6, 4)
+                    I.Fold(5.1, false)
+                    obs(Obs.Usable, 5.3, A, 1, 0)
+                    I.Fold(5.3, false)
+                    assert.is_true(R.lo0[1] <= 10 + I.EPS, "lo " .. R.lo0[1]) -- the rung, not 4 + 7 x 0.9
+                end
+            )
+
+            it("counts the other hand's crit and its possible proc in what it alone may have paid", function()
+                -- no spread; off hand 4.5 +- 1, crit 4.5, critMay 2: alone up to 5.5 + 6.5 = 12 over the floor 4, so
+                -- a yes at 10 (6 over it) shows no main-hand swing: lo is the rung 10, not 4 + 7
+                local def = fs.def(fs.new(9))
+                local d = def.resources[1]
+                d.swingWidth, d.swingOff, d.swingOffWidth, d.swingOffCrit, d.swingOffCritMay = 2, 4.5, 1, 4.5, 2
+                boot(def)
+                local R, A = I.res, I.ab.bySpell[fs.SPENDER_A]
+                R.scale[1], R.spread[1] = 1, 0
+                R.est0[1], R.lo0[1], R.hi0[1] = 4, 4, 40
+                obs(Obs.Swing, 4.8, 2, 1.8, 4)
+                obs(Obs.Swing, 5.1, 1, 2.6, 4)
+                I.Fold(5.1, false)
+                obs(Obs.Usable, 5.3, A, 1, 0)
+                I.Fold(5.3, false)
+                assert.is_true(R.lo0[1] <= 10 + I.EPS, "lo " .. R.lo0[1])
+            end)
+
+            -- the top holds the most that one swing may have paid (its width; L1969, L1992 round 4), the midpoint
+            -- stays on the value step
             it("pins a swing's crossing to one value step, measured at its midpoint: no width (review M1)", function()
                 widths(2)
                 local R, A = I.res, I.ab.bySpell[fs.SPENDER_A]
@@ -1153,10 +1525,35 @@ describe("resources", function()
                 I.Fold(10, false)
                 obs(Obs.Usable, 11, A, 1, 0) -- usable at the same cost, no gain of ours: a swing crossed it
                 I.Fold(11, false)
-                local step = 9 * (1 + R.spread[1])
+                local fh = 1 + R.spread[1]
+                local step = 9 * fh
                 within(10, R.lo0[1])
-                within(10 + step, R.hi0[1])
+                within(10 + (9 + 2) * fh, R.hi0[1])
                 within(10 + step / 2, R.pinV[1])
+            end)
+
+            -- (L1969, L1992 round 4) the swing that crossed is not heard yet: it may have been a crit with its proc, so
+            -- the top allows the largest hand's whole possible step; the floor, the estimate and the midpoint (the
+            -- scale's measurement) stay on the value step
+            it("lets a crossing pin's top hold the width, crit and crit proc, nothing else", function()
+                local function cross(crit, may)
+                    widths(2, 1)
+                    local R, A = I.res, I.ab.bySpell[fs.SPENDER_A]
+                    R.swingCrit[1], R.swingCritMay[1], R.swingOffCrit[1] = crit, may, 3
+                    R.scale[1] = 1
+                    R.est0[1], R.lo0[1], R.hi0[1] = 5, 5, 20
+                    obs(Obs.Usable, 10, A, 0, 1) -- short of 10
+                    I.Fold(10, false)
+                    obs(Obs.Usable, 11, A, 1, 0)
+                    I.Fold(11, false)
+                    return R.lo0[1], R.est0[1], R.pinV[1], R.hi0[1]
+                end
+                local lo0, est0, v0, hi0 = cross(0, 0)
+                local lo, est, v, hi = cross(7, 5)
+                assert.are.same({ lo0, est0, v0 }, { lo, est, v })
+                local fh = 1 + I.res.spread[1]
+                within(10 + (9 + 2) * fh, hi0)
+                within(10 + (9 + 2) * fh + 7 + 5, hi) -- the main hand's, over the off hand's (4.5 + 1) x fh + 3
             end)
 
             it("changes nothing for a swing entry without `width`", function()
@@ -1164,7 +1561,7 @@ describe("resources", function()
                 obs(Obs.Swing, 5, 1, 2.6, 1)
                 I.Fold(5, false)
                 local r = VS.Power(fs.RAGE, 5)
-                within(9 * (1.2 - I.res.spread[1]), r.lo)
+                within(9 * math.min(1.2 - I.res.spread[1], 1), r.lo)
                 within(9 * (1.2 + I.res.spread[1]), r.hi)
             end)
         end)
@@ -4023,7 +4420,9 @@ describe("resource bands (lane B4)", function()
                 },
                 { key = "nuke", spend = 100 },
                 { key = "smash", spend = 60 },
-                { key = "jab", spend = 30, refundOnAvoid = 0.8 },
+                -- startsCombat: a ticket (expects "instant") as every pack's refundable strike; one with expects none
+                -- has no avoid row to name it (L1848)
+                { key = "jab", spend = 30, refundOnAvoid = 0.8, startsCombat = true },
                 { key = "bane", spend = 658.8 },
             },
             abilityIds = { { 1001 }, { 1002 }, { 1003 }, { 1004 }, { 1005 }, { 1006 }, { 1007 }, { 1008 } },

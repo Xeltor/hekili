@@ -37,6 +37,7 @@ local OPTIONS = {
     cycle_targets = "cycle_targets", -- the target-swap modifiers (Recommend Target Swaps): numbers
     max_cycle_targets = "max_cycle_targets",
     other_target = "other_target",
+    cycle_aura = "cycle_aura", -- a swap line's key aura (lane FMT): an aura key
     focus = "focus",
     display_below = "display_below",
     display_target_below = "display_target_below",
@@ -60,6 +61,7 @@ local VERBATIM = {
     label_if = true,
     icon = true,
     icon_if = true,
+    cycle_aura = true,
     value = true,
     mode = true,
     interrupt_if = true,
@@ -84,7 +86,7 @@ end
 
 -- SimC-style lines into their lists and entries:
 -- actions[.list](=|+=/)action[,name=list][,buff_name=aura][,use_off_gcd=N][,cycle_targets=N][,max_cycle_targets=N]
--- [,other_target=N][,focus=N][,label=text][,label_if=cond][,icon=texture file id or path][,icon_if=cond]
+-- [,other_target=N][,cycle_aura=aura][,focus=N][,label=text][,label_if=cond][,icon=texture file id or path][,icon_if=cond]
 -- [,interrupt_if=cond (no comma: options split at every comma)][,if=criteria];
 -- variable,name=var[,pure=1],value=expression (CN25: a translated wowsims variable; pure=1: read in place);
 -- focus is a tier, 1 highest; buff_name is cancel_buff's aura.
@@ -195,6 +197,7 @@ local function text(e)
         .. (e.cycle_targets and ",cycle_targets=" .. e.cycle_targets or "")
         .. (e.max_cycle_targets and ",max_cycle_targets=" .. e.max_cycle_targets or "")
         .. (e.other_target and ",other_target=" .. e.other_target or "")
+        .. (e.cycle_aura and ",cycle_aura=" .. e.cycle_aura or "")
         .. (e.focus and ",focus=" .. e.focus or "")
         .. (playerCue and ",display_below=" .. playerCue or "")
         .. (e.display_target_below and ",display_target_below=" .. e.display_target_below or "")

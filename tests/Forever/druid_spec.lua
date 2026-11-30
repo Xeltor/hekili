@@ -424,9 +424,10 @@ describe("Forever Druid", function()
                     "challenging_roar",
                     "enrage",
                     "frenzied_regeneration",
-                    "feral_charge",
                 },
             }
+            -- Feral Charge: a choice (usable in Cat Form too), so no form proof may name it (L2037)
+            assert.are.equal("function", type(a.feral_charge.form))
             for gate, keys in pairs(gates) do
                 for _, k in ipairs(keys) do
                     assert.are.same({ gate, nil }, { gate:match("_form$") and a[k].form or a[k].buff, a[k].nobuff }, k)
@@ -1187,7 +1188,8 @@ describe("Forever Druid", function()
             n = n + 1
         end
         local roar = w.settings.maintain_demoralizing_roar
-        assert.are.same({ 5, false, false, true }, { n, w.settings.behind.default, roar.default, roar.option.sim })
+        assert.are.same({ 23, false, false }, { n, w.settings.behind.default, roar.default }) -- 18 generated (SET-D)
+        assert.is_nil(roar.option.sim) -- the harness turns it on itself (tests/Forever/helpers/harness_settings.lua)
         -- L1808: the recorder keeps the first default, Balance's own Barkskin 50 (Guardian's and Feral's bear line 60
         -- is registered after it, on those specs: tests/Forever/defensive_settings_spec.lua reads each spec's)
         assert.are.same({ 50, 25, 50 }, {
@@ -1876,7 +1878,7 @@ describe("Forever Druid Movement (R8)", function()
         assert.matches("feral_prowling&%(!action%.ravage%.known|action%.ravage%.disabled%)", table.remove(shred, 1))
         assert.matches("!feral_damage_enemy%)|feral_behind", shred[1])
         assert.matches("feral_behind&%(!action%.claw%.known|action%.claw%.disabled%)", table.remove(shred))
-        assert.are.equal(2, #shred)
+        assert.are.equal(3, #shred)
         for _, l in ipairs(shred) do
             assert.matches("&%(toggle%.movement&target%.outside5|target%.within5%)$", l)
         end
@@ -1886,12 +1888,12 @@ describe("Forever Druid Movement (R8)", function()
         assert.are.equal("shred", far(true))
     end)
 
-    -- Guardian's Maul (off the GCD, rage full). re-pin ab0f00e4fc (wowsims #1087): one flat list; its Maul line carries
-    -- the gate; the leveling Maul follows it when Primal Bite is untrained or disabled.
+    -- Guardian leads with its threat Maul, then the translated sustained and learned-spell fallback lines.
     it("OFF hides Guardian's Maul outside 5 yd and shows it inside", function()
         local g = "Guardian (wowsims.com)"
         local maul = lines("maul", g)
-        assert.are.equal(2, #maul)
+        assert.are.equal(3, #maul)
+        assert.are.equal("actions+=/maul,use_off_gcd=1,focus=2,if=feral_threat_maul", table.remove(maul, 1))
         assert.matches(
             "&%(%(toggle%.movement&target%.outside5|target%.within5%)|feral_group_enemy&feral_spell_range%)$",
             maul[1]
@@ -2127,7 +2129,7 @@ describe("Forever Druid Claw vs Shred (L602)", function()
             end
         end
         H.Hekili.DB.profile.packs[PACK].lists = { precombat = {}, default = list }
-        H.Hekili.DB.profile.specs[dlw.Feral.SPEC].settings.behind = o.behind or false
+        assert.is_true(H.ns.SetSpecSetting(dlw.Feral.SPEC, "behind", o.behind or false))
         H.Hekili:LoadScripts()
         H.Fire("PLAYER_REGEN_DISABLED")
         local VS = H.ns.VirtualState
@@ -2145,7 +2147,12 @@ describe("Forever Druid Claw vs Shred (L602)", function()
 
     -- two adjacent Claw lines (since e4ef929e54), one recipe condition (the OR of wowsims's two, the second guarded)
     it("guards every Shred line, and the Claw lines, by position, the talent and Clearcasting", function()
-        local shred, claw = lines("shred"), lines("claw")
+        local shred, claw = lines("shred"), {}
+        for _, l in ipairs(lines("claw")) do -- wowsims's Claw lines (lane FMT's swap line has its own terms)
+            if not l:find("other_target=", 1, true) then
+                claw[#claw + 1] = l
+            end
+        end
         assert.matches("feral_prowling&%(!action%.ravage%.known|action%.ravage%.disabled%)", table.remove(shred, 1))
         assert.matches(
             "feral_damage_enemy%)&feral_behind&%(!action%.claw%.known|action%.claw%.disabled%)",
@@ -2154,13 +2161,14 @@ describe("Forever Druid Claw vs Shred (L602)", function()
         assert.matches("feral_damage_enemy&!feral_behind%)&feral_spell_range", table.remove(claw))
         local S = "(settings.behind|!target.is_targeting_player)&(talent.improved_shred.rank>=2|buff.clearcasting.up)"
         local C = "(!settings.behind&target.is_targeting_player|talent.improved_shred.rank<2&!buff.clearcasting.up)"
-        assert.are.equal(2, #shred)
+        assert.are.equal(3, #shred) -- wowsims's two and lane FMT's swap line, which carries the guard too
         for _, l in ipairs(shred) do
             assert.is_truthy(l:find(S, 1, true), l)
         end
         assert.are.equal(2, #claw)
         assert.are.equal(claw[1], claw[2])
         assert.is_truthy(claw[1]:find(C, 1, true), claw[1])
+        assert.is_truthy(claw[1]:find("variable.v_midfight_bite_is_worthwhile", 1, true))
         assert.is_nil(claw[1]:find("action.shred.ready", 1, true))
         assert.is_nil(claw[1]:find("action.shred.cost", 1, true))
     end)

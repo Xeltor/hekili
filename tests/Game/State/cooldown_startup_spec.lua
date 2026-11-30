@@ -53,6 +53,26 @@ describe("cooldown flags at startup", function()
         end
     end)
 
+    it("seeds an already held cooldown and runs its full length from release", function()
+        local VS, I, _, ctl = setup(false)
+        local id = fs.SPENDER_C_R2
+        ctl.cooldown[id].isEnabled = false
+        ctl.cooldown[id].isActive = false
+        drain(I, ctl.now)
+        assert.are.equal(70, VS.Cooldown(id, ctl.now).est)
+
+        ctl.now = 30
+        drain(I, ctl.now)
+        assert.are.equal(90, VS.Cooldown(id, ctl.now).est)
+
+        ctl.now = 40
+        ctl.cooldown[id].isEnabled = true
+        ctl.cooldown[id].isActive = true
+        ctl.Fire("SPELL_UPDATE_COOLDOWN")
+        drain(I, ctl.now)
+        assert.are.equal(100, VS.Cooldown(id, ctl.now).est)
+    end)
+
     it("seeds cooldowns again after a tracked-set rebuild", function()
         local VS, I, _, ctl, h = setup(false)
         drain(I, ctl.now)

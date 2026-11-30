@@ -72,14 +72,11 @@ return require("tools.wowsims.feral_pve")({
     condition = {
         -- owner deviation R69 (header): no Prowl cancel line; Prowl ends when Ravage lands or the player attacks
         cancel_buff = false,
-        -- Claw vs Shred (header): wowsims's two adjacent Claw lines (rule 7 keys a condition by action, so both take
-        -- this one: adjacent lines of one action are their conditions' OR, so it is `(A)|(B)`): A, the Claw builder of
-        -- a build without Shredding Attacks, as generated; B, "Claw can replace Shred" (the APL variable, inlined here)
-        -- with `!action.shred.ready` -> the cases the Shred guard refuses and `energy.lo>=action.shred.cost` ->
-        -- `energy.lo>=action.claw.cost`, then the line's own `energy.lo>=action.claw.cost`; the rest as generated
-        -- (re-derive both on a re-pin: translate with this key removed, take the first Claw line's condition and the
-        -- `v_claw_can_replace_shred` value, each without the movement gate)
-        claw = "(((!action.cat_form.known|buff.cat_form.up)&!talent.improved_shred.enabled&energy.lo>=action.claw.cost&variable.v_paid_builder_fits_the_energy_pool))|((((!action.cat_form.known|buff.cat_form.up)&(!action.shred.known|(!settings.behind&target.is_targeting_player|talent.improved_shred.rank<2&!buff.clearcasting.up))&(!action.shred.known|energy.lo>=action.claw.cost)&(buff.clearcasting.up|!(((!action.cat_form.known|buff.cat_form.up)&talent.predatory_discipline.enabled&((talent.primal_fury.enabled&combo_points.current>=4)|(!talent.primal_fury.enabled&combo_points.current>=5))&((talent.primal_fury.enabled&(!action.rip.known|debuff.rip.remains>=3))|(!talent.primal_fury.enabled&(((!talent.improved_shred.enabled&!(!talent.primal_fury.enabled&!talent.improved_shred.enabled&talent.predatory_discipline.enabled&talent.shifting_power.enabled&buff.idol_of_ferocity.up)&(time+fight_remains)<=60)&(!action.rip.known|debuff.rip.remains>=2))|(!(!talent.improved_shred.enabled&!(!talent.primal_fury.enabled&!talent.improved_shred.enabled&talent.predatory_discipline.enabled&talent.shifting_power.enabled&buff.idol_of_ferocity.up)&(time+fight_remains)<=60)&(!action.rip.known|debuff.rip.remains>=4))))))&!((buff.clearcasting.up&energy.lo>=45)|(!buff.clearcasting.up&(energy.lo>=75|((combo_points.current>=5|(talent.primal_fury.rank>=2&!talent.improved_shred.enabled))&energy.lo>=60)))))))&energy.lo>=action.claw.cost))",
+        -- Use the generated Bite variable so changing its settings moves both Bite and the Claw fallback.
+        claw = "(((!action.cat_form.known|buff.cat_form.up)&!talent.improved_shred.enabled&energy.lo>=action.claw.cost"
+            .. "&variable.v_paid_builder_fits_the_energy_pool)|((!action.cat_form.known|buff.cat_form.up)"
+            .. "&(!action.shred.known|(!settings.behind&target.is_targeting_player|talent.improved_shred.rank<2&!buff.clearcasting.up))"
+            .. "&(buff.clearcasting.up|!variable.v_midfight_bite_is_worthwhile)&energy.lo>=action.claw.cost))",
     },
     guard = {
         -- R69 too: Faerie Fire (wowsims's line above Ravage) breaks Prowl, so it waits while Prowl is up
@@ -97,10 +94,42 @@ return require("tools.wowsims.feral_pve")({
         rake = 2,
     },
     leveling = {},
+    -- extra (L1808, owner "Setting per line"; content outside wowsims's model, which never casts it): Barkskin at or below
+    -- 50%, each the def-int-beyond-wowsims review's default and a per-spec setting, shown in the Defensives display
+    -- only while the player's health is read (rule 23). The Healthstone and healing potion lines come from the shared
+    -- settings (rule 25).
+    -- Lane FMT (owner 2026-11-29; content beyond wowsims, whose Feral list never swaps): bleeds spread to other enemies,
+    -- only with Recommend Target Swaps on and 2+ enemies (`other_target=1`: never the current target), each just before
+    -- the filler Shred/Claw, at 0 combo points on the current target (a builder elsewhere would throw them away: the
+    -- research sim's rk row, -4 to -8%). Under an armed swap `target.time_to_die` is the fight's (fmt-research.md: the
+    -- sim's ">6 s left" and ">16 s left" guards). Option A: Rake another enemy lacking our Rake. Option B: build on an
+    -- enemy lacking our Rip while ours carries it (`cycle_aura=rip`), the filler builder the list would pick there at 0
+    -- points (its pooling variable is true at 0 points); its Rip then follows from the list's own Rip line.
+    -- `target.ttd_known` (owner 2026-11-30, L2090; under an armed swap the fight's: fight_remains_known): no swap while
+    -- the fight has no time-to-die estimate (it lost 5.7% there on mixed pulls). Field Rake stays on the separate
+    -- engagement and range checks in feral_pve.lua.
     extra = {
         {
             first = true,
             line = "barkskin,if=health.known&health.readable&health.pct<=settings.barkskin_cat_health&buff.barkskin.down",
+        },
+        {
+            before = "shred",
+            translated = true,
+            last = true,
+            line = "rake,other_target=1,if=feral_sustained&!feral_prowling&(!action.cat_form.known|buff.cat_form.up)&combo_points.current=0&target.ttd_known&target.time_to_die>6&(toggle.movement&target.outside5|target.within5)",
+        },
+        {
+            before = "shred",
+            translated = true,
+            last = true,
+            line = "shred,other_target=1,cycle_aura=rip,if=feral_sustained&!feral_prowling&(!action.cat_form.known|buff.cat_form.up)&combo_points.current=0&target.ttd_known&target.time_to_die>16&talent.improved_shred.enabled&energy.lo>=action.shred.cost&(settings.behind|!target.is_targeting_player)&(talent.improved_shred.rank>=2|buff.clearcasting.up)&(toggle.movement&target.outside5|target.within5)",
+        },
+        {
+            before = "shred",
+            translated = true,
+            last = true,
+            line = "claw,other_target=1,cycle_aura=rip,if=feral_sustained&!feral_prowling&(!action.cat_form.known|buff.cat_form.up)&combo_points.current=0&target.ttd_known&target.time_to_die>16&energy.lo>=action.claw.cost&(!talent.improved_shred.enabled|!action.shred.known|!settings.behind&target.is_targeting_player|talent.improved_shred.rank<2&!buff.clearcasting.up)&(toggle.movement&target.outside5|target.within5)",
         },
     },
     settings = {

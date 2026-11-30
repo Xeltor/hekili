@@ -500,7 +500,12 @@ M.READY = {
     -- moves no row (the same rows on the flip alone)
     -- { 0.23, 6 } -> { 0.25, 5 } (the harness models a full client frame per event time (L1793)): scorch 170.10 late 0.22 -> in:cost 0.17 (lo -5.3 -> -4.2), 174.80
     -- 0.28 -> 0.25 (lo -5.4 -> -4.9): the cost-crossing edge closer; one real row fewer, the median of the five up
-    mage_fire = { 0.25, 5 }, -- 0.250, 5
+    -- { 0.25, 5 } -> { 0.26, 7 } (RES-1, L1828 jump rule; NOJUMP scratch = base): the Scorch crit at 115.71 pays a random
+    -- +200 (450554, unmodelled, owner L1397) the belief cannot see; the yes at 117.31 (top 81, cost 150) is a jump, as
+    -- 139.61 (top 172, cost 364) after the 138.01 one, so their pin windows learn no regen from those gains
+    -- (no-optimistic-proc-modelling); the dry-pool scorch crossings at
+    -- 142.0-174.8 come 0.06-0.08 s later (lo 1-2 more under), two of them late: 7 real, median 0.260
+    mage_fire = { 0.26, 7 }, -- 0.260, 7
     -- { 0.38, 31 } -> { 0.42, 9 } re-pin e2842f0a78: cost class (gap BQ), scorch 6 (max 1.39)
     -- { 0.42, 9 } -> { 1.51, 3 }: three late cost rows on the new log's dry pool (lo under the truth at the cost):
     -- frostfire_bolt 112.80 0.23 (lo -7.1, gap BQ), scorch 118.00 2.51 (lo -41.9 at Scorch's 150; traced, 0.9 measure
@@ -651,7 +656,11 @@ M.READY = {
     -- 20750, distance 20, 180 s / 1 target) and its list (Fire Nova above Elemental Mastery, Chain Lightning `mana.pct_lo>40`
     -- only): 98 decisions, 3 real, all late lightning_bolt: 115.94 and 120.40 the cost class (lo 1.9 and 2.0 under the
     -- truth, as 104.93 at the old pin), 176.89 the fight's end as before; median 1.490
-    shaman_elemental = { 1.49, 3 },
+    -- { 1.49, 3 } -> { 1.61, 3 } (RES-1, L1828 jump rule; NOJUMP scratch = base): after Lightning Bolt spends (144 in the
+    -- log) the belief's top sits under the truth (108.11: hi 181.2 after the spend, truth 211.1; 119.0: hi 49.5, truth
+    -- 103.8; that spend's booking not traced), so yeses there are jumps (seven from 108.11): rungs not pins, their windows
+    -- learn no regen; 115.94 / 120.40 late 1.39 / 1.49 -> 1.60 / 1.61 with est-truth +7.0 / +6.7 -> +0.7 / +2.0
+    shaman_elemental = { 1.61, 3 },
     -- 1.000, 18 (Warlock lane, Task 13; first clean run on 5d62f44c+): Shadow Bolt's 2.5 s cast, the next icon ready
     -- at the GCD's end inside it (Shadow's Mind Flay likewise). Count 18 -> 21 on fix 31 (06eec227): G4 keeps
     -- Corruption believed, so 12 more decisions are shown (never 22 -> 10), 3 of them a Shadow Bolt's early 1.0 s.
@@ -732,9 +741,9 @@ M.READY = {
     -- fully netted against the 100.00 rung); the base side was not traced (base tree removed after the bite test)
     -- floor unchanged under L1793 (arms-trace-2 item 6): the 84.98 heroic_strike queue row in:grain -> late 0.49; swing
     -- scale: base calibrated 1.30 on a window holding proc rage; hf stays 1.00
-    -- The fork leaves Reckless Swings' per-swing bonus to the observed resource. The merged replay keeps 10
-    -- real waits with a median of 0.920 s, matching the fork's pre-merge timing limit.
-    warrior_fury = { 0.92, 10 },
+    -- -> { 0.68, 11 } (form-reread, L2037): the same-frame form rule keeps the stance across the replay's one-poll form-0
+    -- answer at 1093.12 / 1152.23; the one moved row, Whirlwind 53.15 (cost on), never -> late 1.89 s; real 10 -> 11, median 0.68
+    warrior_fury = { 0.68, 11 },
     -- { 0.38, 11 } -> { 0.37, 3 } re-pin e2842f0a78 (lane 14, R6; after 5049ede22's GCD fix): 98 decisions, 3 real, all
     -- early, class aura: Shield Slam 49.84 (0.24), Sunder Armor 71.77 / 143.44 (0.37 / 0.44): wowsims queues Shield Block
     -- (`Queueing up 2565 to cast at`) and casts the on-GCD ability at that instant, after ours shows it ready
@@ -1040,7 +1049,8 @@ end
 --- The leveling gate of content `C` (its pack drives the loop's own world at C's level, `fights` [1] fights of 120 s,
 --- one instance): prints "<label> live L<level>: ..." and asserts no error, raise or unlisted read, at least one press,
 --- and never idle longer than `limit` seconds [6: four GCDs] in a row with a known on-GCD ability the world would
---- accept. Idle: in combat, our GCD free, no cast in progress, no on-GCD press this tick (an off-GCD press is idle). Returns the worst idle and the line.
+--- accept. Idle: in combat, our GCD free, no cast in progress, no on-GCD press this tick (an off-GCD press is idle).
+--- Returns the worst idle, its summary line and the final world run for scenario-specific assertions.
 --- `stat` "median": each fight a fresh boot (its own first fight), and the bar is the median of the per-fight worsts.
 --- `C.liveRequires[key](world, player)` can qualify a usable action for the idle metric without changing client reads.
 function M.live(label, C, limit, fights, stat)
@@ -1056,13 +1066,14 @@ function M.live(label, C, limit, fights, stat)
     local abilities = L.oracle.Hekili.Class.abilities
     local worst, presses, errors = 0, 0, 0
     local worsts = {} -- per fight (median)
+    local run
     for seed = 1, fights or 1 do
         if median and seed > 1 then
             L = loop.new(C)
             abilities = L.oracle.Hekili.Class.abilities
         end
         local streak, last, fightWorst = 0, 0, 0
-        local run = loop.run(L, seed, {
+        run = loop.run(L, seed, {
             duration = 120,
             on = function(run, _, t)
                 local us = run.us
@@ -1113,7 +1124,7 @@ function M.live(label, C, limit, fights, stat)
     assert.are.equal(0, errors, line)
     assert.is_true(presses > 0, line)
     ab.check(seconds <= limit + 1e-9, label .. " live", line) -- a bar: recorded in a provider arm (providers §4.1)
-    return seconds, line
+    return seconds, line, run
 end
 
 return M

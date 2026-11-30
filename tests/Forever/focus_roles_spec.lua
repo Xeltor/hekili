@@ -147,8 +147,9 @@ local PACKS = {
         "seal_of_righteousness=1",
         "consecration=2",
     },
-    -- Holy Shock (new pack): Hammer of Wrath's window 1; Consecration and the selected seal kept up 2; Holy Shock a strike
-    ["Paladin/APLs/Holy Shock"] = { "consecration=2", "hammer_of_wrath=1", "seal_of_righteousness=2" },
+    -- Holy Shock (new pack): Hammer of Wrath's window 1; Consecration and the selected seal kept up 2; Holy Shock a strike;
+    -- (SET-D3) the None opener's Consecration step last (its list after the default's)
+    ["Paladin/APLs/Holy Shock"] = { "consecration=2", "hammer_of_wrath=1", "seal_of_righteousness=2", "consecration=2" },
     -- the totems carry none (the user, 2026-10-21)
     ["Shaman/APLs/Enhancement"] = {
         "water_shield=2",
@@ -169,6 +170,7 @@ local PACKS = {
     ["Druid/APLs/Guardian"] = {
         "demoralizing_roar=2",
         "lacerate=2",
+        "maul=2", -- recover threat on the selected enemy
         "lacerate=2",
         "lacerate=2",
         "maul=2",

@@ -84,9 +84,8 @@ local function rogue(spec, level, o)
         end
     end
     for key, value in pairs(o.settings or {}) do
-        H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].settings[key] = value
+        assert.is_true(H.ns.SetSpecSetting(H.Hekili.State.spec.id, key, value))
     end
-    H.Hekili:SettingsChanged()
     assert.are.same({}, H.loadErrors)
     ctl.classification, ctl.groupMembers = o.kind, o.group or 0
     ctl.level.target, ctl.distance.target = o.boss and -1 or level, o.distance or 3

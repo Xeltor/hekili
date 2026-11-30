@@ -26,6 +26,7 @@ M.KNOWN_LOAD_NILS = {
     ["LibDualSpec-1.0-35 test"] = "LibStub probes a minor version",
     LibStub = "LibStub.lua's own `_G.LibStub` probe before it defines it",
     HekiliDB = "no saved variables (a fresh profile)",
+    HekiliCDMLayout = "no managed Cooldown Manager layout saved (the player never opted in; read once at login)",
     GAME_LOCALE = "AceLocale-3.0's translator override (unset on a player's client)",
     HekiliCustomEditorInsertLink = "Hekili's own probe of an optional hook",
     AceGUIEditBoxInsertLink = "AceGUI's own probe",
@@ -70,6 +71,8 @@ M.KNOWN_LOAD_NILS = {
     ["C_SpellBook.GetSpellBookItemInfo"] = "facade row absent on Forever (retail spellbook item API)",
     ["C_SpellBook.GetSpellBookSkillLineInfo"] = "facade row absent on Forever (retail spellbook tabs API)",
     ["C_Traits.GetNodeCost"] = "facade row absent on Forever (retail talent currency)",
+    ["C_CooldownViewer.GetLayoutData"] = "facade row the headless client lacks (the managed layout: the harness never opts in)",
+    ["C_CooldownViewer.SetLayoutData"] = "facade row the headless client lacks (the managed layout: the harness never opts in)",
     ["C_Traits.GetSubTreeInfo"] = "facade row absent on Forever (retail hero talents)",
     ["C_Traits.GetTreeCurrencyInfo"] = "facade row absent on Forever (retail talent currency)",
 }
@@ -227,7 +230,9 @@ local NUM = {
     GetValue = 0,
     GetNumRegions = 0,
     GetNumChildren = 0,
+    NumLines = 1, -- GameTooltip:NumLines()
     GetStringWidth = 10,
+    GetUnboundedStringWidth = 10,
     GetStringHeight = 10,
     GetCenter = 0,
     GetEffectiveAlpha = 1,
@@ -254,7 +259,7 @@ end
 --- forms = { spellID... }, form }; `o.pack` the
 --- priority to select; `o.now` the clock [1000]; `o.raw` facade rows answered by the raw client (names: the oracle's
 --- secret-free client, §4), replaced as Facade.lua loads; `o.saved` the HekiliDB saved variables (default nil: a fresh
---- profile); `o.scenario` Hekili.Engine.scenario ("sim": the settings' harness defaults; default nil: in game);
+--- profile); `o.cdmLayout` the HekiliCDMLayout saved table (nil: never opted in);
 --- `o.beforeLoad(H)` configures the raw client before the core loads. `o.beforeLogin(core, H)` runs before
 --- ADDON_LOADED. `o.beforePlayerLogin(H)` runs after it, before PLAYER_LOGIN.
 --- Returns `H = { env, api, ctl, ns, Hekili, frames, timers, misses, errors, loadErrors, prints }`.
@@ -410,7 +415,10 @@ function M.new(o)
     local function stub(name)
         return setmetatable({ __stub = name or "?" }, stubMT)
     end
-    local function frame(kind, name, parent)
+    local frame
+    -- the named parts a template gives its frame (AceGUI's Dropdown reads UIDropDownMenuTemplate's by name)
+    local TEMPLATE_PARTS = { UIDropDownMenuTemplate = { "Left", "Middle", "Right", "Button", "Text" } }
+    function frame(kind, name, parent, template)
         local f = stub(kind)
         rawset(f, "__name", name)
         rawset(f, "__parent", parent)
@@ -418,14 +426,92 @@ function M.new(o)
         rawset(f, "__scripts", {})
         if name then
             env[name] = f
+            for _, part in ipairs(TEMPLATE_PARTS[template] or {}) do
+                frame("Region", name .. part, f)
+            end
         end
         H.frames[#H.frames + 1] = f
         return f
     end
     H.stub, H.CreateFrame = stub, frame
+
+    --- Font strings that measure (the UI kit's width specs; off by default: every stub measures 10). Each object keeps
+    --- its text and width; a visible character is `charW` units wide, an inline texture (|T..|t, |A..|a) one `lineH`
+    --- square; colour, link and |W/|w codes take no room. Text wraps greedily at spaces into `lineH` lines at the
+    --- width last set; a |W..|w group (Hekili:GetSpellLinkWithTexture's icon + name) never breaks, and a unit wider
+    --- than the width is truncated (IsTruncated, as the client's "...").
+    function H.FontMetrics(charW, lineH)
+        local function units(t)
+            t = t:gsub("|W(.-)|w", function(inner)
+                return (inner:gsub(" ", "\2"))
+            end)
+            t = t:gsub("|T.-|t", "\1"):gsub("|A.-|a", "\1")
+            t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h", ""):gsub("|h", "")
+            return t
+        end
+        local function width(u)
+            local glyphs = select(2, u:gsub("\1", ""))
+            return (#u - glyphs) * charW + glyphs * lineH
+        end
+        local function lines(self)
+            local t, w = units(rawget(self, "__text") or ""), rawget(self, "__w")
+            if t == "" then
+                return 0, false
+            end
+            local n, cur, cut = 1, 0, false
+            local space = width(" ")
+            for word in t:gmatch("[^ ]+") do
+                local ww = width(word)
+                if w and ww > w then
+                    cut = true
+                end
+                if cur > 0 and w and cur + space + ww > w then
+                    n, cur = n + 1, ww
+                else
+                    cur = cur + (cur > 0 and space or 0) + ww
+                end
+            end
+            return n, cut
+        end
+        function methods.SetText(self, t)
+            rawset(self, "__text", t ~= nil and tostring(t) or nil)
+        end
+        function methods.GetText(self)
+            return rawget(self, "__text") or ""
+        end
+        function methods.SetWidth(self, w)
+            rawset(self, "__w", w)
+        end
+        function methods.GetUnboundedStringWidth(self)
+            return width(units(rawget(self, "__text") or ""))
+        end
+        function methods.GetStringWidth(self)
+            local u, w = methods.GetUnboundedStringWidth(self), rawget(self, "__w")
+            return w and math.min(u, w) or u
+        end
+        function methods.GetStringHeight(self)
+            return (lines(self)) * lineH
+        end
+        function methods.IsTruncated(self)
+            return select(2, lines(self))
+        end
+        -- its word wrap (the client's default: on); only here: a first rawset allocates (the display styles'
+        -- allocation specs call SetWordWrap)
+        function methods.SetWordWrap(self, on)
+            rawset(self, "__nowrap", not on or nil)
+        end
+        function methods.CanWordWrap(self)
+            return not rawget(self, "__nowrap")
+        end
+    end
     -- keys found not to be methods (a frame's own unset fields): a repeat lookup returns nil without isVerb's substrings
     local plain = {}
     local newMethod
+    -- names the stub would invent (Get*, verbs) that Forever's widgets lack: nil, so a call fails here as in game
+    -- (KIT-FIX in-game crash: FontString:GetWordWrap; Forever has CanWordWrap)
+    for _, k in ipairs({ "GetWordWrap" }) do
+        plain[k] = true
+    end
     stubMT.__index = function(_, k) -- the hot path; the closures live in newMethod (lj-speed P3: NYI UCLO here)
         if type(k) ~= "string" or plain[k] then
             return nil
@@ -486,6 +572,7 @@ function M.new(o)
         return rawget(self, "__parent")
     end
     methods.GetChildren, methods.GetRegions, methods.GetAttribute, methods.GetScript = nil, nil, nil, nil
+    function methods.GetChildren() end -- no child frames (a stub child would recurse: AceGUI Dropdown's fixlevels)
     function methods.RegisterEvent(self, e)
         self.__events[e] = true
         return true
@@ -1016,6 +1103,7 @@ function M.new(o)
         return true
     end
     env.HekiliDB = o.saved -- saved variables, as the client sets them before the addon's ADDON_LOADED (nil: fresh)
+    env.HekiliCDMLayout = o.cdmLayout -- the managed Cooldown Manager layout's per-character table (nil: never opted in)
     if o.beforeLoad then
         o.beforeLoad(H)
     end
@@ -1026,13 +1114,10 @@ function M.new(o)
     if lrc then
         H.realGetRange = fake.wrapRangeLib(lrc, ctl)
     end
-    -- the scenario the settings' defaults are for (Engine.SettingDefault: "sim" for the harness's own, nil in game),
-    -- set before ADDON_LOADED fills the profile
     local core = rawget(env, "Hekili")
     if not (core and core.Engine) then
         error("headless.new: the core did not load: " .. table.concat(H.loadErrors, "; "), 2)
     end
-    core.Engine.scenario = o.scenario
     if o.beforeLogin then
         o.beforeLogin(core, H)
     end
@@ -1066,6 +1151,7 @@ function M.new(o)
         local sp = rawget(hk.DB.profile.specs, hk.State.spec.id)
         if sp then
             sp.package = o.pack
+            hk:SettingsChanged() -- the settings store's values are this priority's
         end
     end
     H.phase = "run"

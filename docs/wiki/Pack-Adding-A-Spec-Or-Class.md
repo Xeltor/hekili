@@ -27,15 +27,17 @@ In these steps `<class>_<spec>` is the recipe name (`warrior_arms`), `<Pack>` th
    .lua/bin/lua tools/check_pack_levels.lua "src/Hekili_<Class>/APLs/<Pack>.simc"
    ```
 
-5. **Register the priority.** In `src/Hekili_<Class>/APLs/packs.lua`, add `<Pack>` to `packs` and map it to `<key>` in `specs`. Set the spec entry's `package` to `<Pack>`. For each `# Setting` line in the priority's header, register the setting on the spec, as in `src/Hekili_Warrior/Warrior.lua`:
+5. **Register the priority.** In `src/Hekili_<Class>/APLs/packs.lua`, add `<Pack>` to `packs` and map it to `<key>` in `specs`. Set the spec entry's `package` to `<Pack>`. For each `# Setting` line in the priority's header, register the setting on the spec with a player-facing name and tooltip, as in `src/Hekili_Warrior/Warrior.lua` (a declared wowsims constant is generated instead: [Pack settings](Pack-Settings), Generated settings):
 
    ```lua
-   spec:RegisterSetting("wowsims_stance_dance", false, {
+   spec:RegisterSetting("wowsims_rend_weave", true, {
        type = "toggle",
-       name = L["Stance Dance (wowsims.com)"],
-       desc = L["The wowsims.com priority's Stance Dance ON/OFF switch (its default in wowsims's own APL)."],
+       name = L["Rend Weave"],
+       desc = L["Swaps to Battle Stance to keep Rend on a single target outside execute range, then back to Berserker Stance."],
        width = "full",
-   }, "arms") -- the spec key it belongs to
+       section = SETTINGS_SECTIONS.rotation, -- its card (a titled section)
+       spell = "rend", -- the ability whose icon and name the label shows
+   }, "fury") -- the spec key it belongs to
    ```
 
    Then run `make packs`, which writes the priority's block into the class file.
@@ -121,6 +123,7 @@ Each entry of `def.specs` in `Hekili:NewClass` describes one spec. The fields, f
 | `movement` | `true` when the spec's priority reads `toggle.movement`; the options then show the Movement toggle for it. `tests/Forever/packs_spec.lua` checks that the two agree. |
 | `fillWindow` | A resource key, such as `"energy"`. Every forecast window of the spec reaches at least the time that pool takes to fill from empty at its combined regeneration. Assassination sets it. |
 | `unsupported` | `true` for a spec with no priority on Forever. Its displays are off, the engine idles and the options page says so. |
+| `settingsPage` | `true` when the spec's Specialization Settings tab is the settings page in cards (`src/Hekili/Options/SettingsPageView.lua`). The other specs keep the plain list of settings. |
 | `formerPackages` | Priority names that count as the spec's default: a player on one of them counts as on the default when the spec picks its priority. |
 
 From `src/Hekili_Druid/Druid.lua`:

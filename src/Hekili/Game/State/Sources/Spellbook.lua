@@ -2,8 +2,9 @@
 -- Spellbook sources (spec §4.2, §4.5): each tracked ability's query ID (its highest known rank), its range (the range
 -- poll's bounds) and plain cost (out of combat: shown by Snapshot(), and a percent-of-base cost teaches its pool's base),
 -- and the cooldown flag edges: SPELL_UPDATE_COOLDOWN/SPELL_UPDATE_CHARGES read C_Spell.GetSpellCooldown
--- per tracked spell and log a `Cooldown` per changed plain `isActive` flag (b: 1 ready / 0 not), and the GCD's edge
--- from the GCD spell's flag (a = 0, c = 1). Only the plain flags are used; the times are secret in combat.
+-- per tracked spell and log a `Cooldown` per changed flag (b: 0 running, 1 ready, 2 held). The GCD uses a = 0,
+-- c = 1. An initial ready read for an aura-held cooldown uses c = 2 as evidence for a later release. The times
+-- are secret in combat.
 -- Credits: the field-by-field secrecy test after Catnip's (Durts) research.
 -- Ported from Taco Dog Forever, src/TacoDogForever/Sources/Spellbook.lua (ResolveRanks).
 
@@ -17,11 +18,13 @@ local Plain, Stage, Note = S.Plain, S.Stage, S.Note
 -- (shared-content spec §5); the core's (def.gcdSpell), set at the build below. Before it the facade's cooldown
 -- policy knows no GCD spell (its times are plain out of combat anyway).
 
--- By ability index: the last ready flag reported (-1 none, -2 dropped edge, 0 not ready, 1 ready);
--- the GCD uses the same sentinels, with 0 idle and 1 active.
+-- By ability index: the last ready flag reported (-1 none, -2 dropped edge, 0 running, 1 ready, 2 held).
+-- The GCD uses the same sentinels, with 0 idle and 1 active.
 local last, gcdLast = {}, -1
 local seedPending, seedAt = false, 0
 local lastItem = {} -- by ability index: the last plain item ready time staged (-1 none)
+I.Scope(last, -1, "spellbook.build") -- scoped state (refactor Pr-10)
+I.Scope(lastItem, -1, "spellbook.build")
 
 -- The highest known rank of each ability (rank order: its `id`, then its `copy` IDs) and, out of combat, its plain
 -- cost and whether it costs a second power type. Out of the hot path: build, SPELLS_CHANGED.
@@ -67,8 +70,7 @@ end
 I.OnBuild(function(def)
     I.GCD_SPELL = def.gcdSpell
     for a = 1, #def.abilities do
-        last[a] = -1
-        lastItem[a] = -1
+        I.Reset("spellbook.build", a)
     end
     gcdLast = -1
     seedPending, seedAt = true, 0
@@ -104,8 +106,10 @@ S.On("PLAYER_REGEN_ENABLED", nil, function(api)
     end
 end)
 
--- The plain ready flag of one spell: true ready, false on cooldown, nil when unreadable. A spell on the GCD only
--- reads ready. Allocates nothing (the client allocates the info table).
+-- The plain ready flag of one spell: true ready, false on cooldown, nil when unreadable; then isActive, and whether
+-- the client holds it (isEnabled false with a duration not read as zero: cooldown on event, not ready, its times not a
+-- running cooldown; probe 2026-11-27; the flag off with no duration is no hold, stage-5 review I1). A spell on the GCD
+-- only reads ready. Allocates nothing (the client allocates the info table).
 local function ready(api, spellID)
     local raw = api.C_Spell.GetSpellCooldown(spellID) -- secret: Plain next, then each field
     local info = Plain(api, raw)
@@ -114,6 +118,10 @@ local function ready(api, spellID)
         return nil
     end
     local active, onGcd = Plain(api, info.isActive), Plain(api, info.isOnGCD)
+    if Plain(api, info.isEnabled) == false and Plain(api, info.duration) ~= 0 then
+        Note("GetSpellCooldown flags", "readable")
+        return false, active, true
+    end
     if active == nil then
         Note("GetSpellCooldown flags", "secret")
         return nil
@@ -123,14 +131,15 @@ local function ready(api, spellID)
 end
 
 -- An item's ready time from its plain cooldown read (0 ready), or nil: secret, raising, or held until its buff ends
--- (enable 0: the client starts it later). Allocates nothing.
+-- (enable 0 / false with a length: the client starts it later; with no duration it is idle, stage-5 review I1).
+-- Allocates nothing.
 local function itemReady(api, item)
     local ok, s, d, e = pcall(api.C_Item.GetItemCooldown, item) -- secret: each value through Plain next; a raise is nil
     if not ok then
         return nil
     end
     s, d, e = Plain(api, s), Plain(api, d), Plain(api, e)
-    if type(s) ~= "number" or type(d) ~= "number" or e == 0 or e == false then
+    if type(s) ~= "number" or type(d) ~= "number" or ((e == 0 or e == false) and d ~= 0) then
         return nil
     end
     return s > 0 and d > 0 and s + d or 0
@@ -143,9 +152,10 @@ local function onCooldown(api, t)
     local A, edge = I.ab, false
     for a = 1, A.n do
         -- an item's cooldown is the item's, not its use spell's (lane gear-1): no use spell's flag constrains it
-        local r, item = nil, A.obj[a].item
+        local r, held, item = nil, nil, A.obj[a].item
         if item == nil then
-            r = ready(api, A.qid[a])
+            local _
+            r, _, held = ready(api, A.qid[a])
         elseif type(item) == "number" then
             local at = itemReady(api, item)
             if at and at ~= lastItem[a] then
@@ -154,7 +164,7 @@ local function onCooldown(api, t)
             end
         end
         if r ~= nil then
-            local v = r and 1 or 0
+            local v = held and 2 or r and 1 or 0
             if v ~= last[a] then
                 if Stage(Obs.Cooldown, t, a, v, 0) then
                     last[a], edge = v, true
@@ -205,13 +215,16 @@ S.Poll(17, function(api, t)
                 seedPending = true
             end
         elseif item == nil and last[a] < 0 then
-            local r = ready(api, A.qid[a])
+            local r, _, held = ready(api, A.qid[a])
             if r ~= nil and I.log.n < I.log.cap then
-                local v = r and 1 or 0
+                local v = held and 2 or r and 1 or 0
                 -- Initially idle needs no pin: a cast before this first drain may be newer than the API answer.
                 -- A dropped edge must still recover, even when the preceding not-ready edge is not folded yet.
-                if not r or last[a] == -2 or A.flag[a] == 0 then
+                if not r or last[a] == -2 or A.flag[a] == 0 or A.flag[a] == 2 then
                     S.Direct(Obs.Cooldown, t, a, v, 0)
+                elseif A.waitsFor[a] > 0 then
+                    -- A flagless release still needs proof of this preceding ready read.
+                    S.Direct(Obs.Cooldown, t, a, v, 2)
                 end
                 last[a] = v
             else

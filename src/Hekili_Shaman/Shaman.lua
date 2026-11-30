@@ -631,9 +631,9 @@ spec:RegisterAuras({
     -- "Lasts"; its TODO: in game).
     elemental_mastery = { id = 16166, duration = 15, max_stack = 1 },
     -- Revelation (1323418; wowsims's data): the weapon enchant's (8217) Shaman buff, one charge, 15 s.
-    revelation = { id = 1323418, duration = 15, max_stack = 1 },
+    revelation = { id = 1323418, duration = 15, max_stack = 1, reapplies = true },
     -- Maelstrom Weapon (408498, a rune: D4, inert until learned): our melee hits stack it to 5, Lightning Bolt spends it.
-    maelstrom_weapon = { id = 408505, duration = 30, max_stack = 5 },
+    maelstrom_weapon = { id = 408505, duration = 30, max_stack = 5, reapplies = true },
     -- The weapon imbues (id-less): up while a weapon carries one of the rank's enchant IDs (DB2 70707, Effect 360's
     -- misc value, lowest rank first; Rockbiter rank 2's 6 read in game, 2026-11-05), read from the client.
     rockbiter_weapon = { enchants = { 29, 6, 1, 503, 1663, 683, 1664 }, duration = 3600, max_stack = 1 },
@@ -644,13 +644,13 @@ spec:RegisterAuras({
     -- its outcome, and so does a Windfury Weapon or Windfury Totem strike, 0.5 s apart; Stormstrike and spells spend
     -- none) and Elemental Devastation (30165: 10 s, +3/6/9% melee crit after a spell crit): registered for reads; crits
     -- are unobservable live, so nothing here applies them.
-    flurry = { id = 16257, copy = { 16256 }, duration = 15, max_stack = 3 }, -- 16256: the talent's CDM item
-    elemental_devastation = { id = 30165, copy = { 30160 }, duration = 10, max_stack = 1 },
+    flurry = { id = 16257, copy = { 16256 }, duration = 15, max_stack = 3, reapplies = true }, -- 16256: the talent's CDM item
+    elemental_devastation = { id = 30165, copy = { 30160 }, duration = 10, max_stack = 1, reapplies = true },
     -- Nature's Swiftness (16188): until used (wowsims DurationMs -1), one charge; the next Lightning Bolt or Chain
     -- Lightning (its mask) is instant and spends it.
     natures_swiftness = { id = 16188, duration = 3600, max_stack = 1 },
     -- Improved Stormstrike (DB2 1238931): Stormstrike's 15 s buff, +50% Spirit regen while casting (the mana entry).
-    improved_stormstrike = { id = 1238931, copy = { 1223031 }, duration = 15, max_stack = 1 }, -- 1223031: the talent's CDM item
+    improved_stormstrike = { id = 1238931, copy = { 1223031 }, duration = 15, max_stack = 1, reapplies = true }, -- 1223031: the talent's CDM item
     -- The totems' buffs on us (wowsims e2842f0a78's ids, ranks 1..n; copy leads with the `<name>_totem` alias), read like
     -- any aura: observed out of combat, applied by the summon (TOTEM_BUFF; owner 2026-11-11, as wowsims does). Mana
     -- Spring's is up while its water totem stands (the mana entry). Tremor, the cleansers, Sentry, Earthbind, Stoneclaw, Grounding, Searing and Magma leave none.
@@ -729,7 +729,8 @@ spec:RegisterAuras({
         max_stack = 1,
     },
     -- Elemental Focus's Clearcasting (16246): the next elemental damage spell costs nothing (1 charge, 15 s).
-    clearcasting = { id = 16246, duration = 15, max_stack = 1 },
+    -- L451: wowsims ab0f00e4fc talents_elemental.go applyElementalFocus: a roll on a damage spell
+    clearcasting = { id = 16246, duration = 15, max_stack = 1, reapplies = true },
     -- The target's DoT, modelled from our cast (target auras are unreadable in combat).
     -- Call of Flame: wowsims spell data, absent from DB2 (wowdb effects 16038 has none): +3 s a rank (its effect 2,
     -- 3000/6000/9000). IN-GAME CHECK: Flame Shock duration with Call of Flame: 21 s?
@@ -869,6 +870,7 @@ spec:RegisterAbilities({
         id = 16188,
         cast = 0,
         cooldown = 180,
+        cooldownAfter = "natures_swiftness", -- cooldown on event (attribute 0x02000000): it starts when the aura ends
         gcd = "off",
 
         startsCombat = false,
@@ -1378,6 +1380,13 @@ spec:RegisterPack(
     20261123001,
     [[Hekili:DJvuVTTnq4Fl9LmBSaz7K2MSG4aKHTH2H1IbO(SKPLozZAjsdsQ4fGb)BFhPDSOOiL1Yq7d7LezX7(oE8(UJ3PKzjFjjoNOGKpF10RE)SzxD90PZsIvpVfsI3sY2qwHpWiv4F)v2AcldQaMA)Ir747K0kzugVASw0Nl5KCnClRPLQpYsw6fz5wiljo(dp(Ph)8DqdIjXRP55Wb1azwFM7U9luRH9lo(UjfCb8ei2Vihki1LO4p(N)X(f4R3VOnk10j6nGCICnPIWMyTbMO335YjkqQOSvrMFg9vjNn(s0EcctwIUto(mxBFQC)csEoN9d4dBGNLr7x8lef5op7RrF6JFbbzTsTvE3KjROQ11l1UYehrhJyI7tYYPftNcVTi72RJWdxbVGwIrasMIYzYOTcavEjrnVOednkoBvnKUdiB5SlPfZFZY6IIOkcLLI(xEkWYW)RIQ3U)37GXpoFIGNTzjvbIbHXfV5agrDnE0ggFhZVr2r0gqUMcL5ngW(Tb3F7OS8IAXZPkUcQmkBEkIqfbvcJVKu5wbgm7ONXQb1uQeaBLADkVific8bx9nVThlVQI0rNcQaSv51h7(ggXqOxdKs1AjkfCzTeWdHI0vz5ZNPTXHfpO0fh)X2m19ZLGsN2iJSup9WZUGRdiB5638AXVbbpMOI8vUi1e9dzf9IAytl53F7uBLZHkoJMLkQ95926Dtl9ArUl4z1Y5xDEsUxQDdZwa6GP8(5xzRrpStBYPFL9MuyNtesTwmAlcTF5xwY55PA)Q9HylzaHeeBWDsyz0lGS8kzyre4nu6Jc8gH0cccjiclCgPSm9WptlPs1L6B2MlX9qjKQiIvGkvWvedTbDuTOpbyMeurb5qWIWHEq4HwiusxTwX0HIL8sLHUCmpftFevyGMUbClP6FZEOycsXW6c28VCWqaTwTjIn9CGAiBN2idqAhh6W(WK5msrkXlzXQtqjchV6LYpaJSSeYV4yTlNvLkSfK5VB8aS9HubJloaP1C3ug)jsJS2rU5yLtQoSE0FSDbO00Vabd(LKmbv9Ce2CWMhMF9fJcg)(7Jbc7fQ3o(IkkBKoCykyFmYCjsDT)94hoIQZMkkJivJ97aN3f1syXzYEo70bLoMvr(R02V76xbVYXGEztoY8DGd5yXwmNKySnmjUGtFR6mCPU9wBLXF)ztl0h3bj)8l9OLe7eSWxi03xtjjX)3ysF7Osjk0Pd4oNytAHUoKqn0b0FTzp6ZP4oCknsXMiS2WwNq9sV07G3gyhyDOOf7DoI1ng8kjtnwSnF9K7mtB(3hyxAX4qXqL8xNYh9AONr(JjNoR7js7Ce6gR)oFegkq3(iStG2hTvPpZmdi2xEB3wKT95W9y33rQB36ddXZ21UVWJvRpMCUx2cwTLBB9H1VD7(59fw6ZSnDR)V3YD603xWoKX7mjGT9BpdGVS1qWApJqieVXG4nbZD8oxqJjSxODw7TbOyTNJW2u(MNqJ0pfm)378fDH0DodnOZMga1odE0fp3bqm4fkn1AIKUi5mzIbi3CZqr3MrxmQn08RMPzmQn08Jtd4y0AOeBpZ8y03Lb3CUO10EqgR(uCgJ5qRoPh(KFbUxsBRWC7226HHARwnwPTqiQU71fwzvhly2PPPdv)p9nA(FC9F)vqoxHNEUOnCHLwFdU(UeU3CFNVixFTnnGktoFFoFfHptfK2FTodXbPoKA1AUij(dWgAjD)Ir)2XpyRz5K)5p]]
 )
+
+-- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps
+-- them. Hand-written, never changed.
+spec:RegisterPackIDs({
+    ["Elemental (wowsims.com)"] = "shaman-elemental-wowsims",
+    ["Enhancement (wowsims.com)"] = "shaman-enhancement-wowsims",
+})
 
 -- The hand-built Enhancement list, replaced by Enhancement (wowsims.com): a saved choice of it falls back to the default.
 spec:RetirePacks({ "Enhancement" })

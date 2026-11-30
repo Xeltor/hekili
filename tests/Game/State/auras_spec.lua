@@ -853,6 +853,64 @@ describe("auras", function()
             ctl.Fire("PLAYER_TARGET_CHANGED")
         end
 
+        -- (lane aura-stacks) the live path of a proc (Heating Up): the Cooldown Manager's light opens it at 1 stack, the
+        -- library's stack band lifts it; our spend at 3 closes it and the band (the item still lit, its count not yet
+        -- rewritten) neither re-opens it nor gives a re-open its old count
+        it("a proc the light opened takes its stacks from the stack band; our spend at 3 is not undone", function()
+            local CH = I.STACK_BAND - SHOUT
+            local function band(t, lo, hi, bt)
+                I.bandT[CH], I.bandShows[CH] = bt or t, 1 / 6
+                S.Direct(Obs.Band, t, CH, lo, hi)
+            end
+            ctl.ViewerAura(pi, "player")
+            poll(10.5)
+            assert.are.equal(1, select(2, VS.Aura("player", fs.SPENDER_A, 10.5))) -- opened by the light, 1 stack
+            band(10.7, 0, 2)
+            poll(10.7)
+            assert.are.equal(1, select(2, VS.Aura("player", fs.SPENDER_A, 10.7))) -- up: at least 1
+            band(11, 3, 3)
+            poll(11)
+            assert.are.equal(3, select(2, VS.Aura("player", fs.SPENDER_A, 11)))
+            I.AuraModel(1, SHOUT, 0, 0, 0, 11.1, Obs.CastSuccess, false, true) -- our spend (a Pyroblast)
+            for t = 11.2, 11.6, 0.2 do
+                band(t, 3, 3, 11) -- the item still lit, its count as before the spend
+                poll(t)
+                local rec, n = VS.Aura("player", fs.SPENDER_A, t)
+                assert.is_true(rec == nil or n < 3, t)
+            end
+            ctl.ViewerClear(pi)
+            band(11.8, 0, 0, 11.75)
+            poll(11.8)
+            assert.is_nil(VS.Aura("player", fs.SPENDER_A, 11.8))
+        end)
+
+        -- (aura-stacks review m1) the band on a down record is kept, not applied (no delta); the light's open is a
+        -- write, and it lands inside the live band at once (set()'s clamp), not at the band's next re-assert
+        it("a band on a down record moves nothing; the light opens it inside the band at once", function()
+            local CH = I.STACK_BAND - SHOUT
+            poll(10.1)
+            local gen = VS.AuraGen("player")
+            I.bandT[CH], I.bandShows[CH] = 10.2, 1 / 6
+            S.Direct(Obs.Band, 10.2, CH, 3, 3)
+            poll(10.2)
+            assert.are.equal(gen, VS.AuraGen("player")) -- down: no stacks write, no update
+            assert.is_nil(VS.Aura("player", fs.SPENDER_A, 10.2))
+            ctl.ViewerAura(pi, "player")
+            poll(10.5) -- no band re-asserted at this drain: only the open's own write
+            assert.are.equal(3, select(2, VS.Aura("player", fs.SPENDER_A, 10.5)))
+        end)
+
+        -- banded has no floor of 1: it relies on every observed open carrying at least 1 (the Read handler); this pins it
+        it("the light opens a record at none under a live band of 0 to 2: at least 1 (up settles 0 vs 1)", function()
+            local CH = I.STACK_BAND - SHOUT
+            I.bandT[CH], I.bandShows[CH] = 10.2, 1 / 6
+            S.Direct(Obs.Band, 10.2, CH, 0, 1)
+            poll(10.2)
+            ctl.ViewerAura(pi, "player")
+            poll(10.5)
+            assert.are.equal(1, select(2, VS.Aura("player", fs.SPENDER_A, 10.5)))
+        end)
+
         it(
             "a target DOWN closes our debuff once its item lit this application; never lit, it closes nothing",
             function()
@@ -1674,6 +1732,152 @@ describe("auras", function()
                     assert.are.equal(0, seen)
                 end)
 
+                -- Refactor Pr-3 (lane R12): the wake reads the verdict's own deadline. A dark watch that starts again
+                -- after our cast (a viewer shown again) moves that deadline; before the lane the wake fired at
+                -- cast + W, the verdict declined (W counts from the watch) and nothing armed it again.
+                it("a dark watch restarted after the cast: the wake moves to W after the watch, once each", function()
+                    prove()
+                    cast(2, REND, 11, 15) -- armed at 11.5
+                    poll(11.2)
+                    ctl.viewer.shown.BuffIconCooldownViewer = false
+                    poll(11.3)
+                    ctl.viewer.shown.BuffIconCooldownViewer = nil
+                    poll(11.4) -- dark since 11.4: the verdict's deadline is 11.9
+                    assert.are.equal(11.4, P.fact.pdarkT[kT()])
+                    seen = 0
+                    for _, t in ipairs({ 11.5, 11.6, 11.89 }) do
+                        ctl.Tick(t)
+                    end
+                    assert.are.equal(0, seen) -- not at cast + W: the verdict could not close then
+                    ctl.Tick(11.9)
+                    assert.are.equal(1, seen)
+                    ctl.Tick(12.5)
+                    assert.are.equal(1, seen)
+                    poll(11.9)
+                    assert.is_nil(VS.Aura("target", fs.SPENDER_C, 11.9))
+                end)
+
+                it("a watch restart seen only after the wake fired: one more wake, W after the watch", function()
+                    prove()
+                    cast(2, REND, 11, 15)
+                    poll(11.2)
+                    ctl.viewer.shown.BuffIconCooldownViewer = false
+                    poll(11.3)
+                    seen = 0
+                    ctl.Tick(11.5) -- the restart is not seen yet: the wake fires at cast + W
+                    assert.are.equal(1, seen)
+                    ctl.viewer.shown.BuffIconCooldownViewer = nil
+                    poll(11.6) -- its drain: dark since 11.6, the verdict declines and arms the wake again
+                    assert.are.equal(26, est("target", fs.SPENDER_C, 11.6))
+                    ctl.Tick(12.0)
+                    assert.are.equal(1, seen)
+                    ctl.Tick(12.1)
+                    assert.are.equal(2, seen)
+                    poll(12.1)
+                    assert.is_nil(VS.Aura("target", fs.SPENDER_C, 12.1))
+                end)
+
+                it("an item dark only after the cast (the viewer hidden at the write) gets its wake then", function()
+                    prove()
+                    ctl.viewer.shown.BuffIconCooldownViewer = false
+                    poll(10.8)
+                    assert.is_false(P.fact.pdark[kT()] == true)
+                    cast(2, REND, 11, 15) -- no proven dark at the write: not armed
+                    ctl.viewer.shown.BuffIconCooldownViewer = nil
+                    seen = 0
+                    ctl.Tick(11.5)
+                    assert.are.equal(0, seen)
+                    poll(11.6) -- dark since 11.6: armed at 12.1
+                    ctl.Tick(12.05)
+                    assert.are.equal(0, seen)
+                    ctl.Tick(12.1)
+                    assert.are.equal(1, seen)
+                end)
+
+                -- A regression pin: green before lane R12 too (base never re-armed); it goes red if a verdict declined
+                -- for anything but time arms the wake (a mutant re-arming on verdictOff: 42 wakes, R12 review m5)
+                it("a verdict declined for anything but time arms nothing: no repeated wake", function()
+                    prove()
+                    cast(2, REND, 11, 15)
+                    poll(11.2)
+                    ctl.viewer.shown.BuffIconCooldownViewer = false
+                    poll(11.3)
+                    ctl.viewer.shown.BuffIconCooldownViewer = nil
+                    poll(11.4) -- armed at 11.9
+                    local was = I.verdictOff
+                    I.verdictOff = true -- the verdict declines before its deadline is read
+                    seen = 0
+                    for t = 11.5, 14, 0.05 do
+                        ctl.Tick(t)
+                        poll(t)
+                    end
+                    I.verdictOff = was
+                    assert.are.same({ 1, 0 }, { seen, I.auraVerdict.n[kT()] }) -- the wake armed before, once
+                end)
+
+                -- Owner ruling L1827 (refactor plan Q10, inside L1771's approval): the deadline wake is gated to the
+                -- target token. A player record waiting on a verdict, armed at the write or by the verdict (an item
+                -- dark only after the cast), forces no UNIT_AURA on "player"; the target's still does.
+                it(
+                    "the wake is target-only: no UNIT_AURA on player for a player record waiting on a verdict",
+                    function()
+                        local pseen, pf = 0, I.Events.CreateFrame("Frame")
+                        pf:SetScript("OnEvent", function(_, _, unit)
+                            if unit == "player" then
+                                pseen = pseen + 1
+                            end
+                        end)
+                        pf:RegisterUnitEvent("UNIT_AURA", "player")
+                        prove()
+                        ctl.ViewerAura(pi, "player") -- the player item proven the same way: lit, then its silence
+                        poll(10.6)
+                        ctl.ViewerClear(pi)
+                        poll(10.9)
+                        assert.is_true(P.fact.pdark[SHOUT]) -- proven dark at the write: the arm's path
+                        cast(1, SHOUT, 11, 15)
+                        cast(2, REND, 11, 15)
+                        seen, pseen = 0, 0
+                        for t = 11.1, 12, 0.1 do
+                            ctl.Tick(t)
+                        end
+                        assert.are.same({ 1, 0 }, { seen, pseen }) -- the target woke once, the player never
+                        -- the verdict's re-arm: an item dark only after the cast
+                        I.auras.exp0[1][SHOUT] = 0 -- (the model closed it) a fresh application
+                        ctl.viewer.shown.BuffIconCooldownViewer = false
+                        poll(12.5)
+                        cast(1, SHOUT, 13, 15) -- no proven dark at the write
+                        ctl.viewer.shown.BuffIconCooldownViewer = nil
+                        poll(13.1) -- dark since 13.1: a verdict pending, its deadline ahead
+                        assert.is_true(P.fact.pdark[SHOUT])
+                        assert.are.equal(28, est("player", fs.SPENDER_A, 13.1)) -- still up: the verdict declined for time
+                        pseen = 0
+                        for t = 13.2, 15, 0.1 do
+                            ctl.Tick(t)
+                        end
+                        pf:UnregisterAllEvents()
+                        assert.are.equal(0, pseen)
+                    end
+                )
+
+                -- (R12 review m4) a new application our cast wrote with no proven dark clears the old one's deadline:
+                -- a stale later one would block the verdict's earlier arm and the wake would fire at the stale time
+                it("a recast with no proven dark drops the old application's deadline", function()
+                    prove()
+                    I.AuraModel(2, REND, 11, 26, 1, 11, Obs.CastSuccess, true)
+                    I.AuraOurs(2, REND, 2) -- a long travel: W 2.5, armed at 13.5
+                    I.auras.exp0[2][REND] = 0 -- (the model closed it) the recast is a fresh application
+                    ctl.viewer.shown.BuffIconCooldownViewer = false
+                    poll(11.5)
+                    cast(2, REND, 12, 15) -- no travel (W0), no proven dark at the write
+                    ctl.viewer.shown.BuffIconCooldownViewer = nil
+                    poll(12.1) -- dark since 12.1: the verdict's deadline is 12.6
+                    seen = 0
+                    ctl.Tick(12.55)
+                    assert.are.equal(0, seen)
+                    ctl.Tick(12.6)
+                    assert.are.equal(1, seen) -- at the real deadline, not the old 13.5
+                end)
+
                 it("allocates nothing arming and firing the wake", function()
                     local alloc = require("Game.State.helpers.alloc")
                     prove()
@@ -1923,6 +2127,32 @@ describe("auras", function()
                 assert.are.equal(2, I.auraVerdict.n[kT()])
             end)
 
+            -- L1781 M-b: a light within LATE of a verdict (a lag spike, or an aura whose light comes late after every
+            -- cast) re-opens the record and takes any refund back with no strike; only `back=` showed it. lateN counts it.
+            it("a light within LATE of a verdict is counted late, not struck (L1781 M-b)", function()
+                prove()
+                cast(2, REND, 11, 15)
+                poll(11.5) -- the verdict
+                assert.is_nil(VS.Aura("target", fs.SPENDER_C, 11.5))
+                ctl.ViewerAura(ti, "target") -- 0.5 s after it: inside LATE
+                poll(12)
+                poll(12.2)
+                assert.are.same({ 0, 1 }, { I.auraVerdict.strikes[kT()], I.auraVerdict.late[kT()] })
+                local snap = VS.Snapshot()
+                assert.is_truthy(
+                    snap:find("presence-verdict spender_c unit=target W=0.50 verdicts=1 strikes=0", 1, true)
+                )
+                assert.is_truthy(snap:find(" late=1", 1, true), snap)
+                ctl.ViewerClear(ti)
+                poll(12.4)
+                cast(2, REND, 15, 15)
+                poll(15.5) -- the second verdict
+                ctl.ViewerAura(ti, "target") -- 1.2 s after it: past LATE, a strike, not late
+                poll(16.7)
+                poll(16.9)
+                assert.are.same({ 1, 1 }, { I.auraVerdict.strikes[kT()], I.auraVerdict.late[kT()] })
+            end)
+
             it("a light after our new cast is no strike", function()
                 prove()
                 cast(2, REND, 11, 15)
@@ -1999,6 +2229,171 @@ describe("auras", function()
                 assert.are.same({ 1, 1 }, { I.auraVerdict.strikes[kT()], I.PRESENCE.viewer.strikes[502] })
             end)
 
+            -- L451 (D): a client fact (the overlay glow, a plain walk) that saw the aura gone after the verdict and then
+            -- back, in a drain before the light's, makes the light the proc's own: no strike. The level-triggered glow
+            -- or walk of an aura up throughout (a wrong verdict) never shows it gone: the strike stands.
+            describe("a proc's own light after a correct verdict (L451)", function()
+                local OVERLAY = 5001
+                local lit
+                -- SHOUT with `overlay` (and `extra` fields), its player item proven dark since 10.5; our cast at 11
+                -- with the item dark: the verdict at 11.5. `glow` the overlay's answer until then (nil: no answer).
+                local function verdictOnPlayer(glow, extra)
+                    local def = fs.def(fs.new(9))
+                    def.auras[SHOUT].overlay = OVERLAY
+                    for f, v in pairs(extra or {}) do
+                        def.auras[SHOUT][f] = v
+                    end
+                    start(def)
+                    lit = { [OVERLAY] = glow }
+                    api.C_SpellActivationOverlay.IsSpellOverlayed = function(id)
+                        return lit[id]
+                    end
+                    ctl.ViewerAura(pi, "player")
+                    poll(10.2)
+                    ctl.ViewerClear(pi)
+                    poll(10.5)
+                    assert.is_true(P.fact.pdark[SHOUT])
+                end
+                local function verdict11()
+                    cast(1, SHOUT, 11, 15)
+                    poll(11.2)
+                    poll(11.5)
+                    assert.are.same({ 1, 11.5 }, { I.auraVerdict.n[SHOUT], I.auraVerdict.at[SHOUT] })
+                end
+                -- the CDM light at `t` (past LATE), judged at the next poll
+                local function light(t)
+                    ctl.ViewerAura(pi, "player")
+                    poll(t)
+                    poll(t + 0.2)
+                    return I.auraVerdict.strikes[SHOUT]
+                end
+
+                it("the glow off, then on, in drains before the light: no strike", function()
+                    verdictOnPlayer(nil)
+                    verdict11()
+                    lit[OVERLAY] = false -- gone
+                    poll(11.7)
+                    lit[OVERLAY] = true -- back: the glow re-opens the record
+                    poll(12.0)
+                    assert.is_not_nil(VS.Aura("player", fs.SPENDER_A, 12.0))
+                    assert.are.same({ 0, 0 }, { light(12.7), I.PRESENCE.viewer.strikes[501] or 0 })
+                end)
+
+                -- review m1: the stamps reset at each verdict (I.AuraVerdictClosed), so window 1's flip never spares
+                -- window 2's light; the glow stays on from window 1's back through window 2 (no new flip)
+                it(
+                    "a flip spares its own window only: the next verdict's light, glow on throughout, is struck",
+                    function()
+                        verdictOnPlayer(nil)
+                        verdict11()
+                        lit[OVERLAY] = false
+                        poll(11.7)
+                        lit[OVERLAY] = true
+                        poll(12.0)
+                        assert.are.equal(0, light(12.7)) -- window 1: spared
+                        ctl.ViewerClear(pi)
+                        poll(13.2)
+                        poll(13.5)
+                        cast(1, SHOUT, 14, 15)
+                        poll(14.2)
+                        poll(14.5)
+                        assert.are.same({ 2, 14.5 }, { I.auraVerdict.n[SHOUT], I.auraVerdict.at[SHOUT] })
+                        poll(14.7)
+                        assert.are.equal(1, light(15.7))
+                    end
+                )
+
+                it("the glow back only in the light's own drain: struck", function()
+                    verdictOnPlayer(nil)
+                    verdict11()
+                    lit[OVERLAY] = false
+                    poll(11.7)
+                    lit[OVERLAY] = true
+                    assert.are.equal(1, light(12.7))
+                end)
+
+                it("a wrong verdict, the glow on throughout (re-read every poll): struck", function()
+                    verdictOnPlayer(true)
+                    verdict11()
+                    poll(11.7) -- the level-triggered glow re-opens the closed record at once
+                    assert.is_not_nil(VS.Aura("player", fs.SPENDER_A, 11.7))
+                    poll(12.0)
+                    assert.are.equal(1, light(12.7))
+                end)
+
+                -- the plain player walk: seen readable in combat once (so its miss is a fact), then secret to the verdict
+                local function walk(t, up)
+                    ctl.now = t
+                    ctl.auras.player.HELPFUL[1] = up
+                            and { spellId = fs.SPENDER_A, expirationTime = 100, applications = 0 }
+                        or nil
+                    ctl.Fire("UNIT_AURA", "player")
+                end
+                local function seenPlain()
+                    walk(10.6, true)
+                    poll(10.6)
+                    walk(10.7, false)
+                    poll(10.7)
+                    ctl.auras.player.HELPFUL[1] = fake.SECRET
+                    ctl.Fire("UNIT_AURA", "player")
+                end
+
+                it("a plain walk's miss, then its find, before the light: no strike", function()
+                    verdictOnPlayer(nil)
+                    seenPlain()
+                    verdict11()
+                    walk(11.7, false)
+                    poll(11.7)
+                    walk(12.0, true)
+                    poll(12.0)
+                    assert.are.equal(0, light(12.7))
+                end)
+
+                it("a wrong verdict, a plain walk finding it at every aura event: struck", function()
+                    verdictOnPlayer(nil)
+                    seenPlain()
+                    verdict11()
+                    walk(11.7, true)
+                    poll(11.7)
+                    walk(12.0, true)
+                    poll(12.0)
+                    assert.are.equal(1, light(12.7))
+                end)
+
+                it("a walk's find in the light's own drain does not count: struck", function()
+                    verdictOnPlayer(nil)
+                    seenPlain()
+                    verdict11()
+                    walk(11.7, false)
+                    poll(11.7)
+                    walk(12.6, true) -- folded by the light's drain
+                    assert.are.equal(1, light(12.7))
+                end)
+
+                -- L451 (A): an aura its pack declares `reapplies` comes back on its own: a light after a verdict is no
+                -- wrong item, with no client fact at all
+                it("a declared aura (`reapplies`): a light past LATE is not struck", function()
+                    verdictOnPlayer(nil, { reapplies = true })
+                    verdict11()
+                    assert.are.same({ 0, 0 }, { light(12.7), I.PRESENCE.viewer.strikes[501] or 0 })
+                    assert.is_not_nil(VS.Aura("player", fs.SPENDER_A, 12.9)) -- re-opened by its light as before
+                end)
+
+                it("a declared target aura: no strike either", function()
+                    local def = fs.def(fs.new(9))
+                    def.auras[REND].reapplies = true
+                    start(def)
+                    prove()
+                    cast(2, REND, 11, 15)
+                    poll(11.5)
+                    poll(12) -- the verdict
+                    ctl.ViewerAura(ti, "target") -- 1.2 s after it
+                    poll(13.2)
+                    poll(13.4)
+                    assert.are.same({ 0, 0 }, { I.auraVerdict.strikes[kT()], I.PRESENCE.viewer.strikes[502] or 0 })
+                end)
+            end)
+
             -- L2005 fix round 1 (review finding 1): the recast's own-frame avoid undoes its write and its light's open
             -- folds after, in the same drain; the open takes the claim, but the recast still came since the verdict.
             for _, V in ipairs({ { 12.8, { 13, 13.2, 13.5, 14 } }, { 13.3, { 13.5, 13.7, 14, 14.5 } } }) do
@@ -2065,6 +2460,72 @@ describe("auras", function()
                 drain(11.5)
                 assert.is_not_nil(VS.Aura("target", fs.SPENDER_C, 11.5)) -- not debounced against the old 26
             end)
+
+            -- (refactor Pr-4, lane R13, axis b) The light is landing evidence once it turned on after the cast, whatever
+            -- it shows at the avoid row: lit since the cast, then dark (the debuff removed) or UNKNOWN (the viewer
+            -- hidden) before the row, the cast still landed; the row is another's (F4b): no refund.
+            for _, gone in ipairs({ "dark", "unknown" }) do
+                it(("lit since the cast, %s again before its avoid row: it landed, no refund"):format(gone), function()
+                    local def = fs.def(fs.new(9))
+                    for _, ab in ipairs(def.abilities) do
+                        ab.now = ab.funcs and ab.funcs.now
+                    end
+                    def.abilities[3].refundOnAvoid = 0.8 -- spender_c: an avoid would give 8 of its 10 back
+                    start(def)
+                    ctl.usable[fs.SPENDER_C] = { true, false } -- rage >= 10: pinned at 10 before the cast
+                    drain(10.5)
+                    ctl.usable[fs.SPENDER_C] = nil
+                    ctl.now = 11
+                    ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C) -- 10 paid: 0
+                    ctl.ViewerAura(ti, "target") -- it landed and lights
+                    drain(11)
+                    if gone == "dark" then
+                        ctl.ViewerClear(ti)
+                    else
+                        ctl.ViewerRelease(ti)
+                    end
+                    drain(11.2)
+                    ctl.now = 11.3
+                    ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1) -- credited to the cast: the undo
+                    drain(11.3)
+                    assert.are.equal(1, I.avoidsRun)
+                    assert.are.equal(0, VS.Power(fs.RAGE, 11.3).est) -- base: 8 (the light no longer shown)
+                end)
+            end
+
+            -- (lane R14 continuation) The fact counter (Facade.FactCount) at an avoid undo: lit since the cast, the
+            -- avoid is another's (F4b) and the undo only bookkeeping, so it counts no fact (live-like Fury L24 fight
+            -- 1: a white swing's MISS row given to Rend showed Rend for one publish); with no light, the undo of our
+            -- cast is the fact the hold must not delay (L1768).
+            for _, lit in ipairs({ true, false }) do
+                it(
+                    ("an avoid undo %s"):format(
+                        lit and "lit since the cast counts no fact" or "with no light counts one"
+                    ),
+                    function()
+                        local def = fs.def(fs.new(9))
+                        for _, ab in ipairs(def.abilities) do
+                            ab.now = ab.funcs and ab.funcs.now
+                        end
+                        def.abilities[3].refundOnAvoid = 0.8
+                        start(def)
+                        drain(10.5)
+                        ctl.now = 11
+                        ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                        if lit then
+                            ctl.ViewerAura(ti, "target")
+                        end
+                        drain(11)
+                        drain(11.2)
+                        local n = I.facts -- Facade.FactCount() reads it (fact_counter_spec)
+                        ctl.now = 11.3
+                        ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1) -- credited to the cast: the undo
+                        drain(11.3)
+                        assert.are.equal(1, I.avoidsRun)
+                        assert.are.equal(lit and n or n + 1, I.facts)
+                    end
+                )
+            end
 
             -- (L1918, fable-tr1-decision.md D4) a `now` that first removes four auras of its group that are down (a
             -- Warlock curse's) then writes its own: the four 0 -> 0 writes take no journal slot, so the undo still
@@ -2862,5 +3323,130 @@ describe("auras", function()
                 "presence-layout spender_s on=? neverLit=yes",
             })
         end)
+    end)
+end)
+
+-- (lane aura-stacks, L2023) The library's stack band on a player aura (Sources/Bands.lua: Obs.Band on channel
+-- I.STACK_BAND - j, whole bounds lo..hi): while the player walk is not plain (in combat on live, FR-1) an up record's
+-- stacks are clamped into [max(lo, 1), hi] (presence settles 0 vs 1); a down record, a plain walk, an unknown band and a
+-- band of none on an up record move nothing; our own write after the band's stamp holds it for its delay (owner L1673).
+describe("auras: the stack band", function()
+    local VS, I, S, Obs, ctl, api
+    local A = 1 -- spender_a, a player aura in fs.def
+    local CH
+
+    local function fold(t)
+        ctl.Tick(t)
+        I.Fold(t, false)
+        I.Settle(t)
+    end
+
+    local function stacks(t)
+        return select(2, VS.Aura("player", fs.SPENDER_A, t))
+    end
+
+    -- the band as Sources/Bands.lua logs it: stamped bt, its delay 1/6 s
+    local function band(t, lo, hi, bt)
+        I.bandT[CH], I.bandShows[CH] = bt or t, 1 / 6
+        S.Direct(Obs.Band, t, CH, lo, hi)
+        fold(t)
+    end
+
+    before_each(function()
+        api, ctl = fake.new()
+        local ns = load.module()
+        VS, I = ns.VirtualState, ns.VirtualStateInternal
+        S, Obs = I.Sources, VS.Obs
+        CH = I.STACK_BAND - A
+        local def = fs.def(fs.new(9))
+        def.auras[A].max_stack = 5
+        I.Build(def, 1)
+        VS.Start(api)
+        ctl.Tick(1)
+        I.ObsLog.Clear(I.log)
+        ctl.now = 10
+        ctl.auras.player.HELPFUL[1] = { spellId = fs.SPENDER_A, expirationTime = 130, applications = 0 }
+        ctl.Fire("UNIT_AURA", "player")
+        fold(10) -- up, 1 stack, read plain
+        ctl.Fire("PLAYER_REGEN_DISABLED")
+        ctl.auraError.player = true -- FR-1: the walk raises in combat
+        ctl.Fire("UNIT_AURA", "player")
+        fold(11)
+        assert.are.equal(1, stacks(11)) -- believed up still (never seen in combat)
+    end)
+
+    it("follows the band's floor and ceiling on an up record", function()
+        band(12, 3, 3)
+        assert.are.equal(3, stacks(12))
+        local gen = VS.AuraGen("player")
+        band(12.2, 3, 3) -- re-asserted: no change, no delta
+        assert.are.equal(gen, VS.AuraGen("player"))
+        band(13, 0, 2) -- up with no count shown: at most 2
+        assert.are.equal(2, stacks(13))
+        band(14, 4, 5)
+        assert.are.equal(4, stacks(14))
+        assert.are.equal(130, VS.Aura("player", fs.SPENDER_A, 14).est) -- the expiry untouched
+    end)
+
+    it("0 vs 1 stays a range: an up record reads at least 1, a band of none moves nothing", function()
+        band(12, 0, 2)
+        assert.are.equal(1, stacks(12))
+        band(13, 3, 3)
+        band(14, 0, 0) -- the item shows none: presence is the router's, not the band's
+        assert.are.equal(3, stacks(14))
+        assert.is_not_nil(VS.Aura("player", fs.SPENDER_A, 14))
+    end)
+
+    it("an unknown band or a plain walk moves nothing; a down record stays down", function()
+        band(12, 2, 2)
+        band(13, 1, 0) -- unknown
+        band(13.2, 1, 0)
+        assert.are.equal(2, stacks(13.2))
+        ctl.auraError.player = nil
+        ctl.auras.player.HELPFUL[1].applications = 4
+        ctl.Fire("UNIT_AURA", "player")
+        fold(14) -- a plain walk: exact and newer
+        band(14.2, 2, 2)
+        assert.are.equal(4, stacks(14.2))
+        ctl.auraError.player = true
+        ctl.Fire("UNIT_AURA", "player")
+        fold(15)
+        I.AuraModel(1, A, 0, 0, 0, 15, Obs.Read, false, true) -- our cast spent it (a Pyroblast's Heating Up)
+        band(15.1, 3, 3, 14.9) -- the item still shows the count
+        band(16, 3, 3, 14.9)
+        assert.is_nil(VS.Aura("player", fs.SPENDER_A, 16)) -- no band opens it
+    end)
+
+    it("holds a band stamped before our own write for its delay, then the band stands", function()
+        band(12, 2, 2)
+        I.AuraModel(1, A, 10, 130, 1, 12.5, Obs.Read, false) -- our cast spent one
+        band(12.55, 2, 2, 12) -- stamped before the write, inside its delay: held
+        assert.are.equal(1, stacks(12.55))
+        band(12.6, 1, 1, 12.58) -- the count rewritten after the write: applied
+        assert.are.equal(1, stacks(12.6))
+        I.AuraModel(1, A, 10, 130, 2, 13, Obs.Read, false)
+        band(13.1, 1, 1, 12.58)
+        assert.are.equal(2, stacks(13.1)) -- held
+        band(13.3, 1, 1, 12.58) -- the delay passed and the client still shows 1: the fact wins
+        assert.are.equal(1, stacks(13.3))
+    end)
+
+    -- (aura-stacks review m2, as Resources' holdsBack third clause) a firing can trail its push: a band stamped just
+    -- after our partial spend that still shows the count before it cannot show the spend, so it waits the delay too
+    it("holds a band stamped after our partial spend that still shows the old count, for its delay", function()
+        band(12, 2, 2)
+        I.AuraModel(1, A, 10, 130, 1, 12.5, Obs.Read, false) -- our cast spent one of two (an Ice Lance)
+        band(12.55, 2, 2, 12.52) -- newer than the write, the old count: held
+        assert.are.equal(1, stacks(12.55))
+        band(12.6, 1, 1, 12.58) -- the spend shown: applied
+        assert.are.equal(1, stacks(12.6))
+        band(12.7, 2, 2, 12.68) -- the delay passed and the client shows 2 again (a new proc): the fact wins
+        assert.are.equal(2, stacks(12.7))
+    end)
+
+    it("an aura switched off for the Cooldown Manager takes no band", function()
+        I.def.auras[A].cdm = false
+        band(12, 3, 3)
+        assert.are.equal(1, stacks(12))
     end)
 end)

@@ -125,6 +125,15 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         H.Fire("SPELL_UPDATE_USABLE")
     end
 
+    local function dodgeInBerserker(H)
+        H.ctl.usable[7887] = { false, false } -- the client cannot expose Overpower in Berserker Stance
+        H.Fire("PLAYER_SWING", 2.1, 0)
+        H.ctl.now = H.ctl.now + 0.48
+        H.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+        fixture.read(H, 1.5) -- the melee ticket settles the observed dodge
+        assert.is_true(H.ns.VirtualState.Window("overpower"))
+    end
+
     local function addMeleeEnemy(H)
         H.ctl.guid.nameplate1 = "Creature-0-0-0-0-347-000003"
         H.ctl.exists.nameplate1, H.ctl.exists.nameplate1target = true, true
@@ -179,21 +188,22 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         H = guide(8)
         assert.are_not.equal("berserker_stance", immediate(H))
         H = guide(24, { form = 3 })
-        proc(H, 7887)
+        dodgeInBerserker(H)
         assert.are_not.equal("battle_stance", immediate(H), "switch would discard banked Rage")
         H = guide(8, { form = 3 })
-        proc(H, 7887)
+        dodgeInBerserker(H)
         assert.are.equal("battle_stance", immediate(H))
         H.ctl.form = 1
         H.Fire("UPDATE_SHAPESHIFT_FORM")
+        proc(H, 7887)
         assert.are.equal("overpower", immediate(H))
 
         H = guide(8, { form = 3 })
-        proc(H, 7887)
+        dodgeInBerserker(H)
         H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.battle_stance.disabled = true
         assert.are_not.equal("battle_stance", immediate(H), "player disabled stance changes")
         H = guide(3, { form = 3 })
-        proc(H, 7887)
+        dodgeInBerserker(H)
         assert.are_not.equal("overpower", immediate(H), "insufficient Rage for the proc")
     end)
 
@@ -236,8 +246,10 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         for _, row in ipairs({
             { 0, 30, "sunder_armor" },
             { 4, 30, "sunder_armor" },
-            { 5, 2, "sunder_armor" },
+            { 5, 2, "bloodthirst" },
             { 5, 30, "bloodthirst" },
+            { 5, 2, "sunder_armor", "maintain" },
+            { 0, 30, "bloodthirst", "none" },
         }) do
             local H = fight(40, 60, {
                 instance = "party",
@@ -248,6 +260,9 @@ describe("Fury leveling and nonraid PvE recommendations", function()
             })
             if row[1] > 0 then
                 applyTargetAura(H, 8380, row[2], row[1])
+            end
+            if row[4] then
+                assert.is_true(H.ns.SetSpecSetting(H.Hekili.State.spec.id, "sunder_armor", row[4]))
             end
             assert.are.equal(row[3], immediate(H), row[1] .. " stacks for " .. row[2] .. " seconds")
         end
@@ -360,7 +375,9 @@ describe("Fury leveling and nonraid PvE recommendations", function()
         assert.are_not.equal("execute", immediate(H))
         H = guide(44)
         proc(H, 20658)
-        H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities.execute.disabled = true
+        local abilities = H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id].abilities
+        abilities.execute = abilities.execute or {}
+        abilities.execute.disabled = true
         assert.are_not.equal("execute", immediate(H))
         H = guide(44, { form = 3 })
         proc(H, 20658)

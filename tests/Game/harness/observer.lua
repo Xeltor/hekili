@@ -88,6 +88,8 @@ M.DEFAULTS = {
     bands = false,
     -- (the ttd arm, with bands) each mob's plate health for the library's nameplate watches (fake_lhv.lua `plates`)
     plateBands = false,
+    -- (mobHealths worlds, lane x5) a dead mob's plate answers UnitIsDead plainly true, so the count drops it
+    platesDie = false,
     -- (integration design 5.4, lane B4; both UNMEASURED: study 3.1, whether the bars' displayed power leads what the
     -- server honours; only with `bands`) `bandLead` +1 / -1: the shown power is the true pool ahead of or behind by its
     -- latest regen tick (a predicted display, or one a server tick late; at full it shows full). `spendFirst` s: above
@@ -101,6 +103,9 @@ M.DEFAULTS = {
     -- (lane B4) false: the bars show no power (the watches prime for good), the bands-health arm: what the health bands
     -- alone change, which the B2 and B3 loop rows pin.
     bandPower = true,
+    -- (lane aura-stacks, the aura-bands arm; only with `bands`) our auras' true stacks at each change on us, for
+    -- fake_lhv.lua's aura kind (the Cooldown Manager's count text). Added events only.
+    auraBands = false,
 }
 
 M.COMBAT_END = 1.0 -- s from a kill to PLAYER_REGEN_ENABLED when no attacker is left (Rogue kill-events capture)
@@ -483,6 +488,8 @@ function M.new(W, k)
         end
     end
     local dead, targetDead = {}, false
+    -- (lane FMT, k.comboTarget) GetComboPoints("player", "target"): the pool on the mob holding it, 0 on any other
+    local comboMob, comboTgt, comboRead = nil, nil, nil
     local function targets(t, ev)
         local tt = ev.targets
         for _, e in ipairs(mobs) do
@@ -505,11 +512,13 @@ function M.new(W, k)
         end
         local tgt = tt[us] or nil
         push(t, "@guid", "target", tgt and tgt.guid)
+        comboTgt = tgt
+        comboRead(t)
         -- The death flag follows the unit, so an add's death cannot mark the next target dead.
         local isDead = dead[tgt] == true
         if targetDead ~= isDead then
             targetDead = isDead
-            push(t, "@dead", "target", isDead)
+            push(t, "@dead", "target", isDead or nil)
         end
         if k.actionTargeting then
             push(t, "@guid", "softenemy", tgt and tgt.guid)
@@ -562,10 +571,18 @@ function M.new(W, k)
     local modes, tokens = k.plainPower or {}, k.powerTokens or {}
     local cur, inCombat = {}, false -- our true power by type as the stream has told it; the client's combat flag
     local spentT = -math.huge -- our latest spend's time (a gain in its frame is answered with it)
+    comboRead = function(t)
+        if k.comboTarget then
+            push(t, "@combo", "target", comboTgt and comboTgt == comboMob and cur[4] or 0) -- 4: COMBO_POINTS
+        end
+    end
     local function plainPower(t, pt) -- a plain read of `pt` now, if its mode answers it
         local m = modes[pt]
         if m == "always" or (m == "ooc" and not inCombat) then
             push(t, "@power", pt, cur[pt])
+            if pt == 4 then
+                comboRead(t)
+            end
             push(t, "UNIT_POWER_FREQUENT", "player", tokens[pt] or k.powerToken)
         end
     end
@@ -828,6 +845,9 @@ function M.new(W, k)
                     auraTarget = ev.dst
                 end
                 push(t, "@aura", unit, ev.aura, ev.stacks, ev.expires, ev.duration)
+                if k.auraBands and unit == "player" then -- (aura-bands arm) the count text the library decodes
+                    push(t, "@lhv", "aura", "player", ev.aura, ev.stacks)
+                end
                 push(t, "UNIT_AURA", unit)
                 if k.viewer then -- the Cooldown Manager's item shows or hides 3-5 ms later (CV §2); a partner's copy
                     -- (an aura event with another source) lights none of our items (F10, CDM-P)
@@ -861,9 +881,16 @@ function M.new(W, k)
         elseif kind == "stealthed" then -- IsStealthed (plain: no SecretWhen* flag) and its event
             push(t, "@stealthed", ev.on)
             push(t, "UPDATE_STEALTH")
+        elseif kind == "combo" and ev.src == us then -- (lane FMT) our combo points moved to that mob
+            comboMob = ev.on
+            comboRead(t)
         elseif kind == "kill" then -- 2026-10-22 kill-events capture: PARTY_KILL with the blow when ours; UNIT_DIED and
             -- PLAYER_TARGET_DIED `died` later; the clear by kind (killTiming); the corpse answers softinteract
             dead[ev.dst] = true
+            if comboMob and ev.dst == comboMob then -- (lane FMT) the points die with their mob
+                comboMob = nil
+                comboRead(t)
+            end
             local kt, c = k.killTiming, ev.cause or {}
             local clear = t + kt.strikeClear -- an instant's (its row came in its frame)
             if c.kind == "swing" then
@@ -876,6 +903,9 @@ function M.new(W, k)
             end
             push(t + kt.died, "UNIT_DIED", ev.dst.guid)
             plateGone(t + kt.died, ev.dst)
+            if k.platesDie then -- (mobHealths worlds, lane x5) the plate reads plainly dead (live: ~0.25 s before REMOVED)
+                push(t + kt.died, "@dead", plate[ev.dst], true)
+            end
             if ev.dst == ev.ourTarget then
                 push(t + kt.died, "PLAYER_TARGET_DIED")
                 push(t + kt.died, "@dead", "target", true)
@@ -928,12 +958,25 @@ function M.new(W, k)
                 for _, rid in ipairs(ev.ids or { id }) do
                     cooldown(t, rid, ev.cd)
                 end
+            elseif ev.held then -- cooldown on event: held (isEnabled false, its length filled) until the release
+                -- (probe 2026-11-27: one read, out of combat). UNCAPTURED: SPELL_UPDATE_COOLDOWN at the hold's start,
+                -- and the false read in combat (FR-1 saw isEnabled plain, true); probe: in combat, Divine Favor held,
+                -- /dump C_Spell.GetSpellCooldown(20216) and an event trace of SPELL_UPDATE_COOLDOWN at the press
+                for _, rid in ipairs(ev.ids or { id }) do
+                    dropEnds(t, rid)
+                    push(t, "@cooldown", rid, k.plain and t or fake.SECRET, k.plain and ev.held or fake.SECRET, "held")
+                end
+                push(t, "SPELL_UPDATE_COOLDOWN")
             end
             if ev.gcd and k.gcdSpell and not gcdFirst then
                 cooldown(t, k.gcdSpell, ev.gcd)
             end
             if ev.hard then
                 castEv(tc, ev.onUs, "UNIT_SPELLCAST_STOP", guid, id, bar)
+            end
+        elseif kind == "cooldown" and ev.src == us then -- a held cooldown starts (cooldown on event, W.emit)
+            for _, rid in ipairs(ev.ids) do
+                cooldown(t, rid, ev.cd)
             end
         elseif kind == "castStart" and ev.src == us then -- our hard cast: SENT, UnitCastingInfo, START, the GCD
             castN = castN + 1

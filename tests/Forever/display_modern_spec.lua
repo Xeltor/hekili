@@ -953,9 +953,11 @@ describe("Modern's real cooldown swipe (R2, §3.4)", function()
         H.ctl.itemCount[5512] = 1
         H.ctl.items[5512] = { "Minor Healthstone", icon = 538745 }
         H.Fire("BAG_UPDATE_DELAYED")
-        local spec = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id]
-        spec.settings.last_stand_health, spec.settings.shield_wall_health = 18, 29
-        spec.settings.healthstone_health, spec.settings.healing_potion_health = 43, 62
+        local spec = H.Hekili.State.spec.id
+        assert.is_true(H.ns.SetSpecSetting(spec, "last_stand_health", 18))
+        assert.is_true(H.ns.SetSpecSetting(spec, "shield_wall_health", 29))
+        assert.is_true(H.ns.SetSpecSetting(spec, "healthstone_health", 43))
+        assert.is_true(H.ns.SetSpecSetting(spec, "healing_potion_health", 62))
         local health = mockHealthCurves(H)
         H.Hekili.DB.profile.displays.Primary.style = "classic"
         H.Hekili:BuildUI()
@@ -1022,9 +1024,11 @@ describe("Modern's real cooldown swipe (R2, §3.4)", function()
                     end
                 end,
             })
-            local settings = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id].settings
-            settings.frenzied_regeneration_health, settings.healthstone_health = 18, 32
-            settings.healing_potion_health, settings.barkskin_health = 45, 63
+            local spec = H.Hekili.State.spec.id
+            assert.is_true(H.ns.SetSpecSetting(spec, "frenzied_regeneration_health", 18))
+            assert.is_true(H.ns.SetSpecSetting(spec, "healthstone_health", 32))
+            assert.is_true(H.ns.SetSpecSetting(spec, "healing_potion_health", 45))
+            assert.is_true(H.ns.SetSpecSetting(spec, "barkskin_health", 63))
             local health = mockHealthCurves(H)
             H.Hekili.DB.profile.displays.Primary.style = style
             H.Hekili:BuildUI()

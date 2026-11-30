@@ -171,15 +171,24 @@ function Shared:RegisterPriorityInterrupts(allowKey, reserveKey, entries)
     self:RegisterStateExpr(reserveKey, reservePriorityInterrupt)
 end
 
--- { key, value, option }: Shared:RegisterSetting's settings, registered on every spec of the class when its kit is
+-- { key, default, option }: Shared:RegisterSetting's settings, registered on every spec of the class when its kit is
 -- built (Spec/Kits.lua NewClass: the shared content loads before the class pack).
 ns.sharedSettings = {}
+-- [key] = true: a shared content setting, common to the spec's priorities (saved per spec, Engine/Settings.lua)
+ns.commonSettings = {}
+-- (owner 2026-11-29) the key ns.HealthOption marks its option with (its value: the ability key): a defensive health
+-- threshold is common to the spec's priorities too (Spec.lua RegisterSetting: except a talent's off its tree). A table
+-- key, private to the core (a pack cannot write it); a pack's copy of the option carries it.
+ns.COMMON_OPTION = {}
+-- [an option's name function] = function() return its settings card label end: shorter than the name (ns.HealthOption)
+ns.shortNames = setmetatable({}, { __mode = "k" })
 
 --- (L1808) A spec setting every pack may read (a line the translator emits in every pack: the Healthstone's): kept
 --- here and registered on each of the class's specs, as the kit's own RegisterSetting with no spec list.
 function Shared:RegisterSetting(key, value, option)
     local s = ns.sharedSettings
-    s[#s + 1] = { key, value, option }
+    s[#s + 1] = { key = key, default = value, option = option }
+    ns.commonSettings[key] = true
 end
 
 --- (L1808, owner "Setting per line") A defensive line's player-health threshold setting's option (RegisterSetting's
@@ -188,33 +197,51 @@ end
 --- `qualifier`, an ability key too, in parentheses after it when given (two sliders of one ability on a page: the
 --- form each is for). A fresh table each call (load only). The registry is read when the options ask, not here.
 --- The line fires once the health is under the setting: the reading comes in 1% steps, each read at its middle.
+--- Common to the spec's priorities (saved per spec, owner 2026-11-29): ns.COMMON_OPTION marks it.
 function ns.HealthOption(ability, qualifier)
     local function named(key)
         local a = Hekili.Class.abilities[key]
         return a and a.name or key
     end
-    local function label()
-        if qualifier then
-            return string.format("%s (%s)", named(ability), named(qualifier))
-        end
-        return named(ability)
+    -- (owner 11-30) a short noun phrase; the tooltip says what and when. `name` keeps the form where one list can show
+    -- two of them (the old AceConfig page, /hekili set); `shortName` is the settings card's, whose title says the form.
+    local function short()
+        return string.format(L["%s Threshold"], named(ability))
     end
-    return {
+    local option = {
+        [ns.COMMON_OPTION] = true,
+        spell = ability, -- the label's icon + name (RegisterSetting's `spell`)
         type = "range",
         min = 1,
         max = 100,
         step = 1,
         width = "full",
         name = function()
-            return string.format(L["%s: once health is under (%%)"], label())
+            if qualifier then
+                return string.format(L["%s Threshold (%s)"], named(ability), named(qualifier))
+            end
+            return short()
         end,
         desc = function()
-            return string.format(
-                L["The priority shows %s in the Defensives display once your health is under this percentage (Hekili reads it in 1%% steps), and only while Hekili can read your health in combat."],
-                label()
-            )
+            local what = qualifier
+                    and string.format(
+                        L["Recommend %s in the Defensives display when your health falls below this percent while in %s."],
+                        named(ability),
+                        named(qualifier)
+                    )
+                or string.format(
+                    L["Recommend %s in the Defensives display when your health falls below this percent."],
+                    named(ability)
+                )
+            return what
+                .. " "
+                .. L["Hekili reads your health in whole percents, and only while the game shows it in combat."]
         end,
     }
+    -- keyed by its name function, which every copy of the option shares (the kit's per-spec copies, a pack's section
+    -- copy); not a key of the option: AceConfigRegistry refuses unknown ones
+    ns.shortNames[option.name] = short
+    return option
 end
 
 --- ns.HealthOption, for a shared line's setting.

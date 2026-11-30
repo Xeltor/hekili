@@ -743,8 +743,9 @@ do
     local cycle = {}
     local debug = function( ... ) if Hekili.ActiveDebug then Hekili:Debug( ... ) end end
 
-    -- force: another target whatever the current one holds (other_target=1, option D).
-    function state.SetupCycle( ability, quiet, force, changedTarget )
+    -- force: another target whatever the current one holds (unkeyed other_target=1). key: the aura the swap is keyed
+    -- on (a line's cycle_aura), else the ability's own. changedTarget: the player followed an unkeyed swap.
+    function state.SetupCycle( ability, quiet, force, key, changedTarget )
         wipe( cycle )
 
         if not ability and not quiet then
@@ -752,7 +753,7 @@ do
             return
         end
 
-        local aura = ability.cycle or ability.aura or ability.key
+        local aura = key or ability.cycle or ability.aura or ability.key
 
         if not aura and not quiet then
             debug( " - no aura identified for target-cycling and no aura matching " .. ability.key .. " found in ability / spec module; target cycling disabled." )
@@ -778,12 +779,14 @@ do
                     return true
                 end
             end
+            -- the current target counts among those lacking it (read before the cycle: then it reads the candidate's)
+            local lacking = cDebuff.up and 0 or 1
             cycle.expires = math.huge
             cycle.minTTD  = max( state.settings.cycle_min, ability.min_ttd or 0, cDebuff.duration / 2 )
             cycle.maxTTD  = ability.max_ttd
             cycle.aura = aura
-            if state.active_dot[ aura ] >= state.cycle_enemies then
-                if not quiet then debug( " - no other target lacks %s: %d vs %d.", aura, state.active_dot[ aura ], state.cycle_enemies ) end
+            if state.active_dot[ aura ] + lacking >= state.cycle_enemies then
+                if not quiet then debug( " - no other target lacks %s: %d vs %d (ours lacks it: %d).", aura, state.active_dot[ aura ], state.cycle_enemies, lacking ) end
                 state.ClearCycle()
                 return
             end
@@ -904,6 +907,11 @@ local function applyBuff( aura, duration, stacks, value, v2, v3, applied )
     duration = duration or model.duration or 15
 
     if duration == 0 then
+        local waiting = class.cooldownAfter[ aura ] -- cooldown on event: the aura's end starts their cooldowns
+        if waiting and b.up then
+            for _, k in ipairs( waiting ) do setCooldown( k, class.abilities[ k ].cooldown or 0 ) end
+        end
+
         b.last_expiry = b.expires or 0
         b.expires = 0
 
@@ -2447,6 +2455,8 @@ do
                 return max( 1, t.longest_ttd - ( t.offset + t.delay ) )
             elseif k == "index" then t[k] = 0
             elseif k == "longest_ttd" then t[k] = Hekili:GetGreatestTTD()
+            -- Forever (X2): a real estimate behind fight_remains, never the unknown 3600 nor a dummy's assumed 180
+            elseif k == "fight_remains_known" then return t.longest_ttd ~= 3600 and not t.target.is_dummy
             elseif k == "now" then t[k] = GetTime()
             elseif k == "offset" then t[k] = 0
             elseif k == "shortest_ttd" then t[k] = Hekili:GetLowestTTD()
@@ -3295,24 +3305,28 @@ function state.OnToggleDisplay( key )
 end
 
 
-local mt_settings = {
-    __index = function( t, k )
-        local ability = state.this_action and class.abilities[ state.this_action ]
+do
+    local effective = Hekili.Engine.effective -- one table for the session (Engine/Settings.lua, rebuilt in place)
+    local mt_settings = {
+        __index = function( t, k )
+            local ability = state.this_action and class.abilities[ state.this_action ]
 
-        if rawget( t, "spec" ) then
-            if t.spec.settings[ k ] ~= nil then return t.spec.settings[ k ] end
-            if t.spec[ k ] ~= nil then return t.spec[ k ] end
+            if rawget( t, "spec" ) then
+                local v = effective[ k ] -- the settings store's values for the spec's priority (Engine/Settings.lua)
+                if v ~= nil then return v end
+                if t.spec[ k ] ~= nil then return t.spec[ k ] end
 
-            if ability then
-                if ability.item and t.spec.items[ state.this_action ] ~= nil then return t.spec.items[ state.this_action ][ k ]
-                elseif not ability.item and t.spec.abilities[ state.this_action ] ~= nil then return t.spec.abilities[ state.this_action ][ k ] end
+                if ability then
+                    if ability.item and t.spec.items[ state.this_action ] ~= nil then return t.spec.items[ state.this_action ][ k ]
+                    elseif not ability.item and t.spec.abilities[ state.this_action ] ~= nil then return t.spec.abilities[ state.this_action ][ k ] end
+                end
             end
-        end
 
-        return
-    end
-}
-ns.metatables.mt_settings = mt_settings
+            return
+        end
+    }
+    ns.metatables.mt_settings = mt_settings
+end
 
 
 -- Table of target attributes. Needs to be expanded.
@@ -3467,6 +3481,10 @@ do
 
             elseif k == "level" then t[k] = UnitLevel( "target" ) or UnitLevel( "player" ) or MAX_PLAYER_LEVEL
             elseif k == "moving" then t[k] = GetUnitSpeed( "target" ) > 0
+            elseif k == "ttd_known" then -- Forever (X2): a real estimate behind time_to_die (a cycle's: the fight's)
+                if state.IsCycling() then return state.active_enemies > 1 and state.fight_remains_known end
+                return t.real_ttd ~= 3600 and not t.is_dummy
+
             elseif k == "real_ttd" or k == "true_ttd" then
                 t[k] = Hekili:GetTTD( "target" )
 
@@ -3628,8 +3646,15 @@ do
                 local start, duration = 0, 0
 
                 if id > 0 then
-                    local _, modRate = nil, 1
-                    start, duration, _, modRate = GetCooldown( id )
+                    local enabled, modRate = nil, 1
+                    start, duration, enabled, modRate = GetCooldown( id )
+                    if enabled == false or enabled == 0 then
+                        -- held (the client's isEnabled false / an item's enable 0: cooldown on event, any spell): it
+                        -- starts at the release, at the earliest now; the read's times are not a running cooldown. The
+                        -- facade decides it (Facade.lua): the flag off with no duration answers enabled, never secret
+                        start, duration = state.now, ability.cooldown or 0
+                        if duration <= 0 then duration = 3600 end -- no length known: held until a release we cannot time
+                    end
 
                     local lossStart, lossDuration = GetSpellLossOfControlCooldown( id )
                     if lossStart and lossDuration and lossStart + lossDuration > start + duration then
@@ -3675,6 +3700,15 @@ do
                 t.expires = start > 0 and ( start + duration ) or 0
                 t.true_duration = true_duration
                 t.true_expires = start > 0 and ( start + true_duration ) or 0
+
+                -- cooldown on event (`cooldownAfter`): held while its aura is up, then a full cooldown from that aura's
+                -- end, whatever the read shows (the held flag above, or none: a flagless read, the flag off with no
+                -- duration)
+                local held = ability.cooldownAfter
+                if held and state.buff[ held ].up then
+                    local at = state.buff[ held ].expires + ( ability.cooldown or 0 )
+                    if at > t.expires then t.expires, t.true_expires = at, at end
+                end
 
                 if ability.charges and ability.charges > 1 then
                     local charges, _
@@ -5853,7 +5887,7 @@ setmetatable( state.prev_gcd, mt_prev )
 setmetatable( state.prev_off_gcd, mt_prev )
 setmetatable( state.race, mt_false )
 setmetatable( state.set_bonus, mt_set_bonuses )
-setmetatable( state.settings, mt_settings )
+setmetatable( state.settings, ns.metatables.mt_settings )
 setmetatable( state.spec, mt_spec )
 setmetatable( state.stance, mt_stances )
 setmetatable( state.stat, mt_stat )
@@ -6738,6 +6772,14 @@ function state:RunHandler( key, noStart )
         if ability.start then ability.start() end
         self.channelSpell( key, self.query_time, ability.cast, ability.id )
     elseif ability.handler then ability.handler() end
+
+    -- cooldown on event (`cooldownAfter`): the press's cooldown waits for the aura it applied; removeBuff starts it
+    local held = ability.cooldownAfter
+    if held and self.buff[ held ].up then
+        local cd = self.cooldown[ key ]
+        local at = self.buff[ held ].expires + ( ability.cooldown or 0 )
+        if cd.expires < at then cd.expires = at end
+    end
 
     if WIN.n > 0 then state.WindowCast( key, ability ) end -- a stepped window's forecast step
 

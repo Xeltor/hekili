@@ -120,6 +120,8 @@ local REPLAY = {
 -- sit on a 0.5 s grid; the new gear re-times the fight onto it.
 -- Frost 0.96 kept (0.966, 56 of 58; frostbolt -> cone_of_cold 2, the old log's class). LIVE60 kept (measured Arcane
 -- 8.4, Fire 6.2, Frostfire 11.8, Frost 6.0).
+-- Winter's Chill now stacks on missile arrival (57 of 58, 0.983). At 13.00 the log's Cone of Cold spends five
+-- existing stacks. The Frostbolt cast at the same instant reaches the target at 13.29 and starts the next stack.
 -- Trinket fix d868ecf6f (L1960, FABLE-FOR-OWNER 2026-11-26, fable-trinket-flash-decision.md): a `use_items,use_off_gcd=1`
 -- line's flag now reaches the trinkets it walks. Before, the trinket waited out the GCD while the later
 -- `combustion,use_off_gcd=1` line read ready, and at 0.2 s left the early exit gave slot 1 back to the trinket: a
@@ -161,7 +163,15 @@ describe("the Mage wowsims.com packs #slow #wowsims", function()
     for _, p in ipairs(PACKS) do
         local spec, world, pack, FLOOR, LIVE60, FLICKER = p[1], W[p[2]], p[3], p[4], p[5], p[6]
         it(pack .. " follows wowsims's casts", function()
-            local r, line = ws.gate(pack, content(spec, world, pack, 60), spec, FLOOR, REPLAY[p[2]:lower()])
+            local C = content(spec, world, pack, 60)
+            if world == W.Arcane then
+                -- The request's level-63 raid boss is selected for the Arcane Wrath precast.
+                -- The ordinary target level in the log cannot supply the live client's boss token.
+                C.beforeLogin = function(_, H)
+                    H.ctl.exists.boss1, H.ctl.unitIs.target = true, "boss1"
+                end
+            end
+            local r, line = ws.gate(pack, C, spec, FLOOR, REPLAY[p[2]:lower()])
             ab.check(r.flicker <= FLICKER, pack, line) -- a bar: recorded in a provider arm (providers spec §4.1)
         end)
         for _, level in ipairs({ 10, 40, 60 }) do

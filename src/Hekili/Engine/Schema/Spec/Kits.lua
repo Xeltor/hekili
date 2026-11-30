@@ -115,7 +115,8 @@ end
 --- shows), fillWindow (a resource key: the forecast window reaches at least the time that pool takes to fill from
 --- empty at its combined rate, Engine/Sim/State.lua state.ForecastWindow; a key the class registers no resource for
 --- stretches nothing), unsupported (true: no
---- priorities on Forever; the engine idles and the options page says so) }. Ids are ours: ns.TreeSpecID(client class
+--- priorities on Forever; the engine idles and the options page says so), settingsPage (true: its Specialization Settings
+--- tab is the settings page on the UI kit, Options/SettingsPageView.lua; else the AceConfig page) }. Ids are ours: ns.TreeSpecID(client class
 --- id, slot), the kit at slot 0. Nil when `token` is not the player's class. `def.gcd`: the class's own GCD kind
 --- ("spell" or "totem", or a function of the state answering one; nil: "spell"), what a wait or no ability triggers
 --- and gcd.max reads for an off-GCD ability (Engine/Sim/State.lua mt_gcd). Set `def.supportsLeveling` when the
@@ -143,6 +144,7 @@ function Hekili:NewClass( token, def )
             unsupported = d.unsupported or nil,
             supportsLeveling = d.supportsLeveling,
             recoveryDisplay = d.recoveryDisplay,
+            settingsPage = d.settingsPage or nil,
             fillWindow = d.fillWindow,
             melee = not d.ranged,
             kit = kit,
@@ -159,7 +161,7 @@ function Hekili:NewClass( token, def )
 
     class.kit = kit
     for _, s in ipairs( ns.sharedSettings or {} ) do -- (L1808) the shared content's settings, on every spec
-        kit:RegisterSetting( s[ 1 ], s[ 2 ], s[ 3 ] )
+        kit:RegisterSetting( s.key, s.default, s.option )
     end
     return kit
 end

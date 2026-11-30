@@ -391,8 +391,15 @@ spec:RegisterAuras({
     -- absent from the DB2), Holy Purpose from Holy Fire's ticks (Searing Light).
     -- Spirit Tap's Spirit +100% (wowsims spells_auto_gen.go 15271: aura 137, misc 4): its part of Spirit (the stat
     -- split, L971), so a fall in combat takes it out of the belief's Spirit.
-    spirit_tap = { id = 15271, copy = { 15270 }, duration = 15, max_stack = 1, statsPct = { [5] = 2 } },
-    dark_inspiration = { id = 1326168, duration = 10, max_stack = 1 },
+    spirit_tap = {
+        id = 15271,
+        copy = { 15270 },
+        duration = 15,
+        max_stack = 1,
+        statsPct = { [5] = 2 },
+        reapplies = true,
+    },
+    dark_inspiration = { id = 1326168, duration = 10, max_stack = 1, reapplies = true },
     -- The utility spells' auras (no priority casts them; registered for the displays and custom priorities).
     fade_buff = { id = 586, copy = rest(FADE), duration = 10, max_stack = 1 },
     renew = { id = 139, copy = rest(RENEW), duration = 15, tick_time = 3, max_stack = 1 },
@@ -415,15 +422,22 @@ spec:RegisterAuras({
     mind_soothe = { id = 453, copy = { 8192, 10953 }, duration = 15, max_stack = 1 },
     shadow_protection = { id = 976, copy = { 10957, 10958, 27683 }, duration = 600, max_stack = 1 },
     -- divine_spirit (Prayer of Spirit's too) is Hekili_Shared/Shared/Auras.lua's: every class carries it (L971).
-    blessed_recovery = { id = 27811, copy = { 27813 }, duration = 6, max_stack = 1 },
-    inspiration = { id = 14892, copy = { 14893 }, duration = 15, max_stack = 1 },
+    -- L451: proc per the spell text at the pin (wowsims ab0f00e4fc talents_holy.go applyBlessedRecovery: "after being
+    -- struck by a melee or ranged critical hit")
+    blessed_recovery = { id = 27811, copy = { 27813 }, duration = 6, max_stack = 1, reapplies = true },
+    -- L451: wowsims ab0f00e4fc talents_holy.go applyInspiration: a crit heal
+    inspiration = { id = 14892, copy = { 14893 }, duration = 15, max_stack = 1, reapplies = true },
     spirit_of_redemption = { id = 20711, copy = { 27827 }, duration = 15, max_stack = 1 },
-    blackout = { id = 15326, copy = { 15269 }, duration = 3600, max_stack = 1 },
-    focused_casting = { id = 27828, duration = 6, max_stack = 1 }, -- Martyrdom's
+    -- L451: proc per the spell text at the pin (talents_shadow.go applyBlackout: "a 10% chance to stun"); shape: L2079
+    blackout = { id = 15326, copy = { 15269 }, duration = 3600, max_stack = 1, reapplies = true },
+    -- Martyrdom's; L451: proc per the spell text at the pin (wowsims ab0f00e4fc talents_discipline.go applyMartyrdom:
+    -- "a X% chance to gain Focused Casting ... after being the victim of a ... critical strike")
+    focused_casting = { id = 27828, duration = 6, max_stack = 1, reapplies = true },
     hex_of_weakness = { id = 9035, copy = rest(HEX_OF_WEAKNESS), duration = 120, max_stack = 1 },
     power_word_fortitude = { id = 1243, copy = FORTITUDE_BUFF, duration = 3600, max_stack = 1 }, -- the Prayer's ranks too (the CDM links them)
-    divine_aegis = { id = 431624, copy = { 431622 }, duration = 12, max_stack = 1 },
-    holy_purpose = { id = 1284536, duration = 10, max_stack = 1 }, -- not Searing Light 14909 (the CDM links it): the pack translator would read it as that talent, changing the Smite priority
+    -- L451: wowsims ab0f00e4fc talents_discipline.go applyDivineAegis: a crit heal
+    divine_aegis = { id = 431624, copy = { 431622 }, duration = 12, max_stack = 1, reapplies = true },
+    holy_purpose = { id = 1284536, duration = 10, max_stack = 1, reapplies = true }, -- not Searing Light 14909 (the CDM links it): the pack translator would read it as that talent, changing the Smite priority
     dark_sacrifice = { id = 1277324, copy = rest(DARK_SACRIFICE), duration = 15, tick_time = 3, max_stack = 1 },
     -- The target's (unreadable in combat), modelled from our casts.
     shadow_word_pain = {
@@ -443,7 +457,7 @@ spec:RegisterAuras({
     },
     holy_fire = { id = 14914, copy = rest(HOLY_FIRE), duration = 10, tick_time = 2, max_stack = 1 },
     vampiric_embrace = { id = 15286, duration = 30, max_stack = 1 },
-    shadow_weaving = { id = 15258, copy = { 15257 }, duration = 15, max_stack = 5 },
+    shadow_weaving = { id = 15258, copy = { 15257 }, duration = 15, max_stack = 5, reapplies = true },
     -- The channels' auras on the target (wowsims's logs key each by the cast's ID; the client's Penance channel aura is
     -- the DB2's 1316994-family child: unmeasured).
     mind_flay = { id = 15407, copy = rest(MIND_FLAY), duration = 3, tick_time = 1, max_stack = 1 },
@@ -598,6 +612,7 @@ spec:RegisterAbilities({
         id = 15473,
         cast = 0,
         cooldown = 1.5,
+        cooldownAfter = "shadowform", -- cooldown on event (attribute 0x02000000): it starts when the aura ends
         gcd = "spell",
 
         spend = function()
@@ -815,13 +830,12 @@ spec:RegisterAbilities({
         end,
     },
 
-    -- Off the GCD (DB2 start recovery 0); 180 s.
-    -- shortcut: the client starts the cooldown when the buff is spent (wowsims's OnExpire); here at the cast, the
-    -- client's cooldown read corrects it.
+    -- Off the GCD (DB2 start recovery 0); 180 s from the spend (wowsims's OnExpire).
     inner_focus = {
         id = 14751,
         cast = 0,
         cooldown = 180,
+        cooldownAfter = "inner_focus", -- cooldown on event (attribute 0x02000000): it starts when the aura ends
         gcd = "off",
 
         startsCombat = false,
@@ -1119,6 +1133,13 @@ spec:RegisterPack(
     20261123001,
     [[Hekili:LAvxpUPoq0Fl9LTB0ncij7TFeTSs9Q2R6UQD1QY(mGdEi4gITLTzJYl8BVJH8bqGUjTksroJpZ5mm2Njeoj85WakXaHpo1B67Mmz6mpVjHbMTsimqsswrwIl4K143bRzgOm(6nInA2ATtIy9ilOT5cc1s0IcwU5EE4IE5ulHKWGN(X9Fj455uMoHjZzCK3mgLc1zb6K(1zEzSjddUlMBQqbVaQYykKskYnLXF6PVvgJHlJ3NFbZ1QP2vQyG24sLAxBjs1UAlKidgLXx6uf05NAbF0yuhfHRZX6NIRfwDz6YycLk4VfxSc2QDkJ)mXqM3t9C93V)zKKmJrQN76UKzYkwyFeC7aDeYjw2KfEPEEWnPjFyMd2nvIuwo2uijgMGRDKkatEbX4lfBaveJNwOXDgxOHirAA0YeQ)KYh2HFhQncfnsNXGC6ywQFgqYnzoR4In8R29dzI5wFnySDauMUPfvd7aX)JVlE6ibf2yIKkYwqDEm3nREiUoI2i4q7hRZtHgPpa5iSiPWCsB785)id9iHotimNY8AcNyPkkxCR)eVwfLiFBuktbJtfjfA)Pw8x)gkSOin15WUofYRAXYuVr)90CxV0WfVqQs)yUYcLuORs3c(fic4WA0lDN)SrTBaeQyt91hjHXBwo7RMUyqwBsHe4eEcyZOoOZUiokGq32snR59Kg8uVtWu(qya60S2LoZIYzAJUA2x94dC5JvZcrnxKd0W)BVdeTKDTgHbjkKDfJGZUE1Bpd5ScnynnGKD9mxMId44ScoRJGnUZABahkGgwQlt7t9IwzV5cK9Ot7Yv(exQv8)9mfVYf3uZo(xlxVRdxhb)QUUkZBJh19WcdQml2ldOaV)pxG7olb(Wax5omdOLMN5SalXFCWk)3mbOz3V9MTRAS7pG5SEirt56B8rfhdzWRMvm4b)0Qd(jdzvRt2GFco8x19nnzOBDT)x9kIqQifMmbA7)kSILZW3Q4)39sdvBh(Rd]]
 )
+
+-- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps
+-- them. Hand-written, never changed.
+spec:RegisterPackIDs({
+    ["Shadow (wowsims.com)"] = "priest-shadow-wowsims",
+    ["Smite (wowsims.com)"] = "priest-smite-wowsims",
+})
 
 -- Spirit Tap (15270, 5 ranks: 20-100% chance; wowsims talents_shadow.go applySpiritTap): its buff after a kill that
 -- yields XP. The belief opens it at our kill (the "kill" reaction: the client's grey line, UnitIsTrivial)

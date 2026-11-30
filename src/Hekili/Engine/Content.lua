@@ -79,8 +79,12 @@ local format = string.format
 -- 21 (2026-11-26, lane 6, L1827): spec:RegisterTotemSlots and a resource meta's `onTarget`, `rest` and `points`, which
 -- the core no longer guesses from key names: an older core raises on the call, and this core gives an older pack's
 -- combo points no target binding, its energy and mana no rest at the maximum and its element names no slot.
+--   Since then, without a bump: the ability field `cooldownAfter` (cooldown on event, L2012); an older core ignores it
+--   and starts the cooldown at the press, as before.
+--   Also without a bump: the aura field `reapplies` (L451); an older core ignores it and strikes the light, as before.
 -- 22: exactRank variants can recommend a particular trained spell rank with its own action-bar binding.
-local CONTENT_API = 22
+-- 23: the now verb addDebuffStack increments the target aura at impact. A core without it cannot run the Mage pack.
+local CONTENT_API = 23
 
 local done, notice = false, nil
 

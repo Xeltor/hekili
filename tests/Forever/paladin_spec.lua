@@ -13,7 +13,6 @@ local FILE = "src/Hekili_Paladin/Paladin.lua"
 -- CategoryRecoveryTime; gcd "spell" for 1.5 s, "totem" for 1.0 s, "off" for 0.
 local KIT = {
     auto_attack = { { 6603 }, 0, 0, "off" },
-    devotion_aura = { { 465, 10290, 643, 10291, 1032, 10292, 10293 }, 0, 0, "spell" },
     seal_of_command = { { 20375, 20915, 20918, 20919, 20920 }, 210, 0, "spell" },
     seal_of_righteousness = {
         { 20154, 21084, 20287, 20288, 20289, 20290, 20291, 20292, 20293 },
@@ -39,6 +38,12 @@ local KIT = {
     holy_shield = { { 20925, 20927, 20928, 1239570 }, 240, 10, "spell" }, -- rank 4: the owner's in-game tooltip
     righteous_fury = { { 25780, 407627 }, 0.3, 0, "spell" },
     retribution_aura = { { 7294, 10298, 10299, 10300, 10301 }, 0, 0, "spell" },
+    -- SET-D2: the Assigned aura choice's other auras
+    devotion_aura = { { 465, 10290, 643, 10291, 1032, 10292, 10293 }, 0, 0, "spell" },
+    concentration_aura = { { 19746 }, 0, 0, "spell" },
+    fire_resistance_aura = { { 19891, 19899, 19900 }, 0, 0, "spell" },
+    frost_resistance_aura = { { 19888, 19897, 19898 }, 0, 0, "spell" },
+    shadow_resistance_aura = { { 19876, 19895, 19896 }, 0, 0, "spell" },
     -- the other three seals (audit B1; wowsims's data: Justice 13% of base mana, Light and Wisdom flat)
     seal_of_justice = { { 20164 }, 0.13, 0, "spell" },
     seal_of_light = { { 20165, 20347, 20348, 20349 }, 210, 0, "spell" },
@@ -126,7 +131,7 @@ describe("Forever Paladin", function()
             )
             assert.are.equal("function", type(a.known), key)
         end
-        assert.are.equal(39, n)
+        assert.are.equal(43, n) -- Protection's Attack and the assigned auras
         for key in pairs(w.abilities) do
             assert.is_true(KIT[key] ~= nil or key == "recover_threat", key)
         end
@@ -1172,14 +1177,15 @@ end)
 -- 0-30, the seals self).
 describe("Retribution (wowsims.com)'s opener and the Movement toggle", function()
     -- the opener's APL sequence (L1374) in the Primary display: its own key in the belief (windows design v6 §7)
-    local function seq(H, name)
-        return (H.ns.Facade.Window("Retribution (wowsims.com):" .. name .. "#Primary"))
+    local function seq(H, name, pack)
+        return (H.ns.Facade.Window((pack or "Retribution (wowsims.com)") .. ":" .. name .. "#Primary"))
     end
     local RANGES = { judgement = { 0, 10 }, holy_strike = { 0, 5 }, hammer_of_wrath = { 0, 30 } }
 
-    -- A world `yd` yards from its target at the pull (Seal of the Crusader up); returns the instance and a function
-    -- giving the shown abilities (the queue's records) at the next cycle: each one's first position.
-    local function world(yd)
+    -- A world `yd` yards from its target at the pull (Seal of the Crusader up), its Assigned judgement `judge` (default
+    -- crusader, the harness's; SET-D2); returns the instance and a function giving the shown abilities (the queue's
+    -- records) at the next cycle: each one's first position; `pack` (default Retribution's) the priority.
+    local function world(yd, judge, pack)
         local w = ld.load(nil, FILE, "PALADIN")
         local known, ranges = {}, {}
         for key, a in pairs(w.abilities) do
@@ -1200,9 +1206,14 @@ describe("Retribution (wowsims.com)'s opener and the Movement toggle", function(
                 speed = { 3.6 },
                 ranges = ranges,
             },
-            pack = "Retribution (wowsims.com)",
+            pack = pack or "Retribution (wowsims.com)",
         })
         assert.are.same({}, H.loadErrors)
+        local hk, PACK = H.Hekili, pack or "Retribution (wowsims.com)"
+        local spec = hk.DB.profile.packs[PACK].spec
+        local entry = assert(H.ns.SettingEntry(spec, "assigned_judgement"))
+        assert(hk.Engine.SetSetting(rawget(hk.DB.profile.specs, spec), entry, H.ns.PackID(PACK), judge or "crusader"))
+        hk:SettingsChanged()
         for _, id in ipairs(known) do
             H.ctl.usable[id] = { true, false } -- mana for every press: the belief's floor follows the client's answer
         end
@@ -1250,6 +1261,29 @@ describe("Retribution (wowsims.com)'s opener and the Movement toggle", function(
         assert.is_false(seq(H, "move2")) -- its talent condition: Seal of Command known
         assert.are.same({ true, true }, { on.judgement ~= nil, on.holy_strike ~= nil })
         assert.are.same({ false, false }, { off.judgement ~= nil, off.holy_strike ~= nil })
+    end)
+
+    -- SET-D2: Assigned judgement None (the game's default): wowsims's move3, Judgement alone on the way in
+    it("at 20 yd with no assigned judgement opens move3 alone, its Judgement only with Movement ON", function()
+        local H, pick = world(20, "none")
+        local on, off = both(H, pick)
+        assert.are.same({ false, false, true }, { seq(H, "move1"), seq(H, "move2"), seq(H, "move3") })
+        assert.are.same({ true, false }, { on.judgement ~= nil, off.judgement ~= nil })
+    end)
+
+    -- SET-D3 M3: Holy Shock's None opener, wowsims's move to melee 2 (Consecration once in its range), a sequence too.
+    -- Consecration is Self Only: the client has no range for it (IsSpellInRange nil reads in range), so its step shows
+    -- at 20 yd either way, where wowsims waits for its 8 yd radius (a known gap); the held lines wait for melee
+    it("Holy Shock at 20 yd with no assigned judgement opens move_to_melee_2: Consecration shown either way", function()
+        local HS = "Holy Shock (wowsims.com)"
+        local H, pick = world(20, "none", HS)
+        local on, off = both(H, pick)
+        assert.is_true(seq(H, "move_to_melee_2", HS))
+        -- Movement ON shows the held lines' Judgement first; OFF, the step alone leads
+        assert.are.same({ true, 1 }, { on.consecration ~= nil, off.consecration })
+        assert.is_nil(off.holy_strike)
+        H = world(20, "crusader", HS) -- the Crusader opener casts a group: omitted, so no window
+        assert.is_false(seq(H, "move_to_melee_2", HS))
     end)
 
     -- L898 / design v6 10.3: a sequence the first swing cuts short is closed by its close line (default, before the
@@ -1479,5 +1513,53 @@ describe("Exorcism's 879 ranks with the creature type hidden", function()
     it("Holy Wrath's range is its 20 yd radius", function()
         local H = paladin(UNDEAD_RANKS)
         assert.are.equal(20, H.Hekili.Class.abilities.holy_wrath.range)
+    end)
+end)
+
+-- L138 (ENG-3 Part 3): Hammer of Wrath's span (the target at or under 20%) is the client's usability flip, no window
+-- (ledger L158: the belief's target health already reads the same answer through `healthGate`). Pinned here: the
+-- forecast sees the span past now, the cooldown still gates it, a rebuild keeps it, the flip back ends it.
+describe("Forever Retribution Hammer of Wrath's span (L138, L158)", function()
+    local HOW = 24239 -- the top rank: the world knows every rank
+    it("is the usability flip: seen by the forecast, gated by the cooldown, kept by a rebuild", function()
+        local C = require("Forever.helpers.paladin_world").Retribution
+        local H = headless.new({ character = C.character(), pack = C.PACK })
+        assert.are.same({}, H.loadErrors)
+        local S = H.Hekili.State
+        H.ctl.inRange.target, H.ctl.level.target, H.ctl.distance.target = true, 60, 5
+        H.Fire("PLAYER_TARGET_CHANGED")
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        local t = H.ctl.now
+        local function at(dt)
+            t = t + dt
+            H.ctl.now = t
+            assert.is_true(headless.cycle(H, t))
+            S.reset("Primary", true)
+        end
+        at(0.2)
+        assert.is_false((S:IsUsable("hammer_of_wrath"))) -- over 20%: the client says no
+        H.ctl.usable[HOW] = { true, false }
+        H.Fire("SPELL_UPDATE_USABLE")
+        at(0.2)
+        assert.is_true((S:IsUsable("hammer_of_wrath")))
+        S.advance(5) -- the forecast past now: the span holds (a target's health never rises)
+        assert.is_true((S:IsUsable("hammer_of_wrath")))
+        H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", HOW) -- our cast: its own 6 s cooldown still gates it
+        local SECRET = require("Game.State.helpers.fake_api").SECRET
+        H.ctl.cooldown[HOW] = { isActive = true, isOnGCD = false, startTime = SECRET, duration = SECRET }
+        H.Fire("SPELL_UPDATE_COOLDOWN")
+        at(0.2)
+        assert.is_true((S:IsUsable("hammer_of_wrath")))
+        assert.is_true(S.cooldown.hammer_of_wrath.remains > 5)
+        assert.is_false(S.cooldown.hammer_of_wrath.ready)
+        H.Hekili:SpecializationChanged() -- a rebuild: nothing of the span lives in the pack
+        at(0.2)
+        assert.is_true((S:IsUsable("hammer_of_wrath")))
+        H.ctl.usable[HOW] = nil -- a new target over 20%: the flip back ends it
+        H.Fire("SPELL_UPDATE_USABLE")
+        at(0.2)
+        assert.is_false((S:IsUsable("hammer_of_wrath")))
+        assert.are.same({}, H.errors)
     end)
 end)

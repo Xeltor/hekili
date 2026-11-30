@@ -236,6 +236,24 @@ describe("now handlers", function()
             assert.is_nil(debuffAt(20.32))
         end)
 
+        -- L1781 M6 (lane R12, on the verdict's deadline): the write already starts at the landing (applied = cast +
+        -- flight), so its window adds only the rest of the longest travel: the deadline is the cast + the longest
+        -- travel + TOL, as for a cast that does not start at its landing (it counted the flight twice)
+        it("its verdict window counts the travel once: the deadline is the cast + the longest travel + TOL", function()
+            begin()
+            I.Sources.Direct(VS.Obs.TargetRange, 4, 10, 15) -- 12.5 yd: flight 0.3125 s
+            VS.Drain(4)
+            local a, k = I.ab.bySpell[2688], I.AURA_UNIT + I.auras.bySpell[fs.SPENDER_C]
+            I.ab.rMax[a] = 30 -- the longest travel 0.75 s
+            cast(2688, 5)
+            local _, applied = debuffAt(5.1)
+            assert.is_true(math.abs(I.auraVerdict.W[k] - 0.9375) < 1e-9, I.auraVerdict.W[k]) -- 0.75 - 0.3125 + 0.5
+            assert.is_true(math.abs(applied + I.auraVerdict.W[k] - 6.25) < 1e-9) -- 5 + 0.75 + 0.5
+            I.ab.rMax[a] = 10 -- a believed distance past the range: the flight covers it, W0
+            cast(2688, 8)
+            assert.are.equal(0.5, I.auraVerdict.W[k])
+        end)
+
         it("starts it at the cast with no range known (the old timing)", function()
             begin()
             cast(2688, 5)
@@ -248,6 +266,108 @@ describe("now handlers", function()
             VS.Drain(4)
             cast(fs.SPENDER_C, 5)
             assert.are.same({ 20, 5 }, { debuffAt(5.1) })
+        end)
+    end)
+
+    describe("stacking projectiles", function()
+        local bolt, consume = 2688, 2689
+
+        local function begin()
+            h.Class.auras.spender_c.max_stack = 5
+            h.Class.abilities.spender_c.funcs.now = function()
+                applyDebuff("target", "spender_c", 15, 5)
+            end
+            register("bolt_test", {
+                id = bolt,
+                expects = "travel",
+                school = "nature",
+                velocity = 40,
+                startsAtLanding = true,
+                now = function()
+                    addDebuffStack("spender_c")
+                end,
+            })
+            register("consume_test", {
+                id = consume,
+                now = function()
+                    removeDebuff("target", "spender_c")
+                end,
+            })
+            start()
+            ctl.now = 4
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            I.Sources.Direct(VS.Obs.TargetRange, 4, 10, 15) -- 12.5 yd, a modeled arrival 0.3125 s after casting
+            VS.Drain(4)
+        end
+
+        local function stackAt(t)
+            local _, stacks, applied = VS.Aura("target", fs.SPENDER_C, t)
+            return stacks, applied
+        end
+
+        it("keeps an existing stack until impact and reapplies one after it was consumed during flight", function()
+            begin()
+            cast(fs.SPENDER_C, 4.2)
+            cast(bolt, 5)
+            assert.are.same({ 5, 4.2 }, { stackAt(5.05) })
+            cast(consume, 5.1)
+            assert.is_nil(stackAt(5.2))
+            ctl.now = 5.28
+            ctl.Fire("UNIT_COMBAT", "target", "WOUND", fake.SECRET, fake.SECRET, fake.SECRET)
+            ctl.Tick(5.28)
+            VS.Drain(5.28)
+            assert.is_nil(stackAt(5.28))
+            -- The hit is unreadable, so the estimated arrival still applies.
+            VS.Drain(5.4)
+            assert.are.same({ 1, 5.3125 }, { stackAt(5.4) })
+            I.Sources.Direct(VS.Obs.Landed, 5.41, I.ab.bySpell[bolt], 5)
+            VS.Drain(5.42)
+            assert.are.same({ 1, 5.3125 }, { stackAt(5.42) })
+        end)
+
+        it("keeps the stack on the intended target when the player retargets during flight", function()
+            begin()
+            assert.is_true(I.curSlot > 0)
+            local original = ctl.guid.target
+            cast(bolt, 5)
+            ctl.now, ctl.guid.target = 5.1, "Creature-2"
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            VS.Drain(5.4)
+            assert.is_nil(stackAt(5.4))
+            ctl.now, ctl.guid.target = 5.45, original
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            VS.Drain(5.47)
+            assert.are.same({ 1, 5.3125 }, { stackAt(5.47) })
+        end)
+
+        it("cancels a stack if a matched refusal precedes its estimated impact", function()
+            begin()
+            cast(fs.SPENDER_C, 4.2)
+            cast(bolt, 5)
+            I.Sources.Stage(VS.Obs.Avoided, 5.2, I.ab.bySpell[bolt], 5, I.UNLANDED, ctl.guid.target)
+            VS.Drain(5.4)
+            assert.are.same({ 5, 4.2 }, { stackAt(5.4) })
+        end)
+
+        it("restores the previous application when a matched refusal follows its estimated impact", function()
+            begin()
+            cast(fs.SPENDER_C, 4.2)
+            cast(bolt, 5)
+            VS.Drain(5.4)
+            assert.are.same({ 5, 5.3125 }, { stackAt(5.4) })
+            I.Sources.Stage(VS.Obs.Avoided, 5.42, I.ab.bySpell[bolt], 5, I.UNLANDED, ctl.guid.target)
+            VS.Drain(5.44)
+            assert.are.same({ 5, 4.2 }, { stackAt(5.44) })
+        end)
+
+        it("uses a matched early hit instead of refreshing again at the estimated impact", function()
+            begin()
+            cast(bolt, 5)
+            I.Sources.Direct(VS.Obs.Landed, 5.2, I.ab.bySpell[bolt], 5)
+            VS.Drain(5.22)
+            assert.are.same({ 1, 5.2 }, { stackAt(5.22) })
+            VS.Drain(5.4)
+            assert.are.same({ 1, 5.2 }, { stackAt(5.4) })
         end)
     end)
 
@@ -890,7 +1010,14 @@ describe("now handlers", function()
         })
         h.State.spec = { id = 7 }
         local prof = { behind = true, threshold = 55, nested = {} }
-        h.Engine = { settings = { specs = { [7] = { settings = prof } } } }
+        -- the shipped settings store (Engine/Settings.lua): unregistered keys pass through to the effective values
+        local env = setmetatable({ Hekili = { Engine = {} } }, { __index = _G })
+        local f = assert(loadfile("src/Hekili/Engine/Settings.lua"))
+        setfenv(f, env)
+        f("Hekili", {})
+        h.Engine = env.Hekili.Engine
+        h.Engine.settings.specs = { [7] = { settings = prof } }
+        ns.PackID = function() end -- Spec/Packs.lua's (no priority here): the spec's own values only
         start() -- the build copies the active spec's settings
         cast(6265, 10)
         assert.are.same({ true, 55 }, seen)
@@ -1646,10 +1773,12 @@ describe("now handlers", function()
         describe("the point fact (a `now` gain of a slot read plain in combat)", function()
             local POINTS = 4
             local TARGET_POINTS = { onTarget = true, points = true } -- the packs' combo points (L1827 rows 1, 3)
-            local function beginPoints(before)
+            local function beginPoints(before, noAura)
                 h.Class.resources.combo_points = { type = POINTS, state = { meta = TARGET_POINTS } }
                 h.Class.abilities.spender_c.funcs.now = function()
-                    applyDebuff("target", "spender_c", 15) -- luacheck: ignore 113 (the `now` context's verb)
+                    if not noAura then -- noAura: a builder that writes no target aura (Shred)
+                        applyDebuff("target", "spender_c", 15) -- luacheck: ignore 113 (the `now` context's verb)
+                    end
                     gain(1, "combo_points") -- luacheck: ignore 113 (the `now` context's verb)
                 end
                 ctl.power[POINTS], ctl.powerMax[POINTS] = before, 5
@@ -1755,6 +1884,138 @@ describe("now handlers", function()
                     assert.is_true(rec ~= nil and math.abs(applied - 5) >= 0.01, tostring(applied))
                 end
             )
+            -- (L1848, cp-fact-3 open item 2) an off-GCD cast that opens no ticket (expects none: Feral Berserk/Dash,
+            -- Rogue Cold Blood/Sprint/Evasion) between the builder and its late row took the undo journal, so the row's
+            -- Obs.Avoided no longer named the latest cast: a landed builder's record was not re-opened (Hekili's missable
+            -- hook drops it: Rake suggested again), an avoided one's late row undid and refunded nothing
+            local function offGcd(t)
+                h.Class.abilities.spender_a.spend = 0 -- expects none (no startsCombat): no ticket, no avoid row
+                ctl.now = t
+                ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", fs.SPENDER_A)
+            end
+            it("an off-GCD cast between a landed builder and a foreign late avoid row: the record re-opens", function()
+                beginPoints(2)
+                ctl.now = 5
+                ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                readAt(5.02, 3) -- the fact: landed
+                offGcd(5.2)
+                readAt(5.22, 3)
+                ctl.now = 5.47
+                ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                readAt(5.5, 3)
+                local rec, _, applied = VS.Aura("target", fs.SPENDER_C, 5.5)
+                assert.are.same({ 20, 0, 0 }, landedState())
+                assert.is_true(rec ~= nil and math.abs(applied - 5) >= 0.01, tostring(applied))
+            end)
+            it("an off-GCD cast between an avoided builder and its own late avoid row: undone, 80% back", function()
+                beginPoints(2)
+                ctl.now = 5
+                ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                readAt(5.1, 2) -- no rise yet, inside PT_AVOID: the fact waits
+                offGcd(5.2)
+                readAt(5.22, 2)
+                ctl.now = 5.47
+                ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                readAt(5.5, 2)
+                assert.are.same({ false, 8, 1 }, landedState())
+            end)
+            -- (review I2, re-review R1) a ticketless cast that gains the fact's own slot inside an avoided builder's
+            -- PT_AVOID: its points are no rise of the builder's, so it ends the fact silently (the rows' verdict
+            -- stands), whether the builder's row came before it or after. The cast is the real Rogue pack's
+            -- Premeditation (expects none, its `now`: +2)
+            local premeditation
+            local function pointsOffGcd()
+                premeditation = premeditation
+                    or require("Forever.helpers.load_druid").load(nil, "src/Hekili_Rogue/Rogue.lua", "ROGUE").abilities.premeditation
+                assert.is_false(premeditation.startsCombat)
+                h.Class.abilities.spender_a.funcs.now = premeditation.now
+            end
+            it("an avoided builder's early row, then a ticketless cast gaining 2 points: undone, 80% back", function()
+                pointsOffGcd()
+                beginPoints(2)
+                ctl.now = 5
+                ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                ctl.now = 5.08
+                ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                readAt(5.09, 2) -- the row held by the fact, inside PT_AVOID
+                offGcd(5.1)
+                readAt(5.15, 4) -- the ticketless cast's two points
+                readAt(5.5, 4)
+                assert.are.same({ false, 8, 1 }, landedState())
+            end)
+            it("a ticketless cast gaining 2 points, then the avoided builder's late row: undone, 80% back", function()
+                pointsOffGcd()
+                beginPoints(2)
+                ctl.now = 5
+                ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                offGcd(5.1)
+                readAt(5.15, 4)
+                ctl.now = 5.47
+                ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                readAt(5.5, 4)
+                assert.are.same({ false, 8, 1 }, landedState())
+            end)
+            -- (re-review R2) the fact ends after the ticketless cast's `now`, not inside its gain: the held row's undo
+            -- runs the builder's onAvoid (Rogue Ghostly Strike's), whose nested call must not leave the rest of the
+            -- cast's `now` inert or timed at the row
+            it(
+                "an early held row undone for a builder with an onAvoid: the ticketless cast's later verbs still run",
+                function()
+                    h.Class.abilities.spender_c.funcs.onAvoid = function() end
+                    h.Class.abilities.spender_a.funcs.now = function()
+                        gain(2, "combo_points") -- luacheck: ignore 113 (the `now` context's verb)
+                        applyBuff("spender_a", 120) -- luacheck: ignore 113
+                    end
+                    beginPoints(2)
+                    ctl.now = 5
+                    ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                    ctl.now = 5.08
+                    ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                    readAt(5.09, 2)
+                    offGcd(5.1)
+                    readAt(5.15, 4)
+                    readAt(5.5, 4)
+                    local buff = VS.Aura("player", fs.SPENDER_A, 5.5)
+                    assert.are.same({ false, 8, 1 }, landedState())
+                    assert.is_true(buff ~= nil and buff.est > 120, buff and tostring(buff.est))
+                    assert.are.same({ 0, 4 }, { I.nowErrors, VS.Power(4, 5.5).est })
+                end
+            )
+            it(
+                "a landed builder, then a ticketless cast gaining 2 points and a foreign late row: still landed",
+                function()
+                    pointsOffGcd()
+                    beginPoints(2)
+                    ctl.now = 5
+                    ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                    readAt(5.02, 3) -- the fact: landed, decided before the ticketless cast
+                    offGcd(5.1)
+                    readAt(5.15, 5)
+                    ctl.now = 5.47
+                    ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                    readAt(5.5, 5)
+                    assert.are.same({ 20, 0, 0 }, landedState())
+                end
+            )
+            -- (lane R14, review m2) the re-open is a fact only when a record comes back: a builder whose `now` wrote no
+            -- target aura (Shred) re-opens nothing, and its point is a resource reading (not counted)
+            for _, aura in ipairs({ true, false }) do
+                it(
+                    ("a foreign avoid after the deciding read counts %s"):format(aura and "one fact" or "none"),
+                    function()
+                        beginPoints(2, not aura)
+                        ctl.now = 5
+                        ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C)
+                        readAt(5.02, 3) -- the fact: landed
+                        readAt(5.3, 3)
+                        local n = ns.Facade.FactCount()
+                        ctl.now = 5.47
+                        ctl.Fire("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+                        readAt(5.5, 3)
+                        assert.are.equal(n + (aura and 1 or 0), ns.Facade.FactCount())
+                    end
+                )
+            end
             -- the same with the Cooldown Manager on (its item proven, lit by the landing): no regression against the
             -- undo's close and the light's re-open that came before the point fact
             it("the same with the cast's Cooldown Manager item proven and lit: landed, no refund", function()
@@ -2289,6 +2550,22 @@ describe("now handlers", function()
             end
         )
 
+        -- (L1868, L1093/L1096 m6) a target change in the same drain as the cast's success, after it: the cast was on the
+        -- old target (its SENT's pin, L1734), so its `now` debuff is not the new target's
+        it("a target change after the cast in the same drain: the new target carries no debuff of the cast", function()
+            begin()
+            ctl.now = 4.99
+            ctl.Fire("UNIT_SPELLCAST_SENT", "player", "", "Cast-1", fs.SPENDER_C)
+            ctl.now = 5
+            ctl.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", fs.SPENDER_C) -- on Creature-1
+            ctl.now = 5.005
+            ctl.guid.target = "Creature-2"
+            ctl.Fire("PLAYER_TARGET_CHANGED")
+            ctl.Tick(5.01)
+            VS.Drain(5.02)
+            assert.is_nil(VS.Aura("target", fs.SPENDER_C, 5.1))
+        end)
+
         it("in the cast's frame the cast wins over a pending swing not due then", function()
             begin()
             ctl.now = 4.8
@@ -2691,6 +2968,140 @@ describe("now handlers", function()
             assert.are.equal(0, I.auraVerdict.refunds[k])
         end)
 
+        -- (refactor Pr-4, lane R13, axis c) Landing evidence counts from the cast, not from the modelled landing: a
+        -- startsAtLanding cast's write starts at the cast plus its worst-case travel, but its light can come before it
+        -- (a nearer target, a faster missile); one that came and went before the modelled landing still proves it.
+        it("a light after the cast but before its modelled landing, gone before it: it landed, no refund", function()
+            h.Class.abilities.spender_c.startsAtLanding = true
+            begin(40)
+            I.ab.velocity[I.ab.bySpell[fs.SPENDER_C]] = 40 -- a projectile (the def keeps it for `expects = "travel"`)
+            I.Sources.Direct(VS.Obs.TargetRange, 4.6, 10, 15) -- 12.5 yd: lands 0.3125 s after the cast
+            drain(4.6)
+            cast(fs.SPENDER_C, 5)
+            local _, _, applied = VS.Aura("target", fs.SPENDER_C, 5.05)
+            assert.is_true(math.abs(applied - 5.3125) < 1e-9, applied)
+            ctl.ViewerAura(ti, "target")
+            drain(5.1) -- lit after the cast, before its modelled landing
+            ctl.ViewerClear(ti)
+            for t = 5.2, 7.6, 0.2 do
+                drain(t)
+            end
+            assert.are.equal(1, I.auraVerdict.n[k])
+            assert.are.equal(0, I.auraVerdict.refunds[k])
+            assert.are.equal(30, rage(7.6).est) -- base: 38 (refunded: no UP answer at or after the modelled landing)
+        end)
+
+        -- (refactor Pr-4, lane R13, axis a) A light already on at the cast is no evidence that the cast landed: a
+        -- refresh into its own lit item whose old application then ends inside REFRESH_LAG (rule 1 does not close it)
+        -- and stays dark W is the refresh's miss, refunded by the verdict like any other.
+        it(
+            "a refresh into the lit item, missed, the old light gone inside REFRESH_LAG: the verdict refunds it",
+            function()
+                begin(40)
+                cast(fs.SPENDER_C, 5) -- lands
+                ctl.ViewerAura(ti, "target")
+                for t = 5.2, 19.8, 0.4 do
+                    drain(t)
+                end
+                assert.are.equal(30, rage(19.8).est)
+                cast(fs.SPENDER_C, 19.9) -- the refresh misses with no row; the old application's light stays to 20
+                drain(19.95)
+                ctl.now = 20
+                ctl.ViewerClear(ti)
+                for t = 20, 21.4, 0.2 do
+                    drain(t)
+                end
+                assert.is_nil(VS.Aura("target", fs.SPENDER_C, 21.4))
+                assert.are.equal(1, I.auraVerdict.n[k])
+                assert.are.equal(1, I.auraVerdict.refunds[k])
+                assert.are.equal(28, rage(21.4).est) -- base: 20 (the old light's UP answers after the write read as landed)
+            end
+        )
+
+        it("a refresh into the lit item that lands (the light stays on): no verdict, no refund", function()
+            begin(40)
+            cast(fs.SPENDER_C, 5)
+            ctl.ViewerAura(ti, "target")
+            for t = 5.2, 19.8, 0.4 do
+                drain(t)
+            end
+            cast(fs.SPENDER_C, 19.9)
+            for t = 20, 21.4, 0.2 do
+                drain(t)
+            end
+            assert.is_not_nil(VS.Aura("target", fs.SPENDER_C, 21.4))
+            assert.are.equal(0, I.auraVerdict.n[k])
+            assert.are.equal(20, rage(21.4).est)
+        end)
+
+        -- (lane R13 axis a, the owner's condition; R13 review m1) The approved exposure: a refresh that LANDED and whose
+        -- debuff is then removed inside REFRESH_LAG reads as a miss, so est and lo sit over the truth by the share. The
+        -- owner's condition is that a re-pin corrects it: a plain read or a band stamp at once, else (the pool secret,
+        -- no band) the next cost crossing sets lo to the cost; a short answer only trims lo to the cost line.
+        local function landedThenRemoved()
+            begin(40)
+            cast(fs.SPENDER_C, 5)
+            ctl.ViewerAura(ti, "target")
+            for t = 5.2, 19.8, 0.4 do
+                drain(t)
+            end
+            cast(fs.SPENDER_C, 19.9) -- the truth: it landed (40 - 10 - 10 = 20); its debuff removed at 20
+            drain(19.95)
+            ctl.now = 20
+            ctl.ViewerClear(ti)
+            for t = 20, 21.4, 0.2 do
+                drain(t)
+            end
+            assert.are.equal(1, I.auraVerdict.refunds[k])
+            local p = rage(21.4)
+            assert.are.same({ 28, 28, 28 }, { p.lo, p.est, p.hi }) -- the exposure: the truth is 20
+        end
+
+        it("axis a's exposure: without a band, the next cost crossing re-pins lo under the truth", function()
+            landedThenRemoved()
+            cast(fs.SPENDER_A, 22) -- the truth 10
+            drain(22.1)
+            local p = rage(22.1)
+            assert.are.same({ 18, 18, 18 }, { p.lo, p.est, p.hi }) -- still over by the share
+            ctl.usable[fs.SPENDER_B] = { false, true } -- 15 short: the truth (10) under it
+            drain(22.3)
+            p = rage(22.3)
+            assert.is_true(p.lo > 10 and p.lo < 15, p.lo) -- a short answer only trims lo to the cost line
+            ctl.now = 22.5
+            ctl.Fire("PLAYER_SWING", 3.6, 0) -- the truth 10 + 9 = 19 (a hit)
+            drain(22.5)
+            ctl.now = 22.97
+            ctl.Fire("UNIT_COMBAT", "target", "WOUND", "", 45, 1)
+            drain(22.97)
+            drain(23.1)
+            ctl.usable[fs.SPENDER_B] = { true, false } -- 15 usable again: the crossing
+            drain(23.3)
+            p = rage(23.3)
+            assert.are.equal(15, p.lo) -- re-pinned at the cost
+            assert.is_true(p.lo <= 19 and 19 <= p.hi, ("lo %.2f hi %.2f, truth 19"):format(p.lo, p.hi))
+        end)
+
+        it("axis a's exposure: a plain read re-pins at once", function()
+            landedThenRemoved()
+            ctl.power[fs.RAGE] = 20
+            ctl.Fire("UNIT_POWER_FREQUENT", "player", "RAGE")
+            drain(21.5)
+            ctl.power[fs.RAGE] = nil
+            local p = rage(21.5)
+            assert.are.same({ 20, 20, 20 }, { p.lo, p.est, p.hi })
+        end)
+
+        it("axis a's exposure: a band stamp re-pins at once", function()
+            landedThenRemoved()
+            local s = I.res.slotOf[fs.RAGE]
+            I.bandT[s], I.bandShows[s] = 21.5, 1 / 6 -- a live band [15, 25) stamped now
+            I.Sources.Direct(VS.Obs.Band, 21.5, s, 15, 25)
+            drain(21.5)
+            local p = rage(21.5)
+            assert.are.equal(15, p.lo)
+            assert.is_true(p.lo <= 20 and 20 <= p.hi, ("lo %.2f hi %.2f, truth 20"):format(p.lo, p.hi))
+        end)
+
         it(
             "a usable answer since the cast already holds the refund: no over-count, no floor above the truth",
             function()
@@ -2770,6 +3181,42 @@ describe("now handlers", function()
                 rage(6.3).est,
                 I.PRESENCE.viewer.proven[502],
             })
+        end)
+
+        -- L451 (D): a plain target walk that saw the debuff gone after the verdict and then back spares the light's
+        -- strike, never the take-back: here the "back" is our own cast landing late, and the refund it kept would put
+        -- the floor above the truth (30)
+        it("a late landing a walk saw gone then back: no strike, the refund still taken back", function()
+            begin(40)
+            local function walk(t, up)
+                ctl.now = t
+                ctl.auras.target.HARMFUL[1] = up
+                        and { spellId = fs.SPENDER_C, expirationTime = 30, applications = 0, sourceUnit = "player" }
+                    or nil
+                ctl.Fire("UNIT_AURA", "target")
+                drain(t)
+            end
+            walk(4.6, true) -- seen readable in combat: its miss is a fact
+            walk(4.8, false)
+            cast(fs.SPENDER_C, 5)
+            drain(5.3)
+            drain(5.5)
+            assert.are.same({ 1, 5.5, 38 }, { I.auraVerdict.n[k], I.auraVerdict.at[k], rage(5.5).est })
+            walk(5.7, false) -- gone after the verdict
+            walk(6.0, true) -- back: it landed late
+            ctl.ViewerAura(ti, "target") -- its light, 1.2 s after the verdict (past LATE)
+            drain(6.7)
+            drain(6.9)
+            local r = rage(6.9)
+            assert.are.same({ 0, 0, 1 }, {
+                I.auraVerdict.strikes[k],
+                I.PRESENCE.viewer.strikes[502] or 0,
+                I.auraVerdict.back[k],
+            })
+            assert.is_true(
+                r.lo <= 30 and 30 <= r.hi and r.est == 30,
+                ("lo %.2f est %.2f hi %.2f"):format(r.lo, r.est, r.hi)
+            )
         end)
 
         it("our recast's light after the verdict is no strike: the refund stands", function()
@@ -3065,6 +3512,28 @@ describe("now handlers", function()
                 assert.are.equal(1, I.Log.credited[1]) -- the credit itself stands
                 assert.are.same({ 0, 0, 0 }, { r.lo, r.est, r.hi })
             end)
+
+            -- RF-2 review I1: a cost-free cast (no `spend`, as a stance swap that keeps nothing: Warrior.lua stanceLost)
+            -- whose `now` spends the whole pool empties it too; ticketless (startsCombat false, ROWS-1's L1848) or not
+            for _, starts in ipairs({ false, true }) do
+                it(
+                    "a swing before a cost-free cast whose `now` emptied the pool, its wound after: no rage on top, "
+                        .. "startsCombat "
+                        .. tostring(starts),
+                    function()
+                        register("swap_test", { id = 2691, startsCombat = starts, now = spendRest() })
+                        rest(true, false)
+                        ctl.now = 4.9
+                        ctl.Fire("PLAYER_SWING", 3.6, 0) -- its rage (9) is in; the swap below loses it with the rest
+                        drain(4.95)
+                        cast(2691, 5)
+                        assert.are.equal(0, rage(5.04).est)
+                        assert.are.equal(5, I.res.emptyT[I.res.slotOf[fs.RAGE]])
+                        local r = wound()
+                        assert.are.same({ 0, 0, 0 }, { r.lo, r.est, r.hi })
+                    end
+                )
+            end
 
             -- review of swing-avoid-fix, Minor 5: the mark compares the swing's own time, not "a cast emptied it"
             it("a swing after a cast whose `now` emptied the pool still pays its step (0 + 9)", function()

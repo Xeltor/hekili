@@ -124,8 +124,13 @@ local HOLY_SHOCK_COST = { 160, 225, 275, 325 }
 -- 70707's three-rank 150 / 195 / 240 ladder at 40 / 50 / 60 lacks it.
 local HOLY_SHIELD = { 20925, 20927, 20928, 1239570 }
 local HOLY_SHIELD_COST = { 100, 150, 195, 240 }
-local DEVOTION_AURA = { 465, 10290, 643, 10291, 1032, 10292, 10293 }
 local RETRIBUTION_AURA = { 7294, 10298, 10299, 10300, 10301 }
+-- The other auras (SET-D2: the Assigned aura choice casts them; the ranks of the auras below, wowsims's AURA_SPELLS tops)
+local DEVOTION_AURA = { 465, 10290, 643, 10291, 1032, 10292, 10293 }
+local CONCENTRATION_AURA = { 19746 }
+local FIRE_RESISTANCE_AURA = { 19891, 19899, 19900 }
+local FROST_RESISTANCE_AURA = { 19888, 19897, 19898 }
+local SHADOW_RESISTANCE_AURA = { 19876, 19895, 19896 }
 -- Lane A (coverage; the pin's sim/paladin/spell_data_auto_gen.go ladders, costs and cooldowns from its spells_auto_gen.go).
 local HOLY_LIGHT = { 635, 639, 647, 1026, 1042, 3472, 10328, 10329, 25292 }
 local HOLY_LIGHT_COST = { 35, 60, 110, 190, 275, 365, 465, 580, 660 }
@@ -420,12 +425,12 @@ spec:RegisterAuras({
     seal_of_fury = { id = 1311649, copy = rest(SEAL_OF_FURY), duration = 30, max_stack = 1, family = "seals" },
     -- Unsealed Wrath's Echoes (hotfix 113554 rows: 15 s, 3 stacks): each landed white swing stores a stack of the
     -- active seal's; a swing under another seal spends them (the `unsealed_wrath` reaction, below).
-    echo_of_command = { id = 1311703, duration = 15, max_stack = 3 },
-    echo_of_righteousness = { id = 1311704, duration = 15, max_stack = 3 },
-    echo_of_fury = { id = 1311701, duration = 15, max_stack = 3 },
-    echo_of_justice = { id = 1311705, duration = 15, max_stack = 3 },
-    echo_of_light = { id = 1328198, duration = 15, max_stack = 3 },
-    echo_of_wisdom = { id = 1328206, duration = 15, max_stack = 3 },
+    echo_of_command = { id = 1311703, duration = 15, max_stack = 3, reapplies = true },
+    echo_of_righteousness = { id = 1311704, duration = 15, max_stack = 3, reapplies = true },
+    echo_of_fury = { id = 1311701, duration = 15, max_stack = 3, reapplies = true },
+    echo_of_justice = { id = 1311705, duration = 15, max_stack = 3, reapplies = true },
+    echo_of_light = { id = 1328198, duration = 15, max_stack = 3, reapplies = true },
+    echo_of_wisdom = { id = 1328206, duration = 15, max_stack = 3, reapplies = true },
     seal_of_justice = { id = 20164, duration = 30, max_stack = 1, family = "seals" },
     seal_of_light = { id = 20165, copy = rest(SEAL_OF_LIGHT), duration = 30, max_stack = 1, family = "seals" },
     seal_of_wisdom = { id = 20166, copy = rest(SEAL_OF_WISDOM), duration = 30, max_stack = 1, family = "seals" },
@@ -461,7 +466,7 @@ spec:RegisterAuras({
     judgement_of_justice = { id = 20184, duration = 10, max_stack = 1 },
     judgement_of_fury = { id = 20232, duration = 3, max_stack = 1 },
     -- Vindication's debuff on the target (B5, wowsims talents_retribution.go:82-121: -AP, 30 s, a proc: observed only).
-    vindication = { id = 440667, duration = 30, max_stack = 1 },
+    vindication = { id = 440667, duration = 30, max_stack = 1, reapplies = true },
 
     -- Templar's Bulwark's absorb (B2, 8 s) and the Forbearance it brings (60 s less Sacred Duty's 5 s a rank).
     templars_bulwark = { id = 1311015, duration = 8, max_stack = 1 },
@@ -469,16 +474,17 @@ spec:RegisterAuras({
 
     -- Own procs (B3; no priority reads them, the Cooldown Manager follows their presence): Vengeance 5 stacks 30 s, a
     -- landed crit; Redoubt 5 charges 10 s, one a block; Reckoning's stored extra attacks (4, until the next swing).
-    vengeance = { id = 20050, duration = 30, max_stack = 5 },
+    vengeance = { id = 20050, duration = 30, max_stack = 5, reapplies = true },
     -- (the Cooldown Manager's items link the talents' own IDs too: 20127, 20177)
     redoubt = {
+        reapplies = true, -- L451: it comes back on its own
         id = 20128,
         copy = { 20127 },
         duration = 10,
         max_stack = 5,
         consumedBy = { BLOCK = true, BLOCKED = true },
     },
-    reckoning = { id = 1326084, copy = { 20177 }, duration = 3600, max_stack = 4 },
+    reckoning = { id = 1326084, copy = { 20177 }, duration = 3600, max_stack = 4, reapplies = true },
     -- Iron Creed's 6 s (-2/4/6% damage taken, a Holy Strike under Righteous Fury) and Shieldsworn's spell block (6 s, every
     -- Holy Strike with a shield, landed or avoided: wowsims 61607b27d7): modelled from our Holy Strikes, neither has a Cooldown Manager item.
     iron_creed = { id = 1311033, copy = { 440668 }, duration = 6, max_stack = 1 }, -- 440668: the ID the Cooldown Manager links
@@ -500,7 +506,8 @@ spec:RegisterAuras({
         duration = 8,
         max_stack = 1,
     },
-    infusion_of_light = { id = 437063, duration = 15, max_stack = 1 },
+    -- L451: wowsims ab0f00e4fc talents_holy.go applyInfusionOfLight: a Holy Shock or Flash of Light crit
+    infusion_of_light = { id = 437063, duration = 15, max_stack = 1, reapplies = true },
     lights_vigil = { id = 1310909, copy = { 1311593, 1311597 }, duration = 30, max_stack = 1 },
     lights_vigil_target = { id = 1310910, copy = { 1311594, 1311599 }, duration = 30, max_stack = 1 },
     oath_of_light = { id = 1328548, duration = 300, max_stack = 1 },
@@ -536,7 +543,8 @@ spec:RegisterAuras({
     divine_shield = { id = 642, copy = { 1020, 498, 5573 }, duration = 12, max_stack = 1 },
     voice_of_truth = { id = 1310897, duration = 6, max_stack = 1 },
     -- Librams (item_librams.go; item-level, external: the walk reads them where plain).
-    holy_alacrity = { id = 449982, duration = 10, max_stack = 1 },
+    -- L451: wowsims ab0f00e4fc item_librams.go Holy Alacrity: every Holy Shock (no handler here writes it)
+    holy_alacrity = { id = 449982, duration = 10, max_stack = 1, reapplies = true },
     tenets_of_the_silver_hand = { id = 1302545, duration = 3600, max_stack = 1 },
 })
 
@@ -1534,7 +1542,6 @@ spec:RegisterAbilities({
             applyBuff("paladin_autoattacking")
         end,
     },
-    devotion_aura = selfBuff("devotion_aura", DEVOTION_AURA),
     seal_of_command = seal("seal_of_command", SEAL_OF_COMMAND, SEAL_OF_COMMAND_COST),
     seal_of_righteousness = seal("seal_of_righteousness", SEAL_OF_RIGHTEOUSNESS, SEAL_OF_RIGHTEOUSNESS_COST),
     seal_of_the_crusader = seal("seal_of_the_crusader", SEAL_OF_THE_CRUSADER, SEAL_OF_THE_CRUSADER_COST),
@@ -1715,6 +1722,7 @@ spec:RegisterAbilities({
 
     divine_favor = selfBuff("divine_favor", { 20216 }, {
         cooldown = 120,
+        cooldownAfter = "divine_favor", -- cooldown on event (attribute 0x02000000): it starts when the aura ends
         gcd = "off",
         spend = 0.04,
         spendType = "mana",
@@ -2184,6 +2192,11 @@ spec:RegisterAbilities({
         spendType = "mana",
     }),
     retribution_aura = selfBuff("retribution_aura", RETRIBUTION_AURA),
+    devotion_aura = selfBuff("devotion_aura", DEVOTION_AURA),
+    concentration_aura = selfBuff("concentration_aura", CONCENTRATION_AURA),
+    fire_resistance_aura = selfBuff("fire_resistance_aura", FIRE_RESISTANCE_AURA),
+    frost_resistance_aura = selfBuff("frost_resistance_aura", FROST_RESISTANCE_AURA),
+    shadow_resistance_aura = selfBuff("shadow_resistance_aura", SHADOW_RESISTANCE_AURA),
 })
 
 -- Retribution's opener (re-pin rulings R15/R16; wowsims's "Move to melee" group): the sequences move1 (Judgement, then
@@ -2222,13 +2235,89 @@ spec:RegisterSetting("lay_on_hands_health", 15, spec:HealthOption("lay_on_hands"
 -- or below Protection Warrior's 50%; Protection's own, not a shared setting (rule 25 would put the line in every pack)
 spec:RegisterSetting("stoneform_health", 50, spec:HealthOption("stoneform"), "protection")
 
+-- BEGIN generated settings: `make wowsims-settings` writes these lines from tools/wowsims/settings/paladin.lua
+-- (edit that file, not these lines; tests/Forever/settings_generated_spec.lua)
+local SETTINGS_SECTIONS = {
+    pull = { name = L["Before the pull"], desc = L["What the priority casts before the fight starts."] },
+    rotation = { name = L["Rotation"], desc = L["When the priority recommends its cooldowns."] },
+    seals = { name = L["Seals"], desc = L["Which seals the priority keeps up."] },
+}
+spec:RegisterSetting("delay_major_cds", 0, {
+    type = "range",
+    name = L["Delay Major Cooldowns"],
+    desc = L["Holds your major cooldowns until this many seconds into the fight."],
+    min = 0,
+    max = 60,
+    step = 1,
+    width = "full",
+    section = SETTINGS_SECTIONS.rotation,
+    unit = L["seconds"],
+}, "retribution")
+spec:RegisterSetting("assigned_judgement", "none", {
+    type = "select",
+    name = L["Assigned Judgement"],
+    desc = L["The judgement your raid assigned you: its seal is cast before the pull and judged on your way in, then you switch to your own seals. None: you open with your own seal."],
+    values = {
+        none = L["None"],
+        crusader = L["Seal of the Crusader"],
+        light = L["Seal of Light"],
+        wisdom = L["Seal of Wisdom"],
+    },
+    sorting = { "none", "crusader", "light", "wisdom" },
+    spells = { crusader = "seal_of_the_crusader", light = "seal_of_light", wisdom = "seal_of_wisdom" },
+    width = "full",
+    section = SETTINGS_SECTIONS.pull,
+}, "retribution")
+spec:RegisterSetting("assigned_aura", "retribution", {
+    type = "select",
+    name = L["Assigned Aura"],
+    desc = L["The aura you turn on before the pull."],
+    values = {
+        retribution = L["Retribution Aura"],
+        devotion = L["Devotion Aura"],
+        concentration = L["Concentration Aura"],
+        fire_resistance = L["Fire Resistance Aura"],
+        frost_resistance = L["Frost Resistance Aura"],
+        shadow_resistance = L["Shadow Resistance Aura"],
+    },
+    sorting = {
+        "retribution",
+        "devotion",
+        "concentration",
+        "fire_resistance",
+        "frost_resistance",
+        "shadow_resistance",
+    },
+    spells = {
+        retribution = "retribution_aura",
+        devotion = "devotion_aura",
+        concentration = "concentration_aura",
+        fire_resistance = "fire_resistance_aura",
+        frost_resistance = "frost_resistance_aura",
+        shadow_resistance = "shadow_resistance_aura",
+    },
+    width = "full",
+    section = SETTINGS_SECTIONS.pull,
+}, "retribution")
+spec:RegisterSetting("seal", "both", {
+    type = "select",
+    name = L["Seal"],
+    desc = L["Which seal you keep up. Both: as your talents favour, twisted with Unsealed Wrath, otherwise Seal of Command (Holy Shock keeps Seal of Righteousness). With Unsealed Wrath both are twisted whichever you pick."],
+    values = { command = L["Seal of Command"], righteousness = L["Seal of Righteousness"], both = L["Both"] },
+    sorting = { "command", "righteousness", "both" },
+    spells = { command = "seal_of_command", righteousness = "seal_of_righteousness" },
+    width = "full",
+    section = SETTINGS_SECTIONS.seals,
+}, "retribution")
+-- END generated settings
+
 -- The priorities, one a spec, written by `make packs` (tools/make_pack.lua) from APLs/packs.lua and APLs/*.simc; edit
 -- those (a wowsims.com pack: its recipe, tools/wowsims/specs/) and run it, never these blocks
 -- (tests/Forever/paladin_spec.lua checks they match).
 spec:RegisterPack(
     "Retribution (wowsims.com)",
-    20261128000,
-    [[Hekili:TVvApUTnt4Fl7xCLB3iFKJMUikaPi4fnfPlcQZNLmTeTf7kj6ksTBmGH)T)ouxMIIIYh7MJU7xA9YrCoE4md5mtR7e3p7olaXXUxpD80xnzY0xpE8y3z8nRXUZwJ8VbTc(rckg(N)nMNswKXj0KDZTUJEhJeZS9PXdfF6MikkqWUfzKi(hsCxOLZS1yF3zF6DF8DV)dxFv6Ew6olKeeGl2hM5BsExTBopeVBE5AJwstX3It3npaVeLfX3n)DF6J7MdlVBEtUKrgj0a2O1OiuajzKKgmcToInQKf2WFydmpA4LGWsrjSiWycGFtfcNW2nhfeqt(j4h3G3WS3n)9io6knkL1F9HpdmjKZxZUA0OveEy2cHDms5thc8e0D0IXlhpg)IL(V(52a0MsxsIa8h5l0sM96umS5fiUJpkkYRyzVicJFP4GYrSWTGY6HymYQeCGhklfT7pBT)FXzKEo4Jy897(FYcwHJXj8Aw4eqULKG9yHeCuWLKLoHyuep0(Me6Djdk)J1(834WWCojzfZUXw8k(KAgcAseAJhOeHOKa2HXr5DuYWbayX9GZwpqHtxHt83KtzG1ffsQPAuW9TxSiB5sfkzRhkRDfSNXPj4lZyyp6YLER8dCMCyQQ021y6IvGpZBnvSYPY)9CqJi8JOaxVJKeqVR4moMEloN7flAN)3Gzp4IglaU44bxyvU2cSWv1BjjfCqyWIRubk9cAQIGMQkOPhVG065k4LhN6fJJWyHqRp4dPrB8yqW(n4QJDnuijEqS(kCdrvha0(OXkgrseEGEPyXpzVXPEfirdo4zJTNmq9JERdS6WbwC6Qvr4CaqW(bww9FymCRv)a5q4R62Wnz3W(u0HTTvHbwxOOdB1OcYqOa4iCCmRneYjXyaqEmHgHOyi9eadE3LI4HxUK6NXkDOQuNMFITiLSZ4TT8KA5Tn9rLFLKSYrVZlESY0Qd4RYu4tPrGAitjfJc2yypA3sPkzPHyaChTGrpB8WHpQoczWLvc)C4njXWzsEkbuKas43b51fKIiRc524e0IiCWGsQk7RMCXT5QubSO2SROLkylMMXsWmwJ3cO)lGBGaMKtdmll9h8d6(G)TJnB5sPbmJawwDzKBT6Y61UE7GKYveUGxyuj22PouikSFiTneY4qnfV1zYWNICU)ICAaXhLxK5qPTg3VqHngSO4lQsEGbQNJFzFgvpADtV3QnN73688NCBVhCB7OMtGi2VasYVk)XoGG)cn1NWIFKbg6VumVasZb(DEX)HMYSqgkVrOInf3TFaPSG6ASJrF5NNUVHlI)D7gY4i16P8fYfFUeuPiBe2D0CgNk1IhI98tZyOaC6EwQJAd2kopQRCgy2)MHt8XY9kiMgKhMYjjzfV2UVxIPXFOCjT13FLPcTvIa22klCTJ5vN67Q6amYDBuHJPAGJZ8MPH6cp)QcyN2dj2dBvPSAM7Qv1wtSFjucwcs0elVik8CWXNxTxA6Tt9UKPvSVHsXssx608giPucFpAaUZUfNYGTQ0EDX1hmrx4B4bdlCDER(lpXC)D3zf(vEfT2ppc1DMFkHJtji3z33H2UZyC8AwTIi5UkwPHKv8Bn44w1tC3z1eD5aIiKqffflqwug9QDNL7ci0obtNjc3HnxgVlZ)Iud1c2egpTHL2x(I7)egF7pgAKI5H8Wa(QQSq6C)R2r93iB7Nxa)jgXBoKVWIkhoLjdQXymKTQ(NIGUr0OZTUsuYdG54K092OB6A2nc1(5kQTQZELzinCMJZkApvhHyFXri29ZS54LCR59ie(l7ldKKcipQgzX3FLf9nNgHM8Q(0KPhLMCItmsOj)QIMifOBkAudjnz8uRDR4kyjZC)LWGQ86d03yFEutPLoQEBFAvqEGLqAQgsZfrQPkYdRmsD1rkG4F7aH46js14sOZBwu)4Hwtg3DWrLMOFsupOJI6hmGCFo9MyvJNTC9KUUYwsfB((WZkG)SEEsRn9nP7M)G5gioJ76TsNAzipSt76ig31joVRCqr9LyhQTByoxFfh01d3KUEkQ6aIQ6oeQrYv1NDFe(y9mWOZDmyFJMdwFDpOLF992KWEYT(uCRv6msdNB1Y66Upn)hhSmwULCdCZHn1AqFc20bB1TatazDxS8jo9T(ZFpnxWQLgljyLhYC6JK7qd6Mw0TT6)dL2u)2mcTI1Bp5pt9uZSdU(r)vOTDr0GURBOGnqEtJoSuQYXCAe135DvDpUlBhk(bDCkAayvhGBBqvZiEDlpirz8qkCo8h4BirKDZT(FL)Vhqoz3)p]]
+    20261130000,
+    [[Hekili:TZ16oUTTs4Nf)hB52n(AspTlQwGCqXbnf9SOOU)2Y0s0wkRU4ksVUlGHF27qjlzskskz59gqCcqIwEzMpodNHZqoyNpE(FnFMhIINF)Krt(HXJNoc(Z8z0N2GNpBdY9b0A4Jyue8V)jMMgSClnij(WcRDj7ibrKbUjr9zd9PWeKhJCl3ges)s88LkPmzd2D(S)4Z)(N)LVC)TPNi58z(bEE485HjUM43Thwq9XhwCSTHRssXpItpSWdVcTnKEyXN)JF)WcO5dlePY2GHmeqgUbfI8cIhYHGHOnHKHhjXa4hgaepS)naZsrXKqyX4bFNWyEa5WcKNxsCp4JhWprgCyXVGOOBvakR))x(lGi(u6gYTdhUoG6VDjBDmuAO9bAcyhTC0QrJWFCL7poDaiAttwfecYFKldLKbBsXWKxIO2UOWqN8MDcdi0BykkBwdpcG1bribRJXEoOTPOd)wL5)92dvtbyeBCiyuOtYkhySrOyVwp)0G1(uCYwsmMqohQ4Ii0tRHVU1BnochtljHTxWJbXyhIFao07MGv2(alP(dEiozxC3J)Wgx6pBtWuAq8AYaHP4KpKsccije9KdacFybtAgf5NXrc2fuzuhyhMda4014y3NY6PRvNCojcJCQVVZYTRwj1Z2n95rxo5j0Ky8nBjyq6UYzTRN94MbvUPRyPZAbgMZMewlTL(NOGcw4gMauDxqSxYUCDCuYJ4mQN34GSFgw2D7i0ayOH72X6yBlXmdgNvbPWgec04AzbLAgnrIrtKz0KNjgnvIrtLz00ZNrknry0YHM4eHdXygtl3H5Ne(Kdb8T9aUy)LIEcIDaxBRXcSQ0sR6EaRiuqmBRUtkM9j5NTlBb8RI9(WObJ7kpO7SHw731IMSEDiotaWiFxlR61693BvVgtCqAK29HrPx6ys4aZtcO7RIZUwDKa6(Q4uCqtLgubo5vgmvqafhrQQmObr474CTHzUIIqFnj1X1JCvC3gXTpkcCzZo2AxkI6FZQe3TKJ79lWS4qgWoMYE0(kB6Ryym5Qjq70jNauME4YCcvS(l9Yv4E0njjeGbFpPyK3tgMJYPCeswk60dIdJrOpmQF)RBgA1MbPOszBik9aY6RJDpHao71LIczYE6o4ut2mdzDpahJwgI9k6vISLDNhuMCVG8Su0PmmxHq6upc48DGiz9bRAl17W6QFh2DJmly48CzwcyzzwaUxOB7EhzqV9gjlBXPr2T3sNqvz7vnYp2cZeQJrqSxlgYzf21pPQMHqH8EVZEC)Rw(VhT8fuwxY28YnYDm7eO2n6sgisMpxk1n7erYysU7Ug69smSQBrvdQfn)kMCMHN90R2DVRS70C5mqNy3CHBwuzxfTpxIw8)KK6gqIUkwBPyvDOqtAqSIM96PnAWMEm1eHROrMo5cvJhM0Vj(Zx76nic9pF3Ktx2k7)RELW2Cx(Dwdm4LVgL7HT9OezIePh3y7vhlbbKh(XefCuOztSRyGnHxGxkxqFM7MsIHv7ZexfgDty9QGumCGkb2iHGPkXCv9AI9sJVrainb2dRhbQ62ieKMqtWaXhbgQ6bH6(nHIkZGdgAEWa7cZfQp2XnDlb5Ht5WGIEvJGtuSxXaRN7CUeYCMuLX5(yQJJzJ6Syh4dZljQk)YBVwgMpSEcVytLxfYw2xBfUXLZvnbOBenXGx(EDn7(UVgSkmkB1oORG7kHSA98d)ImqUWui6ZD8x2HILpjaSy)7TyWkH)1wIs8YIFdy428BuZa07uG9AUOKxOlrqrWnDp2KY3m5wtpEHuSu7RKJrz0l3QoeI6tZuJEiZQuwtmPLAIln3SAIWqrOIVQI82LF)5i4NEEc(c5UIWJFnemNwzfjgiMHqLl6E8Gp1fu4i2RZ6eMCN94rx21ER4TelNfFF5ZJdW8jjkMXiF8WVdxaZN9ioLatvQ6vyjPryf5sHga(((SIO542W5)3I60GBmZCtdO40a08zx4ITLRwZl35u4VZuhdNP1NCoc8RZlllcap3prdxfYtOklp)0iymBQgMvnhHQC8sYJGX7pQH3QsrOk3V0ejyi4t6qGQueuaHlotcgi(bnGqDkcvrXZrQe5wcchGOYai3PVtEvXLfzIGjEtod)cJMsB4up3XtbYFkEdPukWDqgRf(LT8jAgos7K2TSZst(s9UOOHNvgxJW2w2zlm0DuB6HZmKZoRNN(5HfOYxtff8KZwbxxqA1gL2ZDyAV9AsHvWlQ(u2DEf950MQpBBSFVMs7MjuOSJoZkTvtNPlu(H8WS(Q)tvPvA6GC(cN8840ZwjxQRMlvThswdwSm4kQYZBvuTAmvfnGj2guwRLNpNdKRttvbcO6GUYqJ4Q8rE2VR2NNOUYEuv0aQ8iFgiPLv6jdj)N6qY0ZcjTSuqzi5hLqcNpetH(ROlfouKFkQ8CD4wMNIicGYp1WDPNCtzkhOZQ(TA3dI1SxeRHpjMP3eZ8JIP4vXA2ZI1S3ft1dJXuxJh1q9vz1MkC88lsDM(nUgr(ayoZJc8QUotFrl00VHvkNozvuUle)59J1fnd3crqzEzo7UO7bQYKEtkEMVH3sX2VO7MLmKER5C)FlRN1ZOGwBzfTMjZKJbUHzkwFLS26RnrFTS(kwmRVCvZ6vpdVYEg07gq4Wg58XAVHWPD61EVt1zky(PQVC6xt9U(gvWR1VUEPk51RgNV1gNsxCPGjQ8fvO)I9Uk4BSG34LrW)oYzQa5BO5Qk4Lwfu(Y2mXV(RLQMazBzX2w)HNtYWL8DuP46YKj(rTsnV8sdoHPSeCBQZKj53qV(YwZ0L2RH0vEHuDNm9gwzB1DSA)IYtqt5o2eXcFHDQxQ0UY)00dCuq5mPPEgFoL)PQhMqMD51TPE(DEL)5rPpVpxfICdxU77HcC5Kxn(1rvBp3SFHKyApLr3IS2vucng2IyKCQQ3wtBaAoXeDuyOgumFqSgtYQEYkaFdmwvCFiVD1t88Jlg0wQFc474xXpeegCyH1)74VWEY6E()c]]
 )
 spec:RegisterPack(
     "Protection (wowsims.com)",
@@ -2237,9 +2326,17 @@ spec:RegisterPack(
 )
 spec:RegisterPack(
     "Holy Shock (wowsims.com)",
-    20261126000,
-    [[Hekili:9Ev7UTTnu0NL(NmBSmjz3USUGQbKHIHMHUGaO8BjrtELfNPffePsMbc0Z(U0swIsww1EiRiajmxE55C4x3dv4IWNcdyene(WsVL3SyXYB888cd07YHWGCcDdzn2iJSf)9xKIDvXbPs6MQ4zViFrX3QCOYTZnPUtijmdCRk5c99zHRgfzvoqddE8UVE3NV)HBlaDbFvPMlZcds5mgupoqrNIVBRI1PqvCtm3ezb8muufZGesPqxfF3JFTkgdxf3hLsURrbk3CIGW4zUwkWLKluUPy(rkt6o4)7G4lMFnYxbjtjW5ddBln8ZvvXegtM9dyJnWoLtv8NjAYTJORz)19pHGKQ15QBDDxZ1PLRmtf3bPohXeLpzLxINh8He6hFVdU6wit4cClGqncv5Kxa4Gxr0(uIqevhosWv6Rn7v(MapJInIOu81zalIuwqQ(ZJg)p67oocuIs3n6)UKTg2cz6wi8z8N5zaUsXbb7AEIFkqe6uNnzYxYUQ5FYP6p5RaTMNTw50Bir1P0ciQebzxekIusgtDEiApIgaVcxS0r42Bek4I1qgD3(EUA27QzQVmQr)13TQmjzqpL5ZTvxn8kTmdUUubrYKKO1uM)IZtQwdFKPUjcMwuU0e5)k(DimcfT7H9r3ofk(hGwq2RHejTu5VSx)N(OIceafVDGnicJINnRz52eaPlQGVovdYsvgOunZK6L9XZax(FDw7M2eO86eGuaBj8m1N8x4n)QZcS2KSxmA6JkLcg2OFFnC8B(tIoUyp)sLGvTObcWQN)VPhRpUbgN)6UUabmV)nQoqSd3ClmH8SS44Bcx6IdHTBes3BhyhLSfRwyu9l4UAAZH)AcpWx)uCmh799E1m3n1FIoSm0ganAa2p55SSh)W)ilOC12UIXJxS23YzAFaJwQVVmSh8QshANOWT)HDf04mIwuQimOOdYX69yy7Dj3F095UYgHbOFMch8GxaykCOmpu4yiXOpS)jjqgzLayH)(blp8HdJXwyWE6qgc14pbn()tHtVA8Oik4AOGtWNF8nlXoM)fYks(4uz7oDzm9M5RDkJnJSF)azBDvZS81onSCUUSzXXwEgA)WfqBNH2LZ8rMHgY)5ZK827nMbDZj2FTDb6Ds8HFzWi60(BIT4z6l(2AmoPZ43lRXj8g)(yooL74BG9O1HRbV1QUWzu9NInsPt8u3hpX5ul1ys7xpZ7a2(W9ocFPBbglydXl8MuGMS3N2Ws3wupTx8zzgBrBFuAVcVyVkovv9dg41ooTFj1uEotUxAIFS9)u(kF7Jgh7)xR2t15z47A)Ya7TKjF)qnRNygobPdFHZXeoYBGcBMKKsDQ5e7xGnCbh)47)O5BR33D4)c]]
+    20261130000,
+    [[Hekili:DRv)VTTnt4)w8VylJLj7K211funG(IIH2IUIc4(ZsMwIYIlYIEIuXlag(V9DuFzkkkAlBNM35uGgh(X98WJhpY7o7ER73DNfG4y3VE307EZT3(QPWpUZ4pTg7oBnY)b0s4djOvW))rA8t7MplI6)WU5wBOByKvmBF6QXIH(umffie3Imsm)tjUl0kz2ASV7SV9(V8(p8PVEFkMNswKXj0e3zrKGaCX8WmFt4D)U58i8U5LTnjKMIFeNUBEaoeLfZ3n)9F7l7MdnVBEtPKrMiyaBYAumkGKmrIbtqRJztIGX7Xed3g(BBq(XJVbWlfLWIH1ta8zQaFcB3Cuqanze8HhWpXS3n)dio6En8Y6p)03bHeX5Rz3pzYscpkBHyPmrzOJbzc0hTyA40P4xh6)2xzdA3uAijg2cq(cIYSxNIHjVaXD8rXXEfn7fty8Be7voIgEeiRhIXiltWbEOSu0Up3A()KZe9sWhX4EmCm2hwYWhqX3qcDyyoNKSKzxl3)klyjEfoH7mkHMGhnCGySEzR7nyTf5bqCqjK1i5eqEKKGHDpcooqm7iGl8i7hsOBsgw(hR95VBVyBmfVIHulqGWXON8aUgHscyhNeLNrPahcBGCpWKZdiE6sCI)t59m0AqbsnPrH03oyrwyOspzRhlZUcXZ4GA4Mmg2Jgg6T0pW52JJQstxZsx0cmmV1urlNQ83lbnq4htbPUHKeq3uykSI(i2Jt9wbMEyV7e4u0TTspGQy4Go6couIhoWQS3fyXHlVqsQWKgACPQAuVvzdPkp89gOT0jwC6YLX4CgjgXqRtJ9J3wBAu4qc8s9aU0WqthKepWb1Y851jIBnbytfc8lSFkkFJpK6NXCU7AA51dxEwwwd4OyyXAN7zJg6bEZwbNUTXjOfX4GT127IbaELk7F0wRg9SVJHkTNswgXX0mwcMXgnE8qlRsLqfKngr5rUc)d6hbyGV1QwhBqkBniKu8kejH9oNBNoE4rjS6bjBav2NpLgdBpk9vIXV7yu6W5RX9LcsxKRqaPEEUHx2Uwb)IU6bbGFG9uZ2IdvTfBAAPA4vzqQXIRsW6S1Q6tVvwJzUv7enBz1uaxoBQk52X2zhWEw2rNdKNSTtdqf)m8kXVTKOVIUnQ8fEHOhPPAErrpTdrbpDLTFlwyxrB3rOvqqaIZPBa)vrLpVQyVUc9MdXw8YeNPBfN2fHv4vDWVUbiMwCWpp1(URMTE8)qt9jSvxlB82IF3oKChP8pK3Gy9wCzRApIvx7OHZfYiPXo6qqk84GFKQbXgnBcUQbEmyb3m7d7zfxnRay7(mHAJrFmqdr8HHZkm4f(iyQkGRRxtWRm(JIaPuiKIUzGUUnsbLjCmCGfHaZZUjH((nXIwZqIgDKjhNQNMWJWE(PzmuaovIdA6vpdKs3u1apm6cTqjcXINd3g48MpiI5JQxWTHWcORAJxr7heWIHPIyJquD0gWqJy2)Hh(Qj(kPCkfxHh(NLOA2tKgENbD2FNHbdx9PCAfna7aoBarMv8oZJjTNMUgyyzNAZe19hBYwQUIQrSo13rT7ZUZEeNYGgvs5UidhmrM5BWnOHVMN()sDS7)ZDwbn9ks3VYkXDMFkHJtji3zpVke3zmoEnRMGflBaFP1Dd2OQNmROCNLRJbLKlh(3mX2DUWZ3V3dxLrsXOABjRtbkrQdDQR7JDN85ozURXPqJfo8FnPU6ulbTPI(z5uAHcUS0n60QvuRrQWLj2HZeTU08BsliNe)(H0fl9)DL)FbTFLcTLIAuO(Qxgsj4VFRI2vgqa7R7bSK68(3FKjQ1mqa(V0lNv1onKQWGmroTiiourfe88nDysPM05chZ64Vqk)6rQQR97AYJ4PhWKPiMmhYKXyMmh0Ky9)2U9S(F8fxh3Nj7B(36EXF4Qr8mCXYLPEehzbjUSvKWy6J7z(Jp5IcyizY9kBYxmc0WsVx5wUJ6s8)HfM4GvM48lnXL04Qxvk4szqDwGE6grpNfO4L2PUPB51eeb4T)2PD8IbjAEnDbOyjR(e)UEEJCTrAgEvpT)VWLf5LtZ1vel7xTxB2kQb7iT6QWvF9s(rxWKxgv0ElGMAH6NuEBUwun2TQzvvOLRlRgU4lnz5x7qtPuWO7Ar7TZPUU0gSx1Dmzgl)AqrEUokwO)sJUpuyGbvFJj7dYTLIucX00PbLD11)YP5xM5xIIbCmP2kpp(DdCFkgGUTcv4kYIF341VIbuO97W00GYxTCIT5ZPwWrtQ8gLuSnK9VIJMu4TlNyBepNsoQlfyvyRRAITr)CR5OU8GvZaDvtudfo7IoAkjx6RMOgB)lqvhDl9eHY4rIxh(r8dKyYU5w)r53L(8UD)3)]]
 )
+
+-- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps
+-- them. Hand-written, never changed.
+spec:RegisterPackIDs({
+    ["Retribution (wowsims.com)"] = "paladin-retribution-wowsims",
+    ["Protection (wowsims.com)"] = "paladin-protection-wowsims",
+    ["Holy Shock (wowsims.com)"] = "paladin-holy-shock-wowsims",
+})
 
 -- The hand-built lists the wowsims.com priorities replaced: a saved choice of one falls back to its spec's default.
 spec:RetirePacks({ "Protection", "Retribution" })

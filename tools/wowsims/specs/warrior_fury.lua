@@ -141,7 +141,8 @@ return require("tools.wowsims.warrior_dps")({
         "battle_stance,use_off_gcd=1,if=fury_prepull_stance",
     },
     leveling = {
-        "sunder_armor,if=!warrior_field&!warrior_pvp_target&warrior_attack_target&!action.bloodthirst.known&debuff.sunder_armor.stack<5",
+        -- The damage priorities honor the Sunder Armor choice at every level.
+        "sunder_armor,if=settings.sunder_armor!='none'&!warrior_field&!warrior_pvp_target&warrior_attack_target&!action.bloodthirst.known&debuff.sunder_armor.stack<5",
     },
     extra = {
         { before = "call_action_list", line = "shield_bash,if=" .. interrupt },
@@ -165,9 +166,9 @@ return require("tools.wowsims.warrior_dps")({
         },
         {
             before = "call_action_list",
-            line = "sunder_armor,if="
+            line = "sunder_armor,if=settings.sunder_armor!='none'&"
                 .. melee
-                .. "&target.is_boss&(debuff.sunder_armor.stack<5|debuff.sunder_armor.remains<=3)",
+                .. "&target.is_boss&(debuff.sunder_armor.stack<5|settings.sunder_armor='maintain'&debuff.sunder_armor.remains<=3)",
         },
         {
             before = "call_action_list",
@@ -182,8 +183,9 @@ return require("tools.wowsims.warrior_dps")({
             translated = true,
             line = "battle_stance,use_off_gcd=1,focus=1,if="
                 .. melee
-                .. "&buff.berserker_stance.up&fury_overpower_window&rage.hi<=stance_rage_limit"
-                .. "&stance_rage_kept>=action.overpower.cost&cooldown.overpower.remains<buff.overpower_ready.remains",
+                .. "&settings.overpower_weaving&action.berserker_stance.known"
+                .. "&(!action.berserker_stance.known|buff.berserker_stance.up)&fury_overpower_window"
+                .. "&rage.hi<=stance_rage_limit&(!action.overpower.known|stance_rage_kept>=action.overpower.cost)",
         },
         {
             before = "whirlwind",
@@ -247,7 +249,8 @@ return require("tools.wowsims.warrior_dps")({
             translated = true,
             line = "battle_stance,use_off_gcd=1,if="
                 .. single
-                .. "&buff.berserker_stance.up&rage.hi<=stance_rage_limit&!execute_phase",
+                .. "&action.berserker_stance.known&(!action.berserker_stance.known|buff.berserker_stance.up)"
+                .. "&rage.hi<=stance_rage_limit&!execute_phase",
         },
         {
             before = "whirlwind",

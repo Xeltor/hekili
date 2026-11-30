@@ -178,9 +178,8 @@ describe("the Druid wowsims.com packs #slow #wowsims", function()
             local H = headless.new({ character = c, pack = "Guardian (wowsims.com)" })
             assert.are.same({}, H.loadErrors)
             local hk = H.Hekili
-            local settings = hk.DB.profile.specs[hk.State.spec.id].settings
-            assert.is_false(settings.maintain_demoralizing_roar) -- the in-game default (a direct boot is in game)
-            settings.maintain_demoralizing_roar = on
+            assert.is_false(hk.State.settings.maintain_demoralizing_roar) -- the in-game default (a direct boot)
+            assert.is_true(H.ns.SetSpecSetting(hk.State.spec.id, "maintain_demoralizing_roar", on))
             H.ctl.inRange.target, H.ctl.level.target = true, level
             H.Fire("PLAYER_TARGET_CHANGED")
             if up then -- the debuff on the target: the line stands aside (R45)
@@ -280,6 +279,8 @@ describe("the Druid wowsims.com packs #slow #wowsims", function()
             "Balance (wowsims.com)",
             content("druid_balance", W.Balance, "Balance (wowsims.com)", 60),
             "druid_balance",
+            -- X2 retired R20a (wowsims's whole Innervate line, its 380 s claim waiting for fight_remains_known): 0.975
+            -- unchanged, the replay's 180 s fight is known (R42) and under 380 s.
             -- 0.93 -> 0.97 (0.975, 77/79) (task #3, gear-aware: the Swarming Idol's 16 s): the replay wears the
             -- request's gear, so the kit's Insect Swarm is the log's 16 s (R32) and the 3 wrath -> insect_swarm misses
             -- go; left: the 2 missed Wraths' Eclipse (wrath -> starfire, a replay limit).

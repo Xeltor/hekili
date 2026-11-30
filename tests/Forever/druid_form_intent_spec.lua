@@ -23,6 +23,14 @@ local function boot(options)
             for _, id in ipairs(c.known) do
                 ctl.usable[id] = { true, false }
             end
+            -- A usable Cat-only attack is evidence that the player is still in Cat Form.
+            local isUsable = h.env.C_Spell.IsSpellUsable
+            h.env.C_Spell.IsSpellUsable = function(id)
+                if (id == CLAW or id == SHRED) and ctl.form ~= 2 then
+                    return false, false
+                end
+                return isUsable(id)
+            end
             h.env.GetUnitSpeed = function()
                 return ctl.intentSpeed, 7, 7, 4.72
             end

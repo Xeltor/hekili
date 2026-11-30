@@ -648,7 +648,7 @@ describe("the headless loop's replay injection (o.replay)", function()
             return scenarios.world(wo, seed)
         end
         function R.next(t) -- world time `t`: the log's t - 3; wowsims's remaining time 6 - (t - 3)
-            seen[#seen + 1] = { t, hk:GetGreatestTTD() }
+            seen[#seen + 1] = { t, hk:GetGreatestTTD(), hk.State.fight_remains_known } -- X2: a replay's time is known
             return false
         end
         local before = hk:GetGreatestTTD()
@@ -656,9 +656,12 @@ describe("the headless loop's replay injection (o.replay)", function()
         assert.is_true(#seen > 0)
         for _, s in ipairs(seen) do
             assert.is_near(9 - s[1], s[2], 1e-6)
+            assert.is_true(s[3])
         end
         assert.are.equal(before, hk:GetGreatestTTD()) -- restored: the game's unknown
         assert.are.equal(3600, before)
+        rawset(hk.State, "longest_ttd", nil) -- the reset's cached read, taken again
+        assert.is_false(hk.State.fight_remains_known)
     end)
 end)
 
@@ -749,6 +752,21 @@ describe("the headless loop's ledger events (loop.events)", function()
         assert.are.same({ false, false, true, true }, own({ kind = "swing", src = us, dst = mob, act = "DODGE" }))
         assert.are.same({ false, false, false }, flags({ kind = "spell", src = us, dst = mob, act = "WOUND" }))
         assert.are.same({ false, false, false }, flags({ kind = "spell", src = other, dst = us, act = "DODGE" }))
+    end)
+
+    -- L2004 C (owner 2026-11-27): an ability spends a resource only while its cost in it, judged at that poll, is above
+    -- 0: a spell that declares mana but is free in an energy form spends nothing there, and mana out of it
+    it("records a slot's spend resource only while its cost at that poll is above 0 (loop.queue)", function()
+        local rec = { actionName = "x", time = 0, resource_type = "mana" }
+        local H = { Hekili = { Engine = { Output = { Primary = { count = 1, recs = { rec } } } } } }
+        local function res(cost)
+            local q = { name = {}, time = {}, cost = {}, res = {} }
+            rec.cost = cost
+            loop.queue(H, q, 3, "energy")
+            return { q.res[1], q.res[2], q.res[4], q.cost[1] }
+        end
+        assert.are.same({ false, false, false, 0 }, res(0)) -- free in the form: no resource
+        assert.are.same({ "mana", false, false, 0 }, res(55)) -- priced out of it: mana (not the displayed energy's cost)
     end)
 end)
 
@@ -966,4 +984,30 @@ describe("the headless loop's client frames, one per wowsims timestamp (L1793)",
             assert.is_true(near(times, base + 5.1)) -- the decision's cycle
         end
     )
+end)
+
+-- (lane aura-stacks r2) the aura-bands arm's placement answer, as the real library's (Cdm.lua statusOf): an entry of
+-- Tracked Buffs or Tracked Bars naming the spell places it; another entry naming it: cdm-not-tracked; none: not-in-cdm
+-- (so Bands.lua moves to the aura's next ID, as it does for an aura whose CDM entry links only a copy ID)
+describe("the headless loop's aura placement (loop.auraPlacement)", function()
+    it("places a Tracked Buffs or Bars entry, tells not tracked from not in the CDM", function()
+        local viewer = {
+            sets = { [0] = { 501 }, [1] = {}, [2] = { 502 }, [3] = { 503 } },
+            infos = {
+                [501] = { spellID = 9, linkedSpellIDs = { 77 } }, -- a cooldown entry linking 77 only
+                [502] = { spellID = 40, overrideSpellID = 41 },
+                [503] = { spellID = 50, linkedSpellIDs = { 51, 52 } },
+                [504] = { spellID = 60 }, -- in no set: not displayed
+            },
+        }
+        assert.are.same({ true, true, true, true, "cdm-not-tracked", "cdm-not-tracked", "not-in-cdm" }, {
+            loop.auraPlacement(viewer, 40),
+            loop.auraPlacement(viewer, 41),
+            loop.auraPlacement(viewer, 52),
+            loop.auraPlacement(viewer, 50),
+            loop.auraPlacement(viewer, 77),
+            loop.auraPlacement(viewer, 60),
+            loop.auraPlacement(viewer, 61),
+        })
+    end)
 end)

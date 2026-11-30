@@ -668,8 +668,8 @@ local function casts(spends)
 end
 
 -- Winter's Chill (11180, 5 ranks; wowsims talents_frost.go registerWinterChill): a landed Frostbolt adds a stack of the
--- target's Winter's Chill (12579: 5 at most, 15 s; Cone of Cold spends them). A Frostbolt's `now` or `handler`: the
--- same as `casts`, and the stack.
+-- target's Winter's Chill (12579: 5 at most, 15 s; Cone of Cold spends them). Frostbolt's belief reads the stack
+-- at impact, so Cone of Cold can consume the previous stack while the missile is still traveling.
 -- shortcut: the roll (20% a rank) is unseen, so ranks 1-4 add a stack on every Frostbolt as rank 5 (100%) does;
 -- upgrade if a pack reads the stack below 5/5.
 local function chilled(spends, boltRanks)
@@ -685,7 +685,11 @@ local function chilled(spends, boltRanks)
             applyDebuff("target", "frostbolt_slow", (FROSTBOLT_CHILL[rank] or 5) * (1 + 0.11 * talent.permafrost.rank))
         end
         if talent.winters_chill_talent.rank > 0 then
-            applyDebuff("target", "winters_chill", nil, min(5, debuff.winters_chill.stack + 1))
+            if boltRanks and not spends then
+                addDebuffStack("winters_chill")
+            else
+                applyDebuff("target", "winters_chill", nil, min(5, debuff.winters_chill.stack + 1))
+            end
         end
     end
 end
@@ -766,11 +770,11 @@ spec:RegisterAuras({
     arcane_blast = { id = 400573, duration = 18, max_stack = 4 },
     -- The procs (unseen; the player aura walk reads them where plain): the next Arcane Missiles free in half the time;
     -- Pyroblast's cast -25% a stack; the next 2 spells as if the target were Frozen; the next spell free.
-    missile_barrage = { id = 400589, duration = 15, max_stack = 1 },
-    heating_up = { id = 400625, duration = 20, max_stack = 3 },
+    missile_barrage = { id = 400589, duration = 15, max_stack = 1, reapplies = true },
+    heating_up = { id = 400625, duration = 20, max_stack = 3, reapplies = true },
     -- 400670: the id the client's Cooldown Manager links for the talent's item (audit A1; the pin registers 400669 only)
-    fingers_of_frost = { id = 400669, copy = { 400670 }, duration = 15, max_stack = 2 },
-    clearcasting = { id = 12536, duration = 15, max_stack = 1 },
+    fingers_of_frost = { id = 400669, copy = { 400670 }, duration = 15, max_stack = 2, reapplies = true },
+    clearcasting = { id = 12536, duration = 15, max_stack = 1, reapplies = true },
     arcane_power = { id = 12042, duration = 15, max_stack = 1 },
     presence_of_mind = { id = 12043, duration = 3600, max_stack = 1 }, -- until the next cast (DB2 -1)
     -- until 3 crits (DB2 -1; unseen): the Cooldown Manager's item links 28682 (the crit counter, 10 stacks, applied and
@@ -1163,6 +1167,7 @@ spec:RegisterAbilities({
         id = 12043,
         cast = 0,
         cooldown = 180,
+        cooldownAfter = "presence_of_mind", -- cooldown on event (attribute 0x02000000): it starts when the aura ends
         gcd = "off",
 
         startsCombat = false,
@@ -1181,6 +1186,9 @@ spec:RegisterAbilities({
         id = 11129,
         cast = 0,
         cooldown = 180,
+        -- shortcut: no cast spends the aura here (its charges go on Fire crits, unmodelled), so the believed aura and
+        -- the hold last until a read or the client's release takes it down; model the crit spend if a pack needs a recast
+        cooldownAfter = "combustion", -- cooldown on event (attribute 0x02000000): it starts when the aura ends
         gcd = "off",
 
         startsCombat = false,
@@ -1527,11 +1535,11 @@ spec:RegisterAuras({
     -- The talents' target auras, shown by the Cooldown Manager, never applied here (their producers are unseen crits,
     -- chills and interrupts): Ignite's DoT (4 s), Frostbite's root (5 s), Impact's stun (2 s), Improved Blizzard's and
     -- Frost Armor's chill (1.5 s, 5 s), Improved Counterspell's silence (4 s: the 10 s school lockout is the shared one).
-    ignite = { id = 412538, duration = 4, max_stack = 1 },
-    frostbite = { id = 12494, duration = 5, max_stack = 1 },
-    impact_stun = { id = 12355, duration = 2, max_stack = 1 }, -- `impact` is a core identifier
-    improved_blizzard_chill = { id = 12484, duration = 1.5, max_stack = 1 },
-    chilled = { id = 6136, duration = 5, max_stack = 1 },
+    ignite = { id = 412538, duration = 4, max_stack = 1, reapplies = true },
+    frostbite = { id = 12494, duration = 5, max_stack = 1, reapplies = true },
+    impact_stun = { id = 12355, duration = 2, max_stack = 1, reapplies = true }, -- `impact` is a core identifier
+    improved_blizzard_chill = { id = 12484, duration = 1.5, max_stack = 1, reapplies = true },
+    chilled = { id = 6136, duration = 5, max_stack = 1, reapplies = true },
     counterspell_silenced = { id = 1324401, copy = { 1329553 }, duration = 4, max_stack = 1 },
 })
 
@@ -2047,3 +2055,12 @@ spec:RegisterPack(
     20261123000,
     [[Hekili:1EvuVTTnq4Fl9LUymdzRKMMMGOa0HTU1I1Ib4(SKPOozZzAsbsQ45Gb9BFhfTKLKLTv82EjrIK333X7UpDNd9d)E4SeIbc)21tV(9((xFZ0PtdNz2MbHZYi0vKf4dcYA8VFsj1MI5xTrUrZwR9OY1JShAlxssSafNZ4MplcJ7ftDgqdN91p(R)YdPwKcNTKLKaUJdAA)e8qXCZsOy(U1MKkvWZGQyEcKsY54X)4F87fZXLlMxzFoBILm9K1O3pjjtpHKXrtTB7Hp69NAPy0yezfrO5ORMGplTmX0fZjjjsXpGpSc2Q9kM)Zed5HE8GR(6N)ocYsJjt)WKjlyML5XwNEsNJocXe9ls800PtH3Ls)WnEyGtjtzCmUsOgMuO9YuaACmXeWOqumrPyGAmln4nX5PPEnw0lpR4lhy2pg4UIXsmSuTTdlUKUYI0sGWnl9wjKBeVD3lzuZJbAWyyIfAV6Jh52UgieD3kAJuaJZ1qKmnnAbnjWFyq3W8JaoESOmPDLlf)9i0dfucNh5EnIZ0MX266G1ebjYiLCTLg7BwCJ4YhdUTP1qUcwro0XktoPiXGsJ7e5kZAKHqBXiQmjknxT9cTh3duRWdDz2RKXwRIqPuerrxAfgxgswJygyT(YmVmyVawFzw3FcKibla21FgIabSMb6NcUPLLsEsKwqYoK4REJ7yOYvugKSN1vN93uSSibFO9EkynHjqkUBuBo2FMXPsAU2rqcuE32Weg7DJUKX5EAd(X12fywPhNiOqtJVQ)4IZC)3w781k)DE(bld)fqZTcLrJ6sA1NAC0E9(SHITGLG6Pn4NC2DPFSDC9Wp44TxpfOasseh2Ijlb03jSYQNLusPKVm(OYZmrT1HpfC)97ngZ2bhlsFIy1tb(TW4yX7xhe))uwD7O(C1EYsNUXGZ0yo7LxiQKIVeod7fPXT60y2QK02(3Ob4)(w5qbGGeZHKWFkCgvHcEfJyBWFQGtvNm0IgxRWzLoSfwds8)ASRZATb(Moa3iFyprdxBxgRj3NkxD(KLL(3D07vF5O23MDRxFFU2c4TDaSYGQ0jEgCcQ9kP(sCv20sg2xwOPYZbAdP3ECQLQoY3nb2PyUEAIMrKZ3jV7qi95Zhlb3ykJxhPhoEYRPUQ9WhVEMpyWLtxv1EmLgL3D6q6u3rUb4BuT0tf2XUzU5EoVuflRruF)arD)erdf57gkY1ZknuK)WarUVPOgkh3pqoQNVAOa7pDGixn61Gb(49bSq2AuRbwaABWyrEOA5)Z)y9DLFS2VROEp4NAwTH0FZ)4s2lDsUtok3z7l63vM3n53)mEdOdLFxPELf1oQRnr9Vp9SnkQy5mnp7Pzq)uJKtYnlLiK)gSIXz4Vz)t7(j5LBh(pp]]
 )
+
+-- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps
+-- them. Hand-written, never changed.
+spec:RegisterPackIDs({
+    ["Arcane (wowsims.com)"] = "mage-arcane-wowsims",
+    ["Fire (wowsims.com)"] = "mage-fire-wowsims",
+    ["Frostfire (wowsims.com)"] = "mage-frostfire-wowsims",
+    ["Frost (wowsims.com)"] = "mage-frost-wowsims",
+})

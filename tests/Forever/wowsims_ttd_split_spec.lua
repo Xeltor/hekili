@@ -4,12 +4,15 @@
 -- fight_remains. A re-pin that changes a count is adjudicated (fable-ttd-unclear-decision.md), not absorbed.
 local PACKS = {
     -- pack file = { target.time_to_die, fight_remains } occurrences in its emitted (non-comment) lines
-    ["Hekili_Druid/APLs/Balance (wowsims.com).simc"] = { 0, 1 },
-    ["Hekili_Druid/APLs/Feral (wowsims.com).simc"] = { 5, 9 },
-    -- the Rogues' F: Slice and Dice, and the L4 Gnome Eureka hold (cooldown alignment) on 19 translated lines and the weapon-swap fallback
-    ["Hekili_Rogue/APLs/Assassination (wowsims.com).simc"] = { 2, 22 },
-    ["Hekili_Rogue/APLs/Combat (wowsims.com).simc"] = { 2, 22 },
-    ["Hekili_Rogue/APLs/Subtlety (wowsims.com).simc"] = { 2, 22 },
+    -- Balance: Innervate's 380 s claim and its X2 known term (`fight_remains_known` counts as a fight term), R20a retired
+    ["Hekili_Druid/APLs/Balance (wowsims.com).simc"] = { 0, 3 },
+    ["Hekili_Druid/APLs/Feral (wowsims.com).simc"] = { 8, 5 }, -- Three swap lines read target TTD. Claw shares the midfight Bite variable.
+    -- the Rogues' F: Slice and Dice, and the L4 Gnome Eureka hold (cooldown alignment) on 21 lines a pack (SET-D: two
+    -- of them the Use Backstab lines, Backstab and keeping Hemorrhage up). The weapon fallback keeps the Eureka hold,
+    -- and the four-point Eviscerate guard checks whether the target will die within six seconds.
+    ["Hekili_Rogue/APLs/Assassination (wowsims.com).simc"] = { 3, 24 },
+    ["Hekili_Rogue/APLs/Combat (wowsims.com).simc"] = { 3, 24 },
+    ["Hekili_Rogue/APLs/Subtlety (wowsims.com).simc"] = { 3, 24 },
     ["Hekili_Warlock/APLs/Affliction (wowsims.com).simc"] = { 9, 16 },
     ["Hekili_Warlock/APLs/Demonology (wowsims.com).simc"] = { 9, 2 },
     ["Hekili_Warlock/APLs/Destruction (wowsims.com).simc"] = { 12, 2 },
@@ -32,7 +35,7 @@ local function count(s, term)
 end
 
 describe("the generated packs' remaining-time terms (owner rule L1902)", function()
-    it("read target.time_to_die on target-bound lines, fight_remains elsewhere: 51 / 141", function()
+    it("read target.time_to_die on target-bound lines, fight_remains elsewhere: 57 / 145", function()
         local got, want, t, f = {}, {}, 0, 0
         local p = assert(io.popen("ls src/Hekili_*/APLs/*"))
         for path in p:read("*a"):gmatch("[^\n]+") do
@@ -57,7 +60,47 @@ describe("the generated packs' remaining-time terms (owner rule L1902)", functio
             want[k] = v
         end
         assert.are.same(want, got)
-        assert.are.same({ 51, 141 }, { t, f })
+        assert.are.same({ 57, 145 }, { t, f })
+    end)
+end)
+
+-- X2 review M2: rule 10 drops a line's guards silently where, guarded, the line could never read true while the time is
+-- unknown; this pins which long claims (over M.TTD_LONG s) ship without their known term, so a re-pin sees a change.
+describe("the generated packs' long time-to-die claims left unguarded (X2, rule 10)", function()
+    it("are the Warriors' racial and trinket alignment lines only", function()
+        local long = require("tools.wowsims.apl").TTD_LONG
+        local KNOWN = { fight_remains = "fight_remains_known&", ["target.time_to_die"] = "target.ttd_known&" }
+        local got = {}
+        local function scan(name, action, crit, read)
+            local r = read:gsub("%.", "%%.")
+            for _, shape in ipairs({ "()" .. r .. ">=?(%d+)", "()(%d+)<=?" .. r, "()!%(" .. r .. "<=?(%d+)%)" }) do
+                for at, n in crit:gmatch(shape) do
+                    if tonumber(n) > long and crit:sub(at - #KNOWN[read], at - 1) ~= KNOWN[read] then
+                        got[#got + 1] = name .. " " .. action .. " " .. read .. ">" .. n
+                    end
+                end
+            end
+        end
+        local p = assert(io.popen("ls src/Hekili_*/APLs/*wowsims.com*"))
+        for path in p:read("*a"):gmatch("[^\n]+") do
+            for line in io.lines(path) do
+                -- every line: a list's first (`=`, no `/`) and a `value=` line too, scanning all after the action
+                local action, crit = line:match("^actions[%w_.]*%+?=/?([%w_]+),(.*)$")
+                for read in pairs(crit and KNOWN or {}) do
+                    scan(path:match("([^/]+) %(wowsims"), action, crit, read)
+                end
+            end
+        end
+        p:close()
+        table.sort(got)
+        assert.are.same({
+            "Arms blackhands_breadth fight_remains>310",
+            "Arms blackhands_breadth fight_remains>320",
+            "Arms elunes_light fight_remains>195",
+            "Fury blackhands_breadth fight_remains>310",
+            "Fury blackhands_breadth fight_remains>320",
+            "Fury elunes_light fight_remains>195",
+        }, got)
     end)
 end)
 

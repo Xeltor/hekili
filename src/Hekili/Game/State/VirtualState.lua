@@ -23,7 +23,8 @@ VS.Obs = {
     -- guid: 0 when an area debuff's selected target is confirmed outside the cast radius
     CastStop = 4, -- a: ability index (failed or interrupted)
     Read = 5, -- a: resource slot or aura index (c: ReadOf); b: the exact value (amount; aura time remaining)
-    Cooldown = 6, -- a: ability index; b: 1 ready / 0 not (the plain isActive flag); c: 1 the GCD flag edge
+    Cooldown = 6, -- a: ability index; b: 1 ready / 0 not (the plain isActive flag) / 2 held (isEnabled false: cooldown
+    -- on event, it starts at the release); c: 1 the GCD flag edge
     PowerTick = 7, -- a: resource slot
     TargetSwap = 8, -- a: memory slot (0 none); b: 1 a slot newly taken; c: 1 attackable (plain UnitCanAttack); a
     -- target change, or the same target alive again (Sources/Target.lua poll 4)
@@ -119,6 +120,18 @@ I.ReadOf = {
     AuraHeld = 13,
     AuraVerdict = 14,
 }
+
+-- The fact counter (refactor Pr-5, lane R14; the owner's approved crossing L1819 (2)): one integer the belief bumps
+-- where an OBSERVED fact changes a believed value (a Cooldown Manager edge or judged read that opens or closes a record,
+-- a verdict, an avoid undo, a point-fact re-open, the target's death or a retarget). A usable answer, a model step (regen, decay, an expiry) and a resource reading
+-- (an exact read, a live band) bump nothing: measured in lane R14, a combo point or rage point after every swing
+-- released the hold so often that those specs' flicker rose. Monotone, never reset: its one reader
+-- (Engine/Output.lua's steady icons, through Facade.FactCount) asks only whether it moved since its last publish.
+I.facts = 0
+--- Counts one fact. Allocates nothing.
+function I.Fact()
+    I.facts = I.facts + 1
+end
 
 --- What a `TargetCast` observation reports (its `a`): TDF's Enum.TargetCastOf integers.
 I.TargetCastOf = { Start = 1, ChannelStart = 2, End = 3, Interrupted = 4, Kickable = 5 }
@@ -259,6 +272,43 @@ end
 --- Registers `fn(out)`, which appends Snapshot() lines to `out`. Load time only.
 function I.OnSnapshot(fn)
     I.SNAPSHOT[#I.SNAPSHOT + 1] = fn
+end
+
+-- Scoped state (refactor Pr-10): a state array registers once, at load, with its "none" value and every scope that
+-- resets it ("<family>.<scope>": build, pull, combat (its end), target, application). Each scope's reset site calls
+-- I.Reset(scope, i) where its hand-written list stood, over the same indices, so the order of everything around it is
+-- unchanged. A field a scope keeps says so by not naming that scope. scope -> { n, arr = arrays, none = values }.
+I.SCOPES = {}
+
+--- Registers `arr` with its `none` value for each scope named after it; returns `arr`. Load time only.
+---@param arr table
+---@param none any
+---@return table
+function I.Scope(arr, none, ...)
+    if type(arr) ~= "table" then -- a registration above its array's `local` line: stop at load
+        error("VirtualState: I.Scope needs the array itself, got " .. type(arr), 2)
+    end
+    for i = 1, select("#", ...) do
+        local s = select(i, ...)
+        local L = I.SCOPES[s]
+        if not L then
+            L = { n = 0, arr = {}, none = {} }
+            I.SCOPES[s] = L
+        end
+        L.n = L.n + 1
+        L.arr[L.n], L.none[L.n] = arr, none
+    end
+    return arr
+end
+
+--- Sets index `i` of every array registered for `scope` to its none value, in registration order. Allocates nothing.
+---@param scope string
+function I.Reset(scope, i)
+    local L = I.SCOPES[scope]
+    local arr, none = L.arr, L.none
+    for n = 1, L.n do
+        arr[n][i] = none[n]
+    end
 end
 
 -- What VirtualState.Tracked(kind) lists, by kind: arrays the families fill at build time.

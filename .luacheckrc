@@ -32,12 +32,12 @@ ignore = {
 
 -- Hekili's own globals (written and read)
 globals = {
-    "Hekili", "HekiliDB", "HekiliEngine", "HekiliDisplayPrimary", "HekiliDisplayAOE", "HekiliDisplayCooldowns",
+    "Hekili", "HekiliDB", "HekiliCDMLayout", "HekiliEngine", "HekiliDisplayPrimary", "HekiliDisplayAOE", "HekiliDisplayCooldowns",
     "HekiliDisplayDefensives", "HekiliDisplayInterrupts", "HekiliNotification", "HekiliNotificationMover",
     "HekiliNotificationText", "HekiliTooltip", "HekiliCustomEditorInsertLink", "Hekili_Keyhandler",
     "Hekili_OnAddonCompartmentClick", "Hekili_OnAddonCompartmentEnter",
     "Hekili_OnAddonCompartmentLeave", "HandleSpellData", "BlizzBlue",
-    "HekiliPopupDropdownMixin", "HekiliPopupDropdownSliderMixin",
+    "HekiliPopupDropdownMixin", "HekiliPopupDropdownSliderMixin", "StaticPopupDialogs",
 }
 
 -- WoW Lua extensions, FrameXML utilities, other addons and constants that are not game-state reads.
@@ -54,14 +54,14 @@ read_globals = {
     -- libraries and other addons
     "LibStub", "WeakAuras", "ElvUI", "ConsolePort", "Masque",
     -- FrameXML (Lua-defined UI utilities, not reads)
-    "UIParent", "GameTooltip", "GameTooltip_SetTitle", "GameTooltip_AddNormalLine",
+    "UIParent", "GameTooltip", "GameTooltipText", "GameTooltipTextSmall", "GameTooltip_SetTitle", "GameTooltip_AddNormalLine",
     "GetAppropriateTooltip", "UIDropDownMenu_SetDisplayMode", "UIDropDownMenu_AddSeparator",
     "UIDropDownMenu_AddButton", "ToggleDropDownMenu", "UIFrameFadeOut", "PixelUtil", "PlayerUtil", "ExportUtil",
     "ClassTalentImportExportMixin", "Item", "ItemLocation", "Mixin", "hooksecurefunc", "CreateAtlasMarkup",
     "BackdropTemplateMixin", "AddonCompartmentFrame", "DEFAULT_CHAT_FRAME", "ChatFontNormal", "DevTools_Dump",
     "Screenshot", "SetCVar", "SetOverrideBindingClick", "ClearOverrideBindings",
-    "ClearCursor", "C_Timer", "Enum", "RAID_CLASS_COLORS", "NORMAL_FONT_COLOR", "TOOLTIP_UPDATE_TIME",
-    "MAX_PLAYER_LEVEL", "LOCALIZED_CLASS_NAMES_MALE", "LOCALIZED_CLASS_NAMES_FEMALE", "ACCEPT",
+    "ClearCursor", "C_Timer", "Enum", "C_EncodingUtil", "ReloadUI", "StaticPopup_Show", "EventRegistry", "RAID_CLASS_COLORS", "NORMAL_FONT_COLOR", "STANDARD_TEXT_FONT", "TOOLTIP_UPDATE_TIME",
+    "MAX_PLAYER_LEVEL", "LOCALIZED_CLASS_NAMES_MALE", "LOCALIZED_CLASS_NAMES_FEMALE", "ACCEPT", "CANCEL",
     "INVTYPE_WEAPONMAINHAND", "INVSLOT_NECK", "INVSLOT_LAST_EQUIPPED", "ITEM_SPELL_TRIGGER_ONEQUIP",
     "COMBATLOG_OBJECT_REACTION_FRIENDLY",
     "CR_VERSATILITY_DAMAGE_TAKEN", "CR_VERSATILITY_DAMAGE_DONE", "CR_MASTERY", "CR_HASTE_MELEE",
@@ -98,7 +98,7 @@ files["src/Hekili/Options/DevTools.lua"] = {
 files["src/Hekili/UI/UI.lua"] = { globals = { "p" } } -- upstream's stray global read
 -- The names a class file's `now` function reads in VirtualState's context (src/Hekili/Game/State/Families/Now.lua).
 local nowEnv = {
-    "gain", "spend", "applyBuff", "applyDebuff", "removeBuff", "removeDebuff", "addStack", "removeStack", "setCooldown",
+    "gain", "spend", "applyBuff", "applyDebuff", "removeBuff", "removeDebuff", "addStack", "addDebuffStack", "removeStack", "setCooldown",
     "summonTotem", "summonPet", "dismissPet", "reduceCooldown", "level", "resetResource", "capResource", "mayGain",
     "talent",
     "buff", "debuff", "knownRank", "stat", "swingBase", "healthMax", "now", "combat", "rage", "energy", "mana", "focus",
@@ -117,6 +117,7 @@ local warriorEnv = {
     "rage", "cooldown", "combat", "active_enemies", "active_dot", "setDistance", "interrupt", "swap_stance",
     "mainhand_remains", "nextMH", "nextOH", "mainhand_speed", "offhand_speed", "weapon", "main_hand", "off_hand", "level",
     "removeStack", "addStack", -- the Reckless Swings reaction's and a strike's now and onAvoid
+    "window", "openWindow", "closeWindow", -- the reactive spans' windows (L138)
 }
 for _, k in ipairs(stateEnv) do
     warriorEnv[#warriorEnv + 1] = k
@@ -164,7 +165,7 @@ end
 files["src/Hekili_Hunter/Hunter.lua"] = { globals = hunterEnv }
 -- The Mage's further `state` names.
 local mageEnv =
-    { "addStack", "removeStack", "interrupt", "min", "locked_out_arcane", "locked_out_fire", "locked_out_frost" }
+    { "addStack", "addDebuffStack", "removeStack", "interrupt", "min", "locked_out_arcane", "locked_out_fire", "locked_out_frost" }
 for _, k in ipairs(stateEnv) do
     mageEnv[#mageEnv + 1] = k
 end

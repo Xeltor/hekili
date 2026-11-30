@@ -1630,13 +1630,15 @@ function Hekili:GetPredictionFromAPL( dispName, packName, listName, slot, action
                                     -- A forced swap starts on another target. Remember where the first published pick
                                     -- started so selecting an eligible enemy can turn the very same line into a cast.
                                     local other = state.args.other_target == 1
+                                    local key = state.args.cycle_aura
+                                    local force = other and not key
                                     local cycleOrigin, cycleRevision, selected
                                     if ( state.args.cycle_targets == 1 or other ) and state.settings.cycle and state.active_enemies > 1
                                         and ( navigation.phase ~= "settled" or navigation.action ~= ability.key )
                                         and Displays[ dispName ].forecastTarget then
                                         local target
                                         local display = Displays[ dispName ]
-                                        if other and slot.index == 1 then
+                                        if force and slot.index == 1 then
                                             target = display.forecastTarget
                                             local previous = display.recs[ 1 ]
                                             local sameRequest = display.count > 0 and previous.script == scriptID
@@ -1646,7 +1648,7 @@ function Hekili:GetPredictionFromAPL( dispName, packName, listName, slot, action
                                             cycleRevision = sameRequest and previous.cycleRevision or display.scratchTargetRevision
                                         end
                                         local changedTarget = cycleRevision and cycleRevision ~= display.scratchTargetRevision and target ~= cycleOrigin
-                                        selected = state.SetupCycle( ability, nil, other, changedTarget )
+                                        selected = state.SetupCycle( ability, nil, force, key, changedTarget )
 
                                         if state.cycle_enemies == 1 then
                                             if debug then Hekili:Debug( "There is only 1 valid enemy for target cycling; canceling cycle." ) end
@@ -2853,7 +2855,8 @@ function Hekili.Update()
 
                     local cycled = slot.indicator == "cycle" or nil -- its events are flagged (QueueEvent's cycle)
                     if cycled then
-                        state.SetupCycle( ability, nil, state.args.other_target == 1 )
+                        local key = state.args.cycle_aura
+                        state.SetupCycle( ability, nil, state.args.other_target == 1 and not key, key )
                     end
 
                     if debug then scripts:ImplantDebugData( slot ) end

@@ -68,7 +68,9 @@ describe("the per-frame alpha check of a combat-only display", function()
             local display = H.env.HekiliDisplayPrimary
             local launch = ctl.now + 1
             H.ns.Facade.TargetPullInFlight = function()
-                if ctl.now >= launch and ctl.now < launch + 1 then return launch end
+                if ctl.now >= launch and ctl.now < launch + 1 then
+                    return launch
+                end
             end
             assert(headless.cycle(H, launch - 0.2))
             assert.are.equal(0, display.alpha)

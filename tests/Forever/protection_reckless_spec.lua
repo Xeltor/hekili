@@ -74,7 +74,7 @@ describe("Protection's contextual Reckless Swings", function()
     end)
 end)
 
-describe("Reckless Swings' conservative rage accounting", function()
+describe("Reckless Swings' observed rage accounting", function()
     local function belief()
         local H = ready({ unpinnedPower = true })
         local VS, I = H.ns.VirtualState, H.ns.VirtualStateInternal
@@ -93,16 +93,31 @@ describe("Reckless Swings' conservative rage accounting", function()
         VS.Drain(t)
     end
 
-    it("does not invent the four swings' rage at the cast or through an unmodelled charge reaction", function()
+    it("pays once for each confirmed swing and cannot reuse an exhausted charge", function()
         local H, VS, I, t, before = belief()
-        for n = 1, 5 do
-            t = t + 0.1
-            -- CN15 is still open: no charge bonus is invented from either known or presumed landed swings.
-            settled(VS, I, t, n % 2 + 1, n == 2 and -1 or I.HitKind.WOUND)
-            assert.are.equal(before, VS.Power(1, t).est)
+        H.ctl.power[1] = SECRET
+        for n = 1, 4 do
+            settled(VS, I, t + n, n % 2 + 1, I.HitKind.WOUND)
+            assert.are.equal(before + n * 5, VS.Power(1, t + n).est)
         end
+        I.Sources.Direct(VS.Obs.SwingSettled, t + 4.1, 2, t + 3.9, I.HitKind.WOUND)
+        VS.Drain(t + 4.1)
+        assert.are.equal(before + 20, VS.Power(1, t + 4.1).est)
         assert.are.equal(0, I.nowErrors, tostring(I.nowError))
         assert.are.same({}, H.errors)
+    end)
+
+    it("does not spend a new application's charge on an earlier swing", function()
+        local H, VS, I, t = belief()
+        VS.Drain(t + 10)
+        I.Sources.Direct(VS.Obs.CastSuccess, t + 15, I.ab.bySpell[RECKLESS])
+        VS.Drain(t + 15)
+        local before = VS.Power(1, t + 15).est
+        H.ctl.power[1] = SECRET
+        I.Sources.Direct(VS.Obs.SwingSettled, t + 15.1, 1, t + 1, I.HitKind.WOUND)
+        VS.Drain(t + 15.1)
+        assert.are.equal(before, VS.Power(1, t + 15.1).est)
+        assert.are.equal(4, select(2, VS.Aura("player", RECKLESS, t + 15.1)))
     end)
 
     it("accepts observed rage without paying delayed swings again after a later pin", function()
@@ -123,6 +138,19 @@ describe("Reckless Swings' conservative rage accounting", function()
         VS.Drain(t + 8.1)
         assert.are.equal(25, VS.Power(1, t + 8.1).est)
         assert.are.equal(0, I.nowErrors, tostring(I.nowError))
+    end)
+
+    it("pays a confirmed swing newer than the last exact resource read but leaves an unresolved swing uncharged", function()
+        local H, VS, I, t = belief()
+        H.ctl.power[1] = 25
+        VS.Drain(t + 1)
+        H.ctl.power[1] = SECRET
+        settled(VS, I, t + 1.1, 1, -1)
+        assert.are.equal(25, VS.Power(1, t + 1.1).est)
+        assert.are.equal(4, select(2, VS.Aura("player", RECKLESS, t + 1.1)))
+        settled(VS, I, t + 1.2, 1, I.HitKind.WOUND)
+        assert.are.equal(30, VS.Power(1, t + 1.2).est)
+        assert.are.equal(3, select(2, VS.Aura("player", RECKLESS, t + 1.2)))
     end)
 
     it("does not pay or consume a charge for avoided swings or spell hits", function()
@@ -152,13 +180,13 @@ describe("Reckless Swings' conservative rage accounting", function()
         assert.is_nil(VS.Aura("player", RECKLESS, t))
     end)
 
-    it("does not grant unearned rage in the forward simulation", function()
+    it("arms four charges at the cast and forecasts each hand separately", function()
         local w = lw.load()
         local e = lw.env(w)
         lw.run(w.abilities.reckless_swings.handler, e)
         assert.are.same({}, e.gained)
         assert.are.equal(4, e.stacks.reckless_swings)
-        assert.is_nil(w.resource[2].reckless_mainhand)
-        assert.is_nil(w.resource[2].reckless_offhand)
+        assert.is_true(w.resource[2].reckless_mainhand.forecastOnly)
+        assert.is_true(w.resource[2].reckless_offhand.forecastOnly)
     end)
 end)

@@ -245,12 +245,34 @@ describe("the observer", function()
             if e[2] == "@guid" and e[3] == "target" then
                 guid = e[4]
             elseif e[2] == "@dead" and e[3] == "target" then
-                dead = e[4]
+                dead = e[4] == true
             elseif e[2] == "PLAYER_TARGET_CHANGED" and guid then
                 status[#status + 1] = { guid, dead }
             end
         end
         assert.are.same({ { "Creature-1", false }, { "Creature-2", false }, { "Creature-1", true } }, status)
+    end)
+
+    -- (x5-hmt3 review Minor 2) UnitIsDead("target") follows the target: after our target's death the next target event
+    -- to a live mob clears `@dead target`; a target event back to the corpse keeps it
+    it("clears our dead target's @dead at a target event to a live mob, not to the corpse", function()
+        local function deads(toCorpse)
+            setup()
+            local mob2 = W.add(entities.new({ guid = "Creature-2", kind = "mob" }))
+            W.t = 2
+            W.emit({ kind = "spell", src = us, dst = mob, act = "WOUND", amount = 2e9 })
+            us.target = toCorpse and mob or mob2
+            W.emit({ t = 3, kind = "target" })
+            local got = {}
+            for _, e in ipairs(events(observer.observe(W, observer.DEFAULTS))) do
+                if e[2] == "@dead" and e[3] == "target" then
+                    got[#got + 1] = e[1] .. " " .. tostring(e[4])
+                end
+            end
+            return got
+        end
+        assert.are.same({ "2.002 true", "3 nil" }, deads(false))
+        assert.are.same({ "2.002 true" }, deads(true))
     end)
 
     -- (integration design 5.4, lane B4) the unmeasured knobs: the displayed power ahead of or behind the pool by one

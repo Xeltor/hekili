@@ -1179,42 +1179,78 @@ end, "plain in combat [W PR14; gate spike]; for the pet, Pet() while our summon 
 local CD = { startTime = 0, duration = 0, isEnabled = true, modRate = 1, isActive = false, isOnGCD = false }
 local CHARGES = { currentCharges = 1, maxCharges = 1, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1 }
 
--- The real call's plain flags: isActive, isOnGCD (each nil when secret or unreadable).
+-- A plain zero (a secret or missing value is not a known zero).
+local function knownZero(v)
+    return not issecretvalue(v) and v == 0
+end
+
+-- The real call's plain flags: isActive, isOnGCD, isEnabled (each nil when secret or unreadable). isEnabled false
+-- with a zero duration reads true: a held read carries its length (Prowl's 10, probe 2026-11-27), so the flag off with
+-- no duration is no hold (an idle item's 0 / false, stage-5 review I1).
 local function flags(info)
     if issecretvalue(info) or type(info) ~= "table" then
-        return nil, nil
+        return nil, nil, nil
     end
-    local active, onGcd = info.isActive, info.isOnGCD -- secret: each tested next
+    local active, onGcd, enabled = info.isActive, info.isOnGCD, info.isEnabled -- secret: each tested next
     if issecretvalue(active) then
         active = nil
     end
     if issecretvalue(onGcd) then
         onGcd = nil
     end
-    return active, onGcd
+    if issecretvalue(enabled) then
+        enabled = nil
+    elseif enabled == false and knownZero(info.duration) then
+        enabled = true
+    end
+    return active, onGcd, enabled
+end
+
+-- The client's held shape (isEnabled false: cooldown on event, plain in combat per FR-1; owner probe 2026-11-27):
+-- its filled times are not a running cooldown, so no reader gets them.
+local function held()
+    CD.startTime, CD.duration, CD.isEnabled, CD.isActive, CD.isOnGCD = 0, 0, false, false, false
+    return CD
 end
 
 local function spellCooldown(spellID)
     -- The global spell ID is filled when the registry builds, including on a mid-combat reload.
     local info = spellID and realGetSpellCooldown and realGetSpellCooldown(spellID)
     if plainTimes(info, "startTime", "duration") then
-        return info
+        local rawEnabled = info.isEnabled
+        if not issecretvalue(rawEnabled) then
+            if rawEnabled ~= false then
+                return info
+            end
+            if info.duration ~= 0 then
+                return held()
+            end
+            -- An idle read may report isEnabled false with no running cooldown.
+            local active, onGcd = flags(info)
+            CD.startTime, CD.duration, CD.isEnabled = info.startTime, 0, true
+            CD.isActive, CD.isOnGCD = active == true, onGcd == true
+            return CD
+        end
     end
     modelled = true
+    CD.isEnabled = true
+    local t = now()
     if spellID == I.GCD_SPELL then
-        local s, d = VS.GcdInfo(now())
+        local s, d = VS.GcdInfo(t)
         CD.startTime, CD.duration, CD.isActive, CD.isOnGCD = s, d, d > 0, false
         return CD
     end
-    local active, onGcd = flags(info)
+    local active, onGcd, enabled = flags(info)
+    if enabled == false then
+        return held()
+    end
     if onGcd == true then
         -- The GCD's own times can be plain even when this spell's are secret. Match them exactly so the simulator
         -- recognizes the shared cooldown. The GCD spell above always returns before reading these flags.
         local gcd = spellCooldown(I.GCD_SPELL)
-        CD.startTime, CD.duration, CD.isActive, CD.isOnGCD = gcd.startTime, gcd.duration, true, true
+        CD.startTime, CD.duration, CD.isEnabled, CD.isActive, CD.isOnGCD = gcd.startTime, gcd.duration, true, true, true
         return CD
     end
-    local t = now()
     local rec = VS.Cooldown(spellID, t)
     CD.isOnGCD = false
     -- Reloads have no observed cast yet, and a live flag can lead the belief by an event. Never turn an active
@@ -1257,7 +1293,7 @@ end
 -- active while the known rank's cooldown runs, which the policy would take over the belief's cooldown.
 kept("C_Spell.GetSpellCooldown", "hybrid", function(spellID)
     return spellCooldown(VS.KnownID(spellID))
-end, "times secret in combat, flags plain [W PR4, PR11]; Cooldown(), GcdInfo()")
+end, "times secret in combat, flags plain [W PR4, PR11; FR-1 isEnabled]; Cooldown(), GcdInfo(); held: isEnabled false")
 
 local function chargesPolicy(spellID)
     local cur, nextAt = VS.Charges(spellID, now())
@@ -1326,6 +1362,9 @@ kept("C_Item.GetItemCooldown", realGetItemCooldown and "hybrid" or "virtual", fu
     if realGetItemCooldown then
         local ok, s, d, e = pcall(realGetItemCooldown, item) -- a raising read is answered as a secret one
         if ok and not (issecretvalue(s) or issecretvalue(d) or issecretvalue(e)) then
+            if (e == 0 or e == false) and d == 0 then
+                e = 1 -- the flag off with no duration: an idle item, not a held one (stage-5 review I1)
+            end
             return s, d, e
         end
     end
@@ -1496,7 +1535,15 @@ local PASSTHROUGH = {
         "C_CooldownViewer.GetCooldownViewerCooldownInfo",
         "out of combat only; Plain-gated (Presence/CooldownViewer.lua)",
     },
+    {
+        "C_CooldownViewer.GetLayoutData",
+        "out of combat; a string, secret-gated (Options/CooldownManagerLayout.lua, the player's consented layout only)",
+    },
     { "C_CooldownViewer.IsCooldownViewerAvailable", "Plain-gated (Presence/CooldownViewer.lua)" },
+    {
+        "C_CooldownViewer.SetLayoutData",
+        "writes the layout store raw (L1596, proven clean); only Options/CooldownManagerLayout.lua, after consent",
+    },
     {
         "C_DamageMeter.GetCombatSessionFromType",
         "out of combat only; every field issecretvalue-gated (Outcomes/Meter.lua)",
@@ -2149,6 +2196,14 @@ end
 Facade.KNOWN_HEALTH, Facade.KNOWN_POWER, Facade.KNOWN_AURA = 1, 2, 3
 function Facade.Known(kind, powerType)
     return VS.Known(kind, powerType)
+end
+
+--- (refactor Pr-5, lane R14; owner "Allow the crossing", L1819 (2)) How many observed facts have changed a believed
+--- value so far (VirtualState.lua I.facts): monotone, so only a change of it means anything. Belief-only, like Known:
+--- the core's fifth belief read, by Engine/Output.lua's steady icons alone (a fact since a display's last publish
+--- releases its hold). Allocates nothing.
+function Facade.FactCount()
+    return I.facts
 end
 
 Facade.Display = {}

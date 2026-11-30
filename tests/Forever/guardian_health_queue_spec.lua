@@ -28,9 +28,9 @@ local function bear(spec, initialHealth, only)
         role = "TANK",
         health = initialHealth,
         setup = function(H, ctl)
-            local settings = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id].settings
+            local spec = H.Hekili.State.spec.id
             for key, action in pairs(actions) do
-                settings[key .. "_health"] = action.percent
+                assert.is_true(H.ns.SetSpecSetting(spec, key .. "_health", action.percent))
                 if action.item and (not only or key == only) then
                     ctl.itemCount[action.item] = 1
                     ctl.items[action.item] = { action.name, icon = action.icon }

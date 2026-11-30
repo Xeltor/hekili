@@ -415,13 +415,11 @@ describe("the shipped Arms leveling and PvE priority", function()
         H.Fire("SPELL_UPDATE_COOLDOWN")
         assert.are.equal("battle_stance", read(H, 1.6)[1])
         H = pack(36, 2, 3, 25, 3)
-        H.Hekili.DB.profile.specs[ww.SPEC].settings.wowsims_stance_dance = true
-        H.Hekili:SettingsChanged()
+        assert.is_true(H.ns.SetSpecSetting(ww.SPEC, "wowsims_stance_dance", true))
         assert.are.equal("battle_stance", read(H)[1])
         assert.is_true(H.Hekili.State.settings.wowsims_stance_dance)
         H = pack(36, 4, 3, 80)
-        H.Hekili.DB.profile.specs[ww.SPEC].settings.wowsims_stance_dance = true
-        H.Hekili:SettingsChanged()
+        assert.is_true(H.ns.SetSpecSetting(ww.SPEC, "wowsims_stance_dance", true))
         assert.are_not.equal("berserker_stance", read(H)[1])
     end)
 

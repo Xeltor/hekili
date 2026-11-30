@@ -194,13 +194,21 @@ end
 -- all give 1.000) at 11.9% a rank: 59.5% at 5/5, measured in game over
 -- 5,252 landed swings, strikes, Heroic Strikes and Cleave hits (wowsims EV-0148, build 1.60.1.70938; owner ruling L1397
 -- (3); wowsims's own ladder is the tooltip's 12% a rank); the belief cannot see a proc, so its floor counts none: the
--- swing entries pass the expected rage as their value's `width`, a strike's `now` as its gain's spread. The two-hander flag is Hekili's gear scan (main_hand.size from C_Item.GetItemInfo's equip location on
+-- swing entries pass the expected rage in their value and a whole proc's room as its `width` (wrathWidth), a strike's
+-- `now` the same as its gain's spread. The two-hander flag is Hekili's gear scan (main_hand.size from C_Item.GetItemInfo's equip location on
 -- PLAYER_EQUIPMENT_CHANGED, and the belief's own read of the same answers; the Forever API data marks neither it nor
 -- GetInventoryItemID secret). The helpers below run in the file's environment: the entry functions, which run in the sim's
 -- `state` and the belief's context both, read those names and pass them in.
 local WRATH_CHANCE = 0.119 -- a rank
 local function wrathRage(rank)
     return WRATH_CHANCE * rank
+end
+-- The roll's half-width around that mean: the top holds a whole proc (1 rage) at every rank (L2019 (1), L1982).
+-- shortcut: a symmetric width, so below 5/5 (a mean under half a proc) a swing's floor sits 1 - 0.238 x rank under the
+-- no-proc swing; upgrade with a top-only swing allowance if the owner adds one (a registry field).
+local function wrathWidth(rank)
+    local p = WRATH_CHANCE * rank
+    return p > 0 and max(p, 1 - p) or 0
 end
 
 local function mainhandWhiteRage(size, baseSpeed, currentSpeed)
@@ -280,6 +288,70 @@ local function proc(p)
     return p * PROC_RAGE, max(p, 1 - p) * PROC_RAGE
 end
 
+-- Reckless Swings' charges in the sim's rage forecast (L872 (3); the belief pays them by the reckless_swings reaction
+-- and a strike's `now`): a forecast swing pays 5 while it is one of the stack's next swings of either hand in real-time
+-- order. A queued strike replaces the corresponding main-hand forecast step. The sim keeps
+-- the stack as the reset read it, so the swings count from the reset (state.now); an unpaid pending swing (the reset's
+-- mh_pending / oh_pending, forecast by State.lua's GAP AK branch) still holds its charge (the reaction runs at its row)
+-- and is counted at its own time, before the forecast's own swings. Allocates nothing.
+-- hand() reads the pending swing forecastResources accepted from the regen entry's `pending` (flicker-085); shortcut:
+-- it still repeats the core's origin test (newer than the last swing row, mh_actual / oh_actual + 1 ms: the swings
+-- after it run off it, else off the anchor's grid), and a pending event is told from the grid swings by its time off
+-- the hand's grid (GRID); read the entry's `resume` instead if the core's origin rule changes again.
+local GRID = 0.005 -- the forecast rounds each swing step to 1 ms (State.lua's roundDown)
+
+-- Hand h's forecast swings: its speed, its grid's origin (0: none) and its pending swing's time (0: none), as
+-- forecastResources places them (the rule above: a pending swing newer than the last swing row, L872 (2)'s opener
+-- swing after the combat-start pseudo swing or an early swing, is the origin of the swings after it).
+local function hand(h)
+    local s = h == 1 and state.mainhand_speed or state.offhand_speed
+    local a = h == 1 and state.swings.mainhand or state.swings.offhand
+    if s <= 0 or a <= 0 then
+        return s, 0, 0
+    end
+    local e = state.rage.regenModel[h == 1 and "reckless_mainhand" or "reckless_offhand"]
+    local p = e and e.pending or 0 -- the pending swing this forecast accepted (State.lua's GAP AK branch; 0: none)
+    if p > 0 then
+        local actual = (h == 1 and state.swings.mh_actual or state.swings.oh_actual) or 0
+        return s, p > actual + 0.001 and p or a, p
+    end
+    return s, a, 0
+end
+
+-- The Reckless Swings rage of hand `own`'s forecast swing at `now` (nil: a caller with no time, 0).
+local function recklessRage(own, now)
+    local stack = state.buff.reckless_swings.stack
+    if not now or stack <= 0 then
+        return 0
+    end
+    local i, g, pOwn = hand(own)
+    local x = i > 0 and (now - g) / i or 0
+    local isPending = pOwn > 0 and math.abs(x - floor(x + 0.5)) * i > GRID
+    local before = 0
+    for h = 1, 2 do
+        local s, a, p = hand(h)
+        if s > 0 then
+            if isPending then -- the pending swing: only an older pending one is before it (main first at a tie)
+                if h ~= own and p > 0 and (p < pOwn or (p == pOwn and h == 1)) then
+                    before = before + 1
+                end
+            else
+                if p > 0 then
+                    before = before + 1
+                end
+                if a > 0 then -- the grid swings in (state.now, now): k from the first after the reset to the last before now
+                    local k0 = floor((state.now - a) / s) + 1
+                    local k1 = floor((now - a - GRID) / s)
+                    if k1 >= k0 then
+                        before = before + k1 - k0 + 1
+                    end
+                end
+            end
+        end
+    end
+    return before < stack and 5 or 0
+end
+
 spec:RegisterResource(
     Enum.PowerType.Rage,
     {
@@ -304,10 +376,11 @@ spec:RegisterResource(
                 return mainhandWhiteRage(weapon.size, swingBase(1), mainhand_speed)
                     + wrathRage(talent.unbridled_wrath.rank)
             end,
-            -- Unbridled Wrath's part is a roll the belief cannot see: its expected rage is the value's half-width, so a
-            -- swing's floor counts no proc and its top a whole one (5/5; L1456 i, no optimistic proc modelling)
+            -- Unbridled Wrath's part is a roll the belief cannot see: the value carries its mean, the half-width
+            -- (wrathWidth) lets the floor count no proc and the top a whole one (L1456 i, L2019 (1); no optimistic proc
+            -- modelling)
             width = function()
-                return wrathRage(talent.unbridled_wrath.rank)
+                return wrathWidth(talent.unbridled_wrath.rank)
             end,
             crit = function()
                 return mainhandWhiteRage(weapon.size, swingBase(1), mainhand_speed)
@@ -376,12 +449,53 @@ spec:RegisterResource(
                     + wrathRage(talent.unbridled_wrath.rank)
             end,
             width = function() -- Unbridled Wrath's roll, as the main hand's
-                return wrathRage(talent.unbridled_wrath.rank)
+                return wrathWidth(talent.unbridled_wrath.rank)
             end,
             -- A crit doubles the off hand's rage, Dual Wield Specialization included (W1, wowsims core/rage.go).
             crit = function()
                 local speed = swingBase(2)
                 return 1.73 * (speed > 0 and speed or offhand_speed) * (1 + 0.1 * talent.dual_wield_specialization.rank)
+            end,
+        },
+
+        -- Reckless Swings' 5 rage a landed swing of either hand while charges last, for the sim's forecast only
+        -- (`forecastOnly`: the belief pays it by the reaction; recklessRage above)
+        reckless_mainhand = {
+            swing = "mainhand",
+            aura = "reckless_swings",
+            forecastOnly = true,
+            last = function()
+                local swing = state.swings.mainhand
+                if state.mainhand_speed == 0 then
+                    return 0
+                end
+                return swing + floor((state.query_time - swing) / state.mainhand_speed) * state.mainhand_speed
+            end,
+            interval = "mainhand_speed",
+            stop = function()
+                return state.swings.mainhand == 0
+            end,
+            value = function(now)
+                return recklessRage(1, now)
+            end,
+        },
+        reckless_offhand = {
+            swing = "offhand",
+            aura = "reckless_swings",
+            forecastOnly = true,
+            last = function()
+                local swing = state.swings.offhand
+                if state.offhand_speed == 0 then
+                    return 0
+                end
+                return swing + floor((state.query_time - swing) / state.offhand_speed) * state.offhand_speed
+            end,
+            interval = "offhand_speed",
+            stop = function()
+                return state.swings.offhand == 0
+            end,
+            value = function(now)
+                return recklessRage(2, now)
             end,
         },
 
@@ -546,6 +660,7 @@ spec:RegisterAuras({
         duration = 6,
         tick_time = 1,
         max_stack = 1,
+        reapplies = true, -- L451: wowsims ab0f00e4fc talents_fury.go registerBloodCraze: a crit or big hit taken
     },
     bloodrage = {
         id = 29131,
@@ -589,6 +704,7 @@ spec:RegisterAuras({
         copy = { 23256, 412609 }, -- 412609: the CDM item's spell
         duration = 12,
         max_stack = 1,
+        reapplies = true, -- L451: wowsims ab0f00e4fc talents_arms.go registerDeepWounds: any physical crit
     },
     defensive_stance = {
         id = 71,
@@ -612,6 +728,7 @@ spec:RegisterAuras({
         copy = { 14201, 14202, 14203, 14204 },
         duration = 12,
         max_stack = 1,
+        reapplies = true, -- L451: wowsims ab0f00e4fc talents_fury.go registerEnrage: a roll on damage taken
     },
     -- A rogue's armor debuff; the Sunder Armor condition skips a target that has it.
     expose_armor = {
@@ -625,6 +742,7 @@ spec:RegisterAuras({
         copy = { 12967, 12968, 12969, 12970 },
         duration = 15,
         max_stack = 3,
+        reapplies = true, -- L451: wowsims ab0f00e4fc talents_fury.go registerFlurry: any melee crit
     },
     -- Gore Drinker's heal buff (the talent's trigger): 3 charges, 8 s, from the five abilities the tooltip names.
     gore_drinker = {
@@ -649,6 +767,7 @@ spec:RegisterAuras({
         id = 23694,
         duration = 5,
         max_stack = 1,
+        reapplies = true, -- L451: wowsims ab0f00e4fc talents_arms.go registerImprovedHamstring: a roll on Hamstring
     },
     -- a priest's armor buff on us (rage from damage taken: ARMOR_BUFFS); the one Forever ID (DB2), 15 s
     inspiration = {
@@ -689,6 +808,7 @@ spec:RegisterAuras({
     -- Forever's Overpower window: a 5 s player aura (DB2 1282733, "Overpower"), unseen in combat (checkpoint Q6: the
     -- aura walk raises). Modelled as Classic did, from the dodge in the combat log (reset_precast).
     overpower_ready = {
+        reapplies = true, -- L451: it comes back on its own
         id = 1282733,
         duration = 5,
         max_stack = 1,
@@ -697,6 +817,7 @@ spec:RegisterAuras({
     -- the plain usability read observes. Declared for the CDM mapping only: never applied. The 5 s is unsourced:
     -- it matches the Overpower window 1282733 (1289681 is not in the pin's spell data).
     bloodthrill = {
+        reapplies = true, -- L451: it comes back on its own
         id = 1289681,
         duration = 5,
         max_stack = 1,
@@ -734,6 +855,7 @@ spec:RegisterAuras({
     },
     -- Revenge's window from the block, dodge or parry on us in the combat log, while Revenge is usable (reset_precast).
     revenge_usable = {
+        reapplies = true, -- L451: it comes back on its own
         id = 5302, -- Defensive State, wowsims G/revenge.go:19-26: the same 5 s window
         duration = 5,
         max_stack = 1,
@@ -741,6 +863,7 @@ spec:RegisterAuras({
     -- Victory Rush's window: 20 s from a kill that yields XP or honor (DB2 402974's PROC_FLAG_KILL triggers 402975).
     -- Timed from the plain usability flip (reset_precast), as the aura walk is secret in combat.
     victorious = {
+        reapplies = true, -- L451: it comes back on its own
         id = 402975,
         duration = 20,
         max_stack = 1,
@@ -847,18 +970,71 @@ end
 -- generates from the DB2 (its log charges it), not wowsims's own logic.
 local IMPROVED_EXECUTE = { [0] = 0, 3, 5 }
 
--- The reactive windows from the combat log, as Classic models them (origin/classic:Classic/Warrior.lua:400-456): our
--- dodged swing or ability opens Overpower's, a dodge, parry or block on us opens Revenge's. A partly blocked swing on
--- us (SWING_DAMAGE, blocked slot 16 > 0) opens it too, as in game and in wowsims (sim/warrior/revenge.go:31, any
--- OutcomeBlock; sim/core/spell_outcome.go:745 flags a block whatever damage is left). On Forever the rows come from
--- the belief's event facade (docs/superpowers/specs/2026-10-15-virtualstate-event-facade.md §6).
-local enemy_revenge_trigger, enemy_dodged, enemy_dodged_target = 0, 0, nil
-local last_overpower = 0
-local misses = { DODGE = true, PARRY = true, BLOCK = true }
-local overpower_ids, rend_ids, sunder_ids = {}, {}, {}
-for _, id in ipairs(OVERPOWER) do
-    overpower_ids[id] = true
+-- The reactive spans (L138): belief windows (Families/Windows.lua), so the forecast sees them (the sim's window copy)
+-- and nothing of them lives here. The client's usability flip is the truth where it can answer (the engine's rule,
+-- Spec.lua RegisterReaction); the outcome reactions time the span from its row (the row's own time: a held avoid's row
+-- arrives late, R46) and open what the flip cannot show. `reopen`: a flip still true past the span (a second avoid,
+-- kill or proc the client counts) opens it again, unless our cast spent it. These functions run in the belief's `now`
+-- context.
+
+-- Overpower's window (1282733, 5 s from our dodged swing or strike; Bloodthrill's proc opens it too). The client answers
+-- only in Battle Stance: its plain no there is the truth; its short-of-rage answer tells nothing (the window's second
+-- cost row, see usableNow). Out of the stance the dodge reaction alone opens it, as Fury's weave needs. A target change
+-- ends it (its dodge was on that target, as Classic's origin/classic:Classic/Warrior.lua:400-456).
+local function overpowerSeen()
+    local r = knownRank(OVERPOWER)
+    if r == 0 then
+        return false
+    end
+    local usable, short = IsSpellUsable(OVERPOWER[r])
+    if clientInBattle() and usable == true then
+        return true
+    elseif clientInBattle() and short ~= true then
+        return false
+    end
+    return window.overpower.up -- no answer: the window holds as it is
 end
+spec:RegisterWindow("overpower", {
+    evaluator = overpowerSeen,
+    duration = 5,
+    close_on_false = true,
+    reopen = true,
+    reset_on_target_change = true,
+})
+-- A dodge row can be another player's credited to our cast: in Battle Stance the client's plain no refuses it.
+spec:RegisterReaction("overpower_dodge", {
+    who = "target",
+    outcome = "dodge",
+    now = function()
+        local r = knownRank(OVERPOWER)
+        if r == 0 then
+            return
+        end
+        local usable, short = IsSpellUsable(OVERPOWER[r])
+        if not clientInBattle() or usable == true or short == true then
+            closeWindow("overpower") -- the newest dodge restarts it, from its row
+            openWindow("overpower")
+        end
+    end,
+})
+
+-- Revenge's window (Defensive State 5302, 5 s from a dodge, parry or block on us; a partly blocked swing too, as in game
+-- and in wowsims, sim/warrior/revenge.go:31: the reaction's `block` covers BLOCKED): usable, or short only of rage.
+local function revengeSeen()
+    return reactive(REVENGE)
+end
+spec:RegisterWindow("revenge", { evaluator = revengeSeen, duration = 5, close_on_false = true, reopen = true })
+local function revengeAvoid()
+    if reactive(REVENGE) then
+        closeWindow("revenge") -- the newest avoid restarts it, from its row
+        openWindow("revenge")
+    end
+end
+for _, outcome in ipairs({ "dodge", "parry", "block" }) do
+    spec:RegisterReaction("revenge_" .. outcome, { who = "player", outcome = outcome, now = revengeAvoid })
+end
+
+local rend_ids, sunder_ids = {}, {}
 for _, id in ipairs(REND) do
     rend_ids[id] = true
 end
@@ -866,42 +1042,20 @@ for _, id in ipairs(SUNDER_ARMOR) do
     sunder_ids[id] = true
 end
 
+-- Incoming swings still inform the fork's short-pull threat and rage reserve.
 spec:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", function()
-    local rowT, subtype, _, sourceGUID, _, _, _, destGUID, _, _, _, actionType, _, _, spellMissType, blocked =
-        CombatLogGetCurrentEventInfo()
-
+    local _, subtype, _, _, _, _, _, destGUID = CombatLogGetCurrentEventInfo()
     if destGUID == state.GUID and (subtype == "SWING_DAMAGE" or subtype == "SWING_MISSED") then
         lastIncomingSwing = GetTime()
     end
-    if
-        sourceGUID == state.GUID
-        and subtype:match("_MISSED$")
-        and (actionType == "DODGE" or spellMissType == "DODGE")
-    then
-        enemy_dodged = rowT -- the row's own time: a held avoid's row arrives late (R46), its dodge is still this old
-        enemy_dodged_target = destGUID
-    elseif
-        destGUID == state.GUID
-        and (
-            (subtype:match("_MISSED$") and misses[actionType])
-            or (subtype == "SWING_DAMAGE" and type(blocked) == "number" and blocked > 0)
-        )
-    then
-        enemy_revenge_trigger = GetTime()
-    elseif sourceGUID == state.GUID and subtype == "SPELL_CAST_SUCCESS" and overpower_ids[actionType] then
-        last_overpower = rowT
-    end
 end)
 
--- Victorious has no plain kill row: IsSpellUsable ignores the cooldown, so its false->true flip is the kill.
-local victorious_at, victory_usable = 0, false
-spec:RegisterEvent("SPELL_UPDATE_USABLE", function()
-    local u = reactive(VICTORY_RUSH)
-    if u ~= victory_usable then
-        victory_usable = u
-        victorious_at = u and GetTime() or 0
-    end
-end)
+-- Victory Rush's window (Victorious 402975, 20 s from a kill that yields XP or honor): IsSpellUsable ignores the
+-- cooldown, so its flip is the kill. It outlasts combat (mob to mob): `reopen` opens it again after combat end.
+local function victorySeen()
+    return reactive(VICTORY_RUSH)
+end
+spec:RegisterWindow("victory_rush", { evaluator = victorySeen, duration = 20, close_on_false = true, reopen = true })
 
 local queuedSwing
 spec:RegisterHook("reset_precast", function()
@@ -935,36 +1089,20 @@ spec:RegisterHook("reset_precast", function()
         end
     end
 
+    -- The windows above as the auras the priorities and the Cooldown Manager name (the translator maps 1282733, 5302 /
+    -- 25288 and 402975 to them), with the belief's expiry: the forecast refuses past it.
+    -- shortcut: mirrored, not read as window.<name>; upgrade when the Warrior re-pin regenerates its priorities (RP-WAR)
     if now == query_time then
-        if knownRank(OVERPOWER) > 0 then
-            if
-                enemy_dodged > 0
-                and query_time - enemy_dodged < 6
-                and target.unit == enemy_dodged_target
-                and enemy_dodged > last_overpower -- a dodge after our last Overpower (an earlier one was spent)
-                -- a dodge row can be another player's: in its stance the client's yes opens the window; out of it the client
-                -- says no either way, and Fury's stance weave needs the window to swap
-                and (usableNow(OVERPOWER) or not clientInBattle())
-            then
-                applyBuff("overpower_ready", enemy_dodged + 5 - now)
-            elseif usableNow(OVERPOWER) then
-                applyBuff("overpower_ready")
-            end
+        -- in Battle Stance the client's short answer withholds it (the span holds): the belief's rage floor can sit
+        -- over the truth, and the client's yes is the cost check base had (Arms loop: 19 presses short of rage)
+        if window.overpower.up and not (clientInBattle() and not usableNow(OVERPOWER)) then
+            applyBuff("overpower_ready", window.overpower.remains)
         end
-        if reactive(REVENGE) then
-            if enemy_revenge_trigger > 0 and now - enemy_revenge_trigger < 5 then
-                applyBuff("revenge_usable", enemy_revenge_trigger + 5 - now)
-            else
-                applyBuff("revenge_usable")
-            end
+        if window.revenge.up then
+            applyBuff("revenge_usable", window.revenge.remains)
         end
-        -- With an expiry the sim knows the window's end ahead: Victory Rush is refused past it.
-        if reactive(VICTORY_RUSH) then
-            if victorious_at > 0 and now - victorious_at < 20 then
-                applyBuff("victorious", victorious_at + 20 - now)
-            else
-                applyBuff("victorious")
-            end
+        if window.victory_rush.up then
+            applyBuff("victorious", window.victory_rush.remains)
         end
     end
 end)
@@ -987,10 +1125,23 @@ local function interruptReadyTime()
     return state.timeToInterrupt()
 end
 
+-- A confirmed landed white swing pays 5 rage only if it can consume a charge of that application.
+-- The resource model keeps the later exact balance when the swing report arrives after a read.
+spec:RegisterReaction("reckless_swings", {
+    who = "target",
+    outcome = "land",
+    confirmed = true,
+    now = function()
+        if removeStack("reckless_swings") then
+            gain(5, "rage")
+        end
+    end,
+})
+
 -- A landed Heroic Strike or Cleave (wowsims talents_fury.go:65-87 and :374-420 at ab0f00e4fc; EV-0148, EV-0138): it
 -- rolls Unbridled Wrath (its expected rage; the floor gains none, as no proc is seen). Paid at the cast, which
 -- comes with its swing (onNextSwing): an `onLand` would idle on live (target rows secret). Its own avoid
--- (strikeAvoid) takes the estimate back. Reckless Swings remains unmodelled (CN15). Its Flurry charge
+-- (strikeAvoid) takes the estimate back. Reckless Swings is only booked on confirmed white hits. Its Flurry charge
 -- (one a cast, landed or not) is not modelled: the belief reads the swings live.
 -- shortcut: one Unbridled Wrath roll a Cleave, as on one target (wowsims rolls each target it lands on: a second target
 -- is a roll short, the low side); upgrade with the belief's enemy count if a pack line reads rage after a Cleave.
@@ -998,7 +1149,7 @@ local strikeWrath = 0
 local function strikeNow()
     strikeWrath = wrathRage(talent.unbridled_wrath.rank)
     if strikeWrath > 0 then
-        gain(strikeWrath, "rage", strikeWrath)
+        gain(strikeWrath, "rage", wrathWidth(talent.unbridled_wrath.rank)) -- the floor none, the top a whole proc
     end
 end
 local function strikeAvoid()
@@ -1722,7 +1873,7 @@ spec:RegisterAbilities({
         end,
 
         now = function()
-            removeBuff("overpower_ready")
+            closeWindow("overpower") -- the cast spends the window (L138)
         end,
 
         handler = function()
@@ -1787,10 +1938,7 @@ spec:RegisterAbilities({
 
     -- Fury talent (1329555, new at 4b0030a44b): 15 s cooldown, a 1 s GCD, 25% of base health (unsimulated, like
     -- Bloodrage's: the player's health is secret) for 4 charges in 8 s; each white swing spends one and gives 5 rage.
-    -- Do not grant the four swings' 20 rage at the cast. Their live and forecast bonus remains unmodelled until
-    -- resource models share a bounded charge budget that respects late swing settlement and later resource pins
-    -- (CN15). A plain gain() from a landed-swing reaction would double-count a bonus already included in a later pin.
-    -- Actual rage/usability observations still reconcile the pool through the ordinary resource model.
+    -- The cast arms the charges. The landed-swing reaction and the forward swing forecast account for their rage.
     reckless_swings = {
         id = 1329555,
         cast = 0,
@@ -2180,9 +2328,9 @@ spec:RegisterAbilities({
             return buff.victorious.up, "only usable after a kill"
         end,
 
-        -- what the cast did to the now-state, in the belief's context (spec §12a)
+        -- what the cast did to the now-state, in the belief's context (spec §12a): the cast spends the window (L138)
         now = function()
-            removeBuff("victorious")
+            closeWindow("victory_rush")
         end,
 
         handler = function()
@@ -3596,43 +3744,76 @@ spec:RegisterStateExpr("offhand_remains", function()
     return offhand_speed - (query_time - oh) % offhand_speed
 end)
 
+-- BEGIN generated settings: `make wowsims-settings` writes these lines from tools/wowsims/settings/warrior.lua
+-- (edit that file, not these lines; tests/Forever/settings_generated_spec.lua)
+local SETTINGS_SECTIONS = {
+    rotation = { name = L["Rotation"], desc = L["Which abilities the priority recommends."] },
+}
+spec:RegisterSetting("sunder_armor", "help", {
+    type = "select",
+    name = L["Sunder Armor"],
+    desc = L["None: never uses Sunder Armor. Help: stacks Sunder Armor to 5 on a single target. Maintain: also refreshes it before it runs out."],
+    values = { none = L["None"], help = L["Help"], maintain = L["Maintain"] },
+    sorting = { "none", "help", "maintain" },
+    width = "full",
+    section = SETTINGS_SECTIONS.rotation,
+    spell = "sunder_armor",
+}, "fury", "arms")
+spec:RegisterSetting("overpower_weaving", true, {
+    type = "toggle",
+    name = L["Overpower Weaving"],
+    desc = L["Swaps to Battle Stance for Overpower when it becomes usable, then back to Berserker Stance."],
+    width = "full",
+    section = SETTINGS_SECTIONS.rotation,
+    spell = "overpower",
+}, "fury")
+-- END generated settings
+
 -- The wowsims.com priorities' switches (each .simc header's Setting lines), on the specs whose priority reads them.
+-- Their keys keep the wowsims_ prefix (saved values); the text is the player's (SET-D); in the generated block's
+-- Rotation card, after it (SET-D3 M7: one card title above them all).
 spec:RegisterSetting("wowsims_recklessness", false, {
     type = "toggle",
-    name = L["Recklessness (wowsims.com)"],
-    desc = L["The wowsims.com priority's Recklessness ON/OFF switch (its default in wowsims's own APL)."],
+    name = L["Use Recklessness"],
+    desc = L["Recommends Recklessness when another use still fits in the fight or the fight is about to end, and lines your racial and trinket cooldowns up with it. Only with Stance Dance on."],
     width = "full",
+    section = SETTINGS_SECTIONS.rotation,
+    spell = "recklessness",
 }, "arms")
 
 spec:RegisterSetting("wowsims_stance_dance", false, {
     type = "toggle",
-    name = L["Stance Dance (wowsims.com)"],
-    desc = L["The wowsims.com priority's Stance Dance ON/OFF switch (its default in wowsims's own APL)."],
+    name = L["Stance Dance"],
+    desc = L["Fights from Berserker Stance and swaps to Battle Stance for Overpower and Rend. Off: stays in Battle Stance and swaps to Berserker Stance only for Whirlwind on two or more targets."],
     width = "full",
+    section = SETTINGS_SECTIONS.rotation,
 }, "arms")
 
 spec:RegisterSetting("wowsims_recklessness", false, {
     type = "toggle",
-    name = L["Recklessness (wowsims.com)"],
-    desc = L["The wowsims.com priority's Recklessness ON/OFF switch (its default in wowsims's own APL)."],
+    name = L["Use Recklessness"],
+    desc = L["Recommends Recklessness when another use still fits in the fight or the fight is about to end, and lines your racial and trinket cooldowns up with it."],
     width = "full",
+    section = SETTINGS_SECTIONS.rotation,
+    spell = "recklessness",
 }, "fury")
 
 spec:RegisterSetting("wowsims_rend_weave", true, {
     type = "toggle",
-    name = L["Rend Weave (wowsims.com)"],
-    desc = L["The wowsims.com priority's Rend Weave ON/OFF switch (its default in wowsims's own APL)."],
+    name = L["Rend Weave"],
+    desc = L["Swaps to Battle Stance to keep Rend on a single target outside execute range, then back to Berserker Stance."],
     width = "full",
+    section = SETTINGS_SECTIONS.rotation,
+    spell = "rend",
 }, "fury")
 
 -- The maintenance debuffs (tools/wowsims/apl.lua rule 15; the recipes' `maintenance`): a raid's debuffs, off in game
--- (open-world mobs die before they pay off), on under the harness (`sim`: wowsims's raid boss).
+-- (open-world mobs die before they pay off); the harness turns them on for wowsims's raid boss (its own setup, tests/Forever/helpers/harness_settings.lua).
 spec:RegisterSetting("maintain_demoralizing_shout", false, {
     type = "toggle",
     name = L["Maintain Demoralizing Shout"],
     desc = L["Keep Demoralizing Shout on the target, as a raid tank does. Off: the priority never shows it."],
     width = "full",
-    sim = true,
 }, "protection")
 
 spec:RegisterSetting("maintain_thunder_clap", false, {
@@ -3640,18 +3821,18 @@ spec:RegisterSetting("maintain_thunder_clap", false, {
     name = L["Maintain Thunder Clap"],
     desc = L["Keep Thunder Clap's slow on the target, recasting it only when it is missing (that includes the levels before Mortal Strike). Off: the priority never " .. "shows Thunder Clap."],
     width = "full",
-    sim = true,
+    section = SETTINGS_SECTIONS.rotation,
 }, "arms")
 
 -- (L1808, owner "Setting per line") the health thresholds of Protection's defensive lines, wowsims's values (the
 -- Healthstone's is the shared content's, on every spec)
 for _, s in ipairs({
-    { "last_stand_health", 40, "last_stand" },
-    { "shield_wall_health", 35, "shield_wall" },
-    { "stoneform_health", 50, "stoneform" },
-    { "shatter_curse_health", 50, "shatter_curse" },
+    { key = "last_stand_health", default = 40, ability = "last_stand" },
+    { key = "shield_wall_health", default = 35, ability = "shield_wall" },
+    { key = "stoneform_health", default = 50, ability = "stoneform" },
+    { key = "shatter_curse_health", default = 50, ability = "shatter_curse" },
 }) do
-    spec:RegisterSetting(s[1], s[2], spec:HealthOption(s[3]), "protection")
+    spec:RegisterSetting(s.key, s.default, spec:HealthOption(s.ability), "protection")
 end
 
 -- The three priorities, written by `make packs` (tools/make_pack.lua) from APLs/packs.lua and APLs/*.simc; edit
@@ -3664,14 +3845,22 @@ spec:RegisterPack(
 )
 spec:RegisterPack(
     "Fury (wowsims.com)",
-    20261128009,
-    [[Hekili:T3XFtQTn2pl7)WbtYXcSH0KmHDMKM2R5M20oz7n9)Wyab4Bn2UwMDV9MD4Z(9EsY2YYs2YGHSjxNoTfBl9(97PNEwpVtho93NEZs3eY0pnAWOxoC4OxnyWRNEtYdrKP3e5U4w31WpcC3c)3FCx8d7N19(W7PEBP9xeUThoMh8dDxIWz(op)KpgmDUwqsJilMEZF8Up)5p(RF(nRayn9MnElxs4tGqxOfdVz)SKnK9Ze37YvHXK7iX7NTKSYDNFY(zV73(59ZGBVFMy678Uerg9Y7DJJ9cJVCze9s3iFyYWa6d)Q))Mgg075aOJDdO(aXUe(DiIkp6(zUlxgg83GFCl5bA)9Z(GBI7B0qcD)Lp(7aq2KKerFZLxU2lzZU5ivFPYq7bWeOu35dwnya5fRw8QRaW(9HH(ldVpGI4E9AFGlbbcHcO6de3Kn7N9hE0nac(mzXT(ekna(xaRU(uGuNt24faKTxcCputTFgLKK4fSgMr4QvWiEitkH86n3tirWJHFLe7DlbzueamXBS7cpaUa0FVFy4sUSeM07jXus8TCO(d7Ij36I)WFxabfq)S36nj9aE5xd2pZhyvFgcI257tXz7MKGS1njUblG)pDxuuymsW)kivIcVhLImI4ZKGLay(xuyumka0eXuqMD)gcd0UXbOsIn4)aEM)9CUpiJgryLIi(SyCg9EVKfGSmkMaJ6oKT)myudi7xC9csCriCZUGL40Fx8w0okeU18qkLqfCwyaaOW4LEbUOfgjGSffoR8cafeGnpuz9d)hYIDjWaDbuqdrGG)Ydyc0OAh1Doklq8TL4ticyNeUB9ge5jUXRjjOyJ6EhrcEmB75e)W73pB0GmY)DZdXH9sXDG59N7i7G789G06U05LCFiNG9qopd5i7SF2prId9wKAqiMbWSi0fGBjtcIkvgubyehgUvmuxMhKhtZCJV7weQpNl)C5gLWv)(gH0979DJasyLqXW5xaUWWOc7ykWK9Zn4rJwa3mPhjDmBiU(O8ozdOr3aUqCeMREywF9f2rXGOry2izN8z2Dx4IY)yV1RX79paFvWZl2lGneUjuggzIaupIESaWHyxee1V3fTayW)32TfKTOOXNPR(yqcjoExucLZsG6cjpVeY2uFVpqadoa4)xUF5MWDj5Z)dKvKaQhi07dXzJdx55drHDxK4fgq7d2ZqKM5UjtMZ8YCOmB)NdskhW93z9ILtg(CVvtWGEoWOrXIyq7)NLGYZMC5InOgPmaeOzqhr8uNviRNDfGDqd6WvNz3Ldmhi(6AdOZDxsOyYwGtGWJtedxp8MNQEDqDocKexFsqsFVTGW7oYsNIJOpja9ix25Ic8LbGNAlvMu7wC(90lymawHQdv8iSUy(UvR6lF3(7I0p1yHpIdZ9KYMTfkidQExW2G)ahFpAYZXv8NaJWHz1SfJ0KoXJXE7SyL1o2wau4rAOjqeXYqH)W(3gaXd6iUiArYBNiwfM2xA6o8FNoUyI7s2QbkidMMtuiENdfF5qWcuszXWCMdHWqmKkoIUlYXln21JDDJ3sH7ruL9f1iCH61d6WVUpUMOxW4oxiUgmLPqYnJ7SKWSXx4srQgmVvVZDJavdIVienEjpKtm9KP(iw42Vcj88Wqv7cX4pnEqMnlx6rJ8DFWHLSqvgI84wYMupEHIHsVmjJ1wPvG(s2Lhmfe5rIxGGBt49(kOC04mPxmjbGtI8mbTH3wpyRj4S5HClo9HLMEh2f(OGlAxmDhKyGeaj8m0KnbRkOL1wAPtpaY6D(doIS3E7KHDey0jAJlL0HzGdmce8cd225cmP1mW5rDyxNeVJWITdwMcqnzyddwED9blPSS8CCXuOBDjIcl1v45jJZ(ueYVD8J6EwmzlKMkicVQGNO6AOkMddg06mIW4sGwCpmqMEYRoQDH4flDsy5LczJw7GvveQQ(oDvYyjpbimakNInKfthLP(y3Ay4E96vpfdSNy)NAYN6XUTQcidAl3fJbzEuVZ21dbkVMmOa(zjUpDqnYxaT7kC7WozgBm7W8H0hrjoZhlmUR7UquiaDJ9zDnbLlhHKOQY8jN4sRdhwjdMelBrcrftCKhrhTcu5ruViv7OfcvTpJjw)AtUsf12bIoZkTt544fJcCD5OaTmdAMFSGDMNxbO2ocSmAUZBrsigpEh4)UkCXokxw1M4Z8I5YusyA5WovKrbPBf7F7eH(o891QK4lMdnBbXm2xSIyh2(Z34bBUHnq2(1Hfm26L0r(o3sIsUEcNZ6NbK(lcPiPjIaKF)04imIjhNy(MpK(qzb19P1z84ehVsvC8ko)5hE9lh8eXEeciONMwWk7NwRKrToTXmg4yumxZe2gwTlfb8ot0xxnei4j)4fctq(teBNP49GulzvBQxg7KA3wGry2UpJHgX9fLT2GuOCrVAvgM5PSomM4SKxx0(OlvNUIkRv4jIYP9OLvDtWpVD04YH(1uOTtFQ5g41u6e2CzXm)YRCBE97AgbXEPpqQDPL5vABo8FX21mW1Ky1AnWiTlkUDWcm4WbQCiChMDfJyDUh214giaNpjf0L5igwolbeBw5rAtmZLjzmMMYTeta(9ufrXy2bC6AR4vuH5fhSmD3Jazww9H3UKc7lDfksxhF0tN15KjKe(RMcIO7gDCeGgdlJl0kuyYix4pZTfD9sCwbteRllxLVYZ3xe)mBzJctNLXt3luSLDVZ1ZNT7IspIBM3aOZxtAnUvD(csf3yFv5uEucwR1SOXNXSmRiFYIbrlSPkF3TToXFX2W7GaSML8iw1lXZw2nBPv2yJDdUDYOh7IXk24I62iczjqkz3iDxXtkoK)(G(xvul()z5uzCPTA3S8HvESYbjSQ8ys7ocyB8Oy4P(U(ky2gb(f51cGxsnHCPGBQqMw4voM6X0lVcfnHdRTaGslivCLI2rcxl(lOMBfuQtP2Knq1TKXwMXmKA85sUyAj5g9kLlx5MtgXFarT6QiPH1lUqt2kOG)fd69ii47M61KZufJdLznXVnBsgNtwbjKFuwOzntd4aq)FHECLdU8hOcS8NGGQxpP9qQPcNTNYX6mdKm0kRC0vBymZx0DsvZLjLyzblEDIYjgJr0YuVdhijx1fsmxvv4Hz1HwN4lhI5fCIdTUN4swzxjIv3gt3UMfaDIIj31FyXhbw3viZ681McevHNxs(S5Yvsv3aUsHduK5Nh6V(ka09qYO5IUD16gjZLJZR3Z3DLzxATEQaS6bojnqy3CtOEQYwlEjLh7jfRIQYXuffF1BfxMJr8PVATmz7RH1xl(Q9G9Vyq0iUDASubiEgimYcJMoemiAptZu9UC9vNTEbDv3O0Zbgu(6ExpO)yPaoQBWu2QR8MppmLw5c7(Tycj2vR4EMoIMpR8jO8BrPu5dfA2czGBqH9(PC2pQ)GEyicUr5rNko6nzus)cNC0jMoYNhsqC9KB6DnEQJZPMNXoiyK4fqIyvrsn0jVgcldLQ0w(zFzctw7G1PqdDP7KqKpH6pheAgR4uqO5jSZaHoAmpWewgclPYSjybvwESPuz5Nufvs4TQIDuiFW1tDkJtqzk3TsQc7BgQJpcFD2EhWPHrgKwWb6gDkFO7z8tdZHXo1Wn55(iDkCeRvx(45GUyf5QHJvKixp81JvsRyYvdKPE5GwLoNCvey7l2rMRV0j)Bc2jzGV6TorUjBw4gdxwuQRDASS3aYbtOH6mht7jzZXB8nAGIr2vdhyGWTLco72lxPYeG9ICTL6xQYRv27dYvZ4mStJovvtGRbsk93h7wLBiXLVf7VUQrszT9ZmCWSA9sN8xwlIcY80uqyfWLn7pbleyVXzdfHgLuTkBm9ga6uGtu6kC8TCrXMhxEzx46pX6mDX()M((02EuzC3Si2dYR2ZfBG8ZZQ32WUttG)5grRxRJzKw3aFygZvWPsM700tDak(0ilHlFBrYaK)6zpIUTdr)vwIEPgmPsAaySSwlbH)lSe(s93Km8TRJ5QUd9qYyCdiJ8(CQ5uIxD9UhsmV0KFrEV8jJzzd98wJ7PvVXHS13zGT4nb3xJC0RS0QrTycLD7L7dqeYVwbYfoAKf8ge2rYGuPN7QOP7SZFdONHdQNGkzBFkOjjNpKSuJ6wKS(0OXsMzYnvyjnGOzazavnKRcqhkb0Y9BOjixUndz4sn(AkGfLWwNxrvHXT22pD61D6(oI(pKXF2gFVY1pm0AImeOg5UUKiAvPOIyOYEwSUMwKXnQH(vn9gmiNdvENpNmMux)mYiwtb0vpIt8uaD4FHHKkAadiQXqZzcv7PZFoE2XrfS0qwsn4TCuqvQOv1uL64SM3YzwYZ51iKLJQ6QdPWiVLglifSThkpPnr5tpzpleWit7ksU0xfKMnROELlJw9I7wRblFQkZTDtwQ9GP5Wv66(YwM7nZRvXQMs4q6TaEQwjHHF1econOYC(n5CS85HeYvdlVcQStyPnEoiYCsjRUmk0HA6aNg64RNo3us8yzbwqPOP8uYEj8TJGTYEaLriMZ15WXQ12(f6YsR8cmNhtRsU11rOzu1OkQ(fB6ScwPMlYjIQn1td6BQHwURgAO0Paqzcjtjzu8W5CYeEmF8g2ZPhqtNYy162npULQZlBMvAES8egdJLE06ymHPvTl3qNhoZ8vrRQYKgQ5qC2cOZWUT1kUQQ(1MeL(2BLrQNP8hmMS1H3HRY77b1Nzb5q2Y0c6pvkAwAcsJyl7F1x4L9TzT(RuxRpDkYnjA7q5pXBJ2ttF0IY4xOMzIDzW2kcDRnxANwSLXUgF9U(UBpzC1jR3Bp4MVLjlutc5eX9Frtk9GYe9fMYSr7A51wJLdS8VA7Axg5zUCffHOL1nT0r8GHeJVdJIT5BXkjl0nfcwKQy5EWUhy)(AvTXr620lQwZ6WTtNaBnL1OT83oeJoBigTyE5)tuFbBLuYcN18nv)cZLcWM2mYMmqgB6DiyOWKNozdJAux8scXnRhJRUjJn2Ukv2VkTDdRCqDSsEjioIUE0c1HvMQLwxzS5vCB)wc9yAJvloULn5q2(f8u2EqfNDS66)QoAn6i4EUBF5tTI)K0aZNQoy2oF5ulHYBRFS5CTAclFs6U5JM3AJIgvDhrFgAj6Q6j6JUPOBPUIMjTnLyAfhzgRYJbHTAQL1xa3cQWdRtQl1k1w2l1hrZuF67M6wODQzAe1eSl7lvwn8Tzoz29ksu71AMq0ubatdOO(Uf(wvewikAPgXgfvV00ovmDKdR)uRzyviJIQQ6q7PSoti7V8pt)REtOT6nH6JRyN)No3plzf9lQyDOstRlAYjx7FRQqazQ(kTWcSMIMxzD1k0()Cpa5dAAd8b00bUnXuVCxWwut1SdR3ObQhkpwl42eJ)AiOdVHCpMoYvxl5Mf3ssr2a9w5ymhu2YnlcKTwfzFAi0tFnn9OAOsLpefzUdPNy3givZ)WruGYT9lvrl(PQOjI78pKe1t1A(Yv0IF6kAINk)JmrTuS6xYIw4tzHUf7msLsFqioMqBCIr7x2I2(tBrtwG1i7D(duIFQl09TUG7px(njPXTwoD9ZqraoG(U(aRmwtjV8sQ9nCTuROK3TEPu)lZPtWx0G2vwyh0L9mof1cndxkh4iZ2QnuAE0FCdAd(Hfsg2N5gCN))e5wpFV9Z6(JI)0WZE80)3]]
+    20261130002,
+    [[Hekili:T3r7YTTnYNf)hfPj5KLKJstZe5zsAAVMBAtVjU30)jkkjijEMIKhjL15B8ON9Bxaqsqqakqksz70o3CTwKal2VWUlwID70Ht)9P3S0oMm9lJgm6ndhE1Gbdgn9M47ditVjWEXT2RH)WZEl8p)PDH3Fyw39(7JC2g1FH)2E4yU313EjcN57CCJ)S305kbzuazX0B(Jp81V(5F7RVBfaRP3SXz5scBcKOfkxH3Dyw8gYHz8ND5k)qYDKWdZwswzVZn(WSp8p)LdZGhFygF67CUexSOl3Bhg64hE5YGOlTdCHjddOp8x9)3r(E9Efa6qBVixazxc)TpUuorhMzVCPV3lG)4wY9r9pm7t2X2Vtbk09x)8VdaztCCq07U8Y1oXB2nhX6lLgApaMaMApFWQbdiVE1I3Efa2FW33DP)EViCTxV2fOsGHqIGL6te74nhM9horBGf4RKf36sII8G)pSQ2UraQoNSXXdqBNy4zOK6WSisCSJ3Ayg(RwbJ4(uUesR3SNqcGxd)vCOZTeKqraqzVH2lCa4cq)JU((lz8sysFKegrcVLb1FCxi5wB8pC35rqg0V4SEtCpGw(nVdZCbs1LUab7CDJWzBhhJK1nX2ElG)D0UGa)qeH)nGRe4Vh5IuK4ReVLay(xrWOOyaijcJaE2(nekOTd9qHeDW)b8o39mQ3lfhryLSqSzrPSO9oXlaEzqibg1Diz)vqPgwSF12Xl2gHWn78wIt)dHBr9iF4rZ9JIirCkZ3daKF4shpBudJ4r2ImNvoEGacwnhuy9J)xYIDXWaTHLiYhbc(xoarGkv7ISNJ8cC92sCjeoSJ93TEdU4X2HRjXiBlY(oIa8O62ZjU(7pmB0Gu0)dZ9XH9g(tG59F2r2bp5haU1DjZlEVpdHDqkpDXrY5WSFMe67SirHGpdGyrOZb3skhefQuOcWi03FlFO20DqoujZnU2BrO(kg)ZMPuc)633W5U)GRDaGcR4cgg9cWfgwexpociY(zk8OslS2uUhjzmBi2Ui)oEdir3aBHylyM4HQ91NRhfcSgUAJGEYxPpDHnY)dDwVgF2Fh2Rc78cD8OdHPcLUIuwakhXDSaWbBxeCP)OnQbqH))C3wG3ISgxQS6ZEXKWWDbXrmscexi65et2MS37teqHda()JTVCJ)U4S5)jYkIxKdW07d2zd9x54cwHTxe747f1h0NblnZTJNmNUlZkIQ7)kGtzbB)TwVy5KHVYz1e0ONfmAKTWh0H)rbO8YjxUydkrkca(YmOd3EQ1kK0t)fS6Ge0IjotFkdywG911Awo7DX(8jBWAciEymF4QH38eXRfkZrGeB7s8I77SfyE3rwALFe9jE4oYLDUihDPb4j6sfr1U5NFp1mgnGLl6qbpcRlMVB1Q(IpT)Ua1tnKVhXIU9mIoBdeqAe92GUb7fwUorXVc94pbgHfvRzlAPjzINI(2zrlRz0TaOWS0efdwelcf2l7FRhypOd)hblIF)eUx4O(ct3I93jJlKyVK6nqAXGPzf4JpPURxgemyjJO2WSMdMWWviHDeCxGLtITRh6AhUncEgrM3NxIWyQxpOd739rFIoEJ7Cb)3GQCeeCZ4oljuD8f2riwdQ3Yp5UrGObxVaCzCIVpdz6jI9buZTpdr8mZqLVfIsFk2bPxTCPtuGR99w0GfktrKz3suL6HlKuu6LYzmwlTKLVGEzTXGahs4ceCB837kTKJgNY9cjXaCIfNjinC26ahnbNnZKB(PpSW07q)HlY4c2fgTdcmqaGeweAIQGLz0YynTKP7br9o)ElE0BVFYWo8v0kyJDePdvbhieW4fASTZfyqRPGZjYI(74WDeQTDqZKdQjdROXYRpUXYiAuEw2yi04etf)IV4IjVWdyMVWiJ8gZVKi4U89LIlC)ieYVF8dkrRjVyl)SaVOJQjhsW3dsGRYTrw2fSK20GbnUMbx3KVS4rGGaffDUQ0p(ILwX0WAHGzp6GLLJDlxqkRy1RtxPaIYIVcTpZOinbj1rAQp09imKE96vnkcyERWJnONYe1fkqChFXaEn)S0kIn8HUnQ2qk0wUleny(GAdhxpeythjAqGEwI5Ca0P4mNv4r7Ts18PBkYgsFCjXz(qUXDD3f8KAOASVSRoOC5iefL1CEYXUuU7hZktE1jE2FSehrhLmuXrCCwQYrZzQkFhLT(CJVgXZtf4PHMMQI(KYVT86HTnbQNEmGCMNLnRM2DG4YCNZIyF05Woy)7k)f7Iy8QMC90hyIiM4NKAV2cnYXDl5SOT0Y3jDFEkLATNyFh8OomeRVCe(8tT19IsF)dSd)l)UDb9y(9fwoQJ)o0SySXbociDK0SAaUI26eNTuPtIVgId9wsq81tkmWf(r5vH3NKV1tJv(wzw5BzuGR)1VzWteDzWyIACAbn9Nk1Wg144gvCZwr(C1JyBO5WLBS8mHFDvGGGvGhsu6yVHRXL)zqmY0SU1lLCsuaZriuLWxsxg(Z5PVxdxOyY)AucMUZCTFiXAjl)W9xs3qZZWyU3WtR4dgM9ro98(rJl62qrchB)ZyOHwtWt4q25JAmld2z5XSAie9JFbHfMKUBHd0X(lA2daQMekNZfkQDr(JfNJahoqMcHNq1ROiR1E40ZBadCUKeqxKIORYzXGy1stutUYmEskHPiTtHeGEBllkAJSGHxjhjdJP2BzYXGb0SO4dFCbb2JDMAs8up6PJForejM9j6al62bNgcOqXsRJwUatCX57Nz6I2oXwRGjI5NMjYx546YTFM62i30rVgqSps6Y23z74spzsHxXuZRa0z(KwJhZN5qkFgiklE0tIXASKfv(ARWqljGZ82GZDEox7TnoTFXwFAa3AfC4QQwGL61o1ZmDSH2E3oz0dDrtnBSrvJaczjGkPpi5a5tYpK)2G(xLxj4pzHKP1Zi(4spNE9sdyrBmgLgWcNwlxwQlEwonFwyuJoa2XLLHcwI(s2tjAai3gQCVa3n1Toe)rZbQGRU8(GAgM)rx)CAanYsQsExLJM1TGEyQEoe095IVOZzFL(O9fZNuRH81WGwxjon4j6cfXbHm(xpO3daJVBYUMmIkVjQuTj2JPts7CstuQ4RsTARyAaf0lZDO0ALbUSxidSS3GGQxpHtNQiVRnNWX4yoeu0kkCuLXAmMAC7KSKlLlrJVM)bBfd5on(au8oCGaFvLjXmrvUxMMDCvSp9j1QRHz1Qt6YM98KLKsjzEbWpc99jV0SexlFaPUD1Za6eesUR)W8Vc0UlHN155MaefHNxu(STLRGOUcuLefiXZpp4)XZTq36erZfD7wsavk3HjYagNLKPV7k972vUjgGvpy)tfKdvx7QNmB3GVQ6PEn9kjvGuPu(VvyEpGuKp5BbMYB)EW1B(VfjCQhnSg(JtmZYbXlbMrQf2KHq)Qb6MP8tzYRoBD86kF8QxbeO4V7D9G(JR)zwRLqRy2K)wmwfZsqDVsoiuIfGK0((TixQ4nYn1hhSni3XcR0nG64xsgnM(1YTuE1L437Pu8SFUl17eD3g36y9xn6M8uTxi8mS5L07OhjCbebxzOufnbCeelDjLXTSRYZekV2cZ9Hc8s1f7iBch)ADOyS8l1HI3qVshQWXmZwyQnmeltNGbyzXXMGLfFtzyjHvfrMHHSbFCStACCmt6PLIvyjnfz5IWxLUxnUCpIG0akq1OtOdvVJD5EQh5CeQjlYiHlve3tEXBBe9ckKJQgowIJC9WVFSuqhtUAGi2N7k4jBjTedBpAx3W(QUwHfV9KFd6rS0BiRQdXC2ejcx01jyDxcSHBTcSJ3SWoe(z(nckNgnCBaDWiqJSMJXPgV50ThmAG0((RgoqdIBkgC23cFLmraBHfZtyXt8vALcjMzQh3tnQEjsiBaBt(7tnJive5sN3ZSuHvui(sn3kWgpdz)LIu5ksuvPNB8iJaU4MLwWZI5Q0nh3vltSrPWP3aqpcisP(1a(HtJW26GOFE43FH2Zi4jhy6htkizPXDZIqh4yvo2yRD48e8MjK70y4)DJG3wveKGFk8LPeOIikaO9Lrgo9IE1f5s1iIcvHuGi0vndcv)amoLimufIbtQXBLfvrILZaQiXPOgLRIOKLldraYUNgNq1lxfbNqb7vkoaewAP6HW)1gcFH6fve(MvbYLxXZiAmUcOHtADJwDmX5y1cnImVrN1SSAJwCLfnpLvQXpTQ1yKS(onKfROIFosrV1qTg5mawCBVyDvJq(7LGCURyDUDdC9O82TZvdZLueZMTFdWNHdoocvq3UnWjHnFiAjB1npA9LrJfuZels7csaEXvtbQSjxjGouaOfRFBDqUyzBtxlz7RPo2zFvkv7kkZmUX6(jt)y3s4tOEUP0NP23l1)HMs9MUaYwUpwOFprRb8tUiWPmdzphYAUdgKXGK(kWTMMMQ6dNIS68hiFvjzX9BXA4BIXjJar2eSQGfFeksCJc83mkoNImsYY(gogjxA1JxdKijXY0OtL9liAXxML0OQvfQW3QxIVgs7zFedkfR7SMzLqEoUGP1SERw06p949u7vJK90kBBcpMwvoaO51ZE7xq7pv55MEIo5AExuoK3mIQQDVHPE90AzKQCWhPXJN9TOAl3E01xo2K2zP0hlxgflEtVH4sXCdIcBejLJzODqYmujnZHs4HC4aTdE0Evk)zPu5nUw5fyUgMkkugihnvYit)ERnJyP0QUNIi6JXP(RQX7CYvx7MSh6k9rb1OO7XQb)uSAuj5jKoDkwlhjtlH16kdm11bwdxiyvK7KdOuMKUquYFZeBnMh1OsfRY)AuM)usvoYavNE88sMPF6jmro6)Mb87vmLi05ZVyj0xFI5zrZbGYn0LDKw3GoD1LdTOo5hTjrk1nuakQEMI(qBOA1VNciEQjuEMAKdjlDo0FQKEXKyGgrD7F1JSBFt81)AzF9jtrSS8Bgm)jEJlOD6CbuE8j)XuRpt3y1LtVPg0eD1ak7sxmkyteO14kTw7oO297akVqoiMwI6FudQTwrY(ADrgPmwa8LnsFsWGcNNj40NSeJBicgMq3cGHU(A)Q757Sc5tXDYgC7IxzUtSfly0xqaXBDFgffU4BMMVGXywLYMqZGmQuVO4sjF0KcQ6PBkpLwXGrCjd2hNDE9X6ZYWfgyBZKGBgR7JBOjJPThVHInY(1ew4Q1whkVVoOTOhkTQhA6YEOw19qw2noHcn3aXHrQQfC5mwVZ4MVk8pLohGb3V5QCH3FeVX71kVVJLdnqEJMA2MMRd)5UJr02c(wPNr0wnncZ2lNOjumJbJ1hgwvi5wPHsCY0wtKpQYBcfpUDHIYAdfNCFOOHAefubHUywl5ojzuioiSn(szMM24Cs3618kk09kmS9vCc9VI2Vbw0aDWcQero27IBZkkg(2mCnZ(WmYT3cKj(gDPDmXwJ8x04BvwyodSf69fuwvvRgONsnfJP06kj9)o4n9VQSKMQYsoUvhZ2DQyZPPvpIAxogBivxgQ0zcq5)LBebul6(vxoFknHC564kSDakVWP1Os)(w1m4zTHhyuG3jgUeKKvW4vrJm1ko7QzcYulGPTJh14xvJE6iyPuZ)zAs9HMCjKRaxnRz9KdZnT7a1GThOQWUZAEphhRv0TGAW2fuv8tXASphfJL7Eqnq7dsL3oTyPqt4jV2CnUA1Q7MqnD7eQkEy1sEN)khgBVqQ6VqS9Zf)guk2wl6g7Xn9b1OfjuZ0Tvv07pfjO9yFie1S76LF2)st7OAANRwwsZYMmd6I7NAWOdt1TtxlPRqTbPD(Kz0NC3lPjivQ5F4qTBWdQ8ZKBDCDomR7p5hI9YdM3HP))]]
 )
 spec:RegisterPack(
     "Arms (wowsims.com)",
-    20261128000,
-    [[Hekili:T31wZTTnw4Fl(HvrAIJS8fLMMnYZKUP72StVnXDM(MOPfHSWAkswEXQUJg)BFphaEbaeGeKsYXj7(qDLibbox(oxWH4Om)05)28R8CtjZ)5ZMC2Rp90ZEZKjtMFv6drK5xf5U4o3BHpe4Ug(77JxN841d3eUjHUoz8IW1JWX8GFORhop3Kr9t)yW8B0oLjrKfZV63F)N(0h)Lp9wxyUMF1kQNhH)aKKfAxH3(41PRipED(1ozzym5Es8Jx7rw6M5N(41V)x)XhVgUm8j(JNrpbxSKt24ghtdJpXlk5e3iF4pWagdFA8)jjmy0XWuh7gK4deRh85qCPOWm465fg8c4d3rEiz8Jx)b3u33QHeg(tF83GjzvAAuYBp5KBPPRYUbP6tug6iyobk19MjlNmHCXYfV5CyA)hHH(EHBcsW1(2B9bUeeiKeyP(aXnD1Jx)70KvWc8jYI78jjjbW)bRQRFcqQ3qwrdaYMMcxd1upEDcjnLgCl8eHlxcJ4HsPeYRxTHqIGBdFknMEhbzuCcyI3y3fuyEHz)78ddHR(pZIFaEOVJeNqIVJpRFFwm5ox8d(zbeua9J0BxLoc4LFj2Jg4gdRyywQxiQnytUxwWTKWGhVMeqwtX18wcijiUX(uue(jcok2q9zChOIWhojf4iyvHP(FrDdsli2pe7EByaChyIO3de(vrWCjWv5cep31aYfKbHbzOk8xYstazlYOuVKYv8EI)RE9eCy4AVe5MeG)YcsD9jbmyXv(URr8LVpOtHh8XRx7sdE1k2mKSHtJFCDuC49vdpMSg(kQyxHk(u6Agjgt(JmkCpyQHh63qb)VVIg7VHPjbEoybbNu3iqogWunjWfIY8rvtaHGK(YWSy8lUXOcoxUEm(PWSBxHlskqGiT8jMiGzAuUmhNZ7izTomb(7PtlgPp770GCmbshJzpkcnzclgxGZhtuX)gxFJuad6eZxu37HRHt5guMFlzmQRD9CVHbZjU(i(EDgUG3q4KJpXf)6RN(3(7mlbW1q1qrQcSSUjFGmHlfrs(0BPWKoUalLChncnDdallyU9bH2RORxdawGTCJb4xH6)gaILuyRetjl9b5P7Yucd8ctF(tftsyoAqs4xV)7rrcfjPpqwscsOmsHeGCgkDZqn2ha9FSRp9V4iZvGqId6FGRylnsyQwyg)b31jPCCCchOfeg8koSewtqoKT2niKHDr6ynbymuYgGs7nRiCLgdqWyGV)pjlYslgcScV)wavGYxabVcu0mLAKV7dK4JLwF4(3ttaz6dic5EUsokkmaM5Cjxe6wLMs)lyk(PWyWyPY8dDJgt8YqKmnauzSjavJCtfg3Kblpn9bb7QhyO6pIeFCwuL9UGmM7KmHPPHLK6Msrzj3Dy5ev6vDmeCkoCjWNZVYDbo2KXrXeoiA2Iviw4yqB5aaaNBx4n70JPlNLF7jdYdE4SKs89k)MBk6yYHdKkVkFYC4AJ)DTf7LZoXnlnm)HTynbpbXP5dx)8Dd3Vmj2bnUWjH7XAmn3tKJ8igNdq1pBlC99D43WXNMKEmgWFgmcheF6K7yspHuyZxNTgIHBDkhGtI7sYi9ssdZnmgF45qZhCcp6MSLlhlE1Xzr9IJqVZLp4tawy)GaGzH7omjfSgRpl8BoM56Bq(xIwK(Uz5jgKmw4XDY9SQm5WWCIcXR035VAg0SejRqrOZnUqInLqKO7jfsrUG4YjgeY8)34nG)xAW0bhL)9qE09Pd8imiYciqc6Tjls9k3FgiKX1l3f2do0cxoJ2wSMr3hvDzrQpkBn449lqc3mSXJMGbba3fG7ZzNpHzNjPOnXPAuRBaRoLz8SP4mAuAn8i(Km2h4tMJgp(YULBSlC5SOrIlz1DAMJSC9f4ajcq86kuW90fPHXp4eNbG5LHlYs4MjSflmIe4Sjmg8x0c0y4rsUx2oSfSYO2jczrW30SiyFrvdosHXT21Im5ErhWGdgYsl9DVEYwLfxsifxLVG6InTrnwBMTgm2zjQm2Rm3LbiPauFEY6xo7Soc83jCQfrEUS9ipEcP0wfsUJyDj55PtufOWvQl7oIWtL1jALBcPWVyDYzmM1NeMRiN2gH)9tfFeMAE5GPqAo43Z)6Iyy77WELDWYOm7ffPU)IbA5KsYSzgq0hVLbvY)opjE9lxfWkc2p(cuyUkCtb0k)rKVf(ys4R1SDa4KW2aq)ivXPtFQBl8CqQ(oC7BTo4KSapiXxwTeykFjZVzNoyyL7nbI8OHYj6XWma2cShWSg1R0hziL2E4bDu7CgigYlvJOGwFU0mJw30voBO5zBX21UtmbRGrY7MLBivmKXEzXmFKBLg3LdxKVLkDJ9LdnnlNC2itYgzFZvf3IrKdlZMmVkAoIdzqT7Y3DIJh(xWrPoEuCcANl1o6C(u79yCQfSAsEf4YnvsQ7nwjoHeqLJIk(gV(pcrumS(TNSGjCupaWIRvX20yAN6CQnBPQ0hnZqeldZAIdFEB0)tJqe92(wWChgZCKQxar6j)rgbfumRCjzNdSx14OWnK4J5XMbhclPXjPGGCfazv20DDZhjUxjAAP7)QYfWhEEea(oUvVNugjseB(JvAljFZsRYjG4Kn1L8gOED9Ea34J2RxyLc8zXNhWQRHF4LZMwrmLpNkHuDdrI4TTGshcGfEuG7OraPe4T9OgLVBnWvJQHtyu)kkS5z(JZkrIpDnn9LNofh(q9g(vy2rBlkBW2CIKNdiFcnbyh92k8KGlGHhe0T(LQjKJujEeqBheYtfyVJUPoYK1YabylG74(Z2uusEoiPB0fcmB2qV2woemzlxAvRKQBWOjadvAKD2uvUWi7cRuT4w6y5djkxuCwUSDwJ2MIsAM7JgX2W7x0VWpVr1c4nkwa1ID2cp88k4zdfFUhvmOaR)UzNoDGMAxRlRvh2Baukz8QBbpJqyYI5k3MRkFZQ7igLBT7FYdfwDB2oVukSba94UwpRZG7wK1dgQiG22ZThPeb1Wg6XBvBhWj5VDxnBUC)WI5xqzh73IVY5xSv)n9kEf0VqoroF31sr3KmTYv653chlRYUVt7yb1VgxddpkFJ8dvFvpSPl)f8SDicHW3oTdi8iEGqO8cfWRzYd5vtgFU5nWSR2OwKGldf)vvUTLtadvlvmf2vkhS4WyQ9Y4TNo5)nZov1LwnE8aHtRTUgrt2N1QDQ8NkoSYdLboZgpwxoZSlRwD0mCYlz(A(6X5w94t9bNutCu6f41t3UJXOoqCEBUMAjpYJ0kjgC0t02A47q5RnFNDClKTKPFpWXhzQModL84SDyTOJ6CvEPQNYrpR3yP1BC6ZZo9Y1aiLQ4(VplxR(hwWoKEkOoXWRkgYNwL5Zft6WgJnv37DL(xrIdPlk8RBKn2ZV5y1TuzoWSAYUYIZzcIZxpTh8LAocLZ23YEPTMdr)5RuDpzLeZ2Y89CZBvdvlPOYhG2TpNAVxw)S6XIVAoTYsXR8nltIZCsMDul)UZgvgUrrhpqRowMaQUtEaiPiFSJDqPch2XwpS0kkhvBhDIUB)mO(MqLYDv5LKln97CHvKNn7kv0a1cfzV7V80he5PXjiLpBsp0j7DnGooyOqaVTdvp8uBv3sy5OpxgMLUIZZl8DJKsdbrLyNa4ioI(5DwxYfnRDY1hIlT6XsYe(RleMEHEDVNnsSgXoVBAppsiLS5yLZq9Sw22KHTf1MlVVg3mJoHiESTnEAT7Zgw0J5kUQXJ1Ff1a4y2bUDbjkTjsQRvGSzcRCjvPTQJh0mweCNLyBCvNU0DizQEG2pImAgB(bKrZDyhpgD0yvAD4zCZsQS8bSGkRp2cQS(DAIkj8gFZokKp42PoLXLtzkxTrQc7cVeWyeMFDyVdWbPsCjTGd1n6c(u394hKQ(XU7i3wLRKWb8s8a2kDd0evMRpDQIe7Yt)2PBvKHqOBbUtmGtTJSytbLEUF6fhlCynNH9)k4t4oNi30vlCJHVkR90(ySTRaKdwixGsX4tPRo8G8ZMOaMp)0jgymBPWDKa3)4YZvzsaxYo7EZVc0njWIP0524PpnbBWBbUh(6pZAE88T9p)7MFLaVJ3mVP7GHuhbmpfwdlF86szGsIPqeqQ78RoaiaDqaKGpF)qW7i92aGyxqe6GeatNITMpRfY7IgNN4KixVZTsxxqmcn8qJ0aizlB1HUOGf6MkX53U2JtU97WL9IoSS0YEOP7RmvTX8WfFQYIxSycnQNe61105QrVQST6eSB99M(gFdzRxBGT4DW3xIC03OWrs9XeGDNiYu219u2HWH1(nnV2NnTgUb7djrcYOq2CFqPTrOqQ5BBrsmTBlC9oQsFlvzwAvrIi5D6ef6tHySVBPuZbZIKWQikXZ6)8Ryf3cjAKavDJRia)MPTol2iG3B8uTglKXeQbduyIl6H9GWzdS2Hd0A3YiTPgirL2eeWcTMOviL2C)yWP1o1rIDULenyaHIgBd21ymCdTRiBbmfqREddAL82IGahI(yKXkMcIv2cFwzh2peZbRbhzCMAWSg5mn71TnEk)79VZhBO1hzmGAeXcgqQ(Y7gtWwh1yDLzyR0DG8DP5W)H6sCFAyAZneqAXZGgJ0IqaJSKZflxcJ1vd1vxHirBwUmv1LITiQHIQC5u0uKsjCABxyEWBdtgXRgRQkWu1Ui3N7F1((Z8PPbnzcbBJkP2bNMTL017MD(qSW81CMAeTwWW9X(Q1e(q6qnCKX6Fi(Aw0rUw9gMz(yK65tgrykYHrhVT9MZ04VZgj2(03gYxQbuWZCq4MC)nss0Q(bTfZsjgTJNn((E44T60XB4LpUF78Z2A9tazKsIQkKPkAwu0w7TR22Rx1(3VANFbRAFdRvVI1o9ownzZwuRTI7QhXThTaeD0aHAfB9dMYGNLFrZHi7swU)sy0UAwtILlUjWlh072ZMp1oovJmv0l75QjRz0lRITzVD0A7XztBZqYizBllCtK8(9079u0rR2Ew(2RgSO42u6MLKsVHcg1WMssu7s2hfP1Pkz9XJ2IJWexCQM7xRzu06HX55rkfNRM3O53xv(z90QYj0qnYARbAzuLPIAO0rT6WWw2zT9V1AzeOAgM90wQfLu9UR9jQ9AfL4ODBEWNZy8UPYAO0NthoHs(f03RtT3StmMWuntWJPU2Cb0DaL3Pw1122z7W3pB26S4c10oAy)hCCZxMB9yOMgZThDM7)FZd2V5H6WLE2URwHLf9NT77K4cZ1pSt9h8NPge2ojM54bxykvZ6Us7qlf)u1tXFb6f2uE2ne)Tx4U6YkXooULwoU9WW7D5IT1N1yPhBBpjpj9JCxBi5VwcuKYEL3wQbBQgbTSXR(yjyBllVx7z5pxLo4ctB(s7(4TEBUp1Bz)ctVeGCvMit0RED2A)sQ7xsaRQ4yOT(BUZVBO(r0vH3nF4nzDUnJ9mxh1985trDVUMZEOl99SnCRuhbIm9uZVT8dFtrVV0H15QVSQrRT1K(5KZ1P2E8K1wVT(1b2S11usJfb7upRtT0A2pT9M9tyZzZewQzswjw6BJyBHnRMoXUFwXgpT2IN7LdwX5KNn7Qp5HPNUzcd1KzQZ27pfxRnWTMo4UXw4UF6Ftj(i2N1AtHdTc6DZGBrEz9QBWzSKXso3cKUtKSEDB9aapX9joVgvL)7w18)3RfBQN2HAGr18Q0)VRzS0vnm3nEu(uAqFgK0szG244Dm4TPnKzk2T2)jqdNitEgSJ5XwzNdgLm70GhBZ885wFRAHJGkZqbHXozk2RkrCymul)Pcqp915xbtZuPYpmbCbRWPLTds1QFibKOCB)Llyp(txqxe3v)Wc0ovR5xYG94pLb682AIQ5)Od0kfR(lBWE4N2aD(TnsLc)aaiJMpahjz9)shSV)PoOlHBmY(7i3FaAOy8N(aD)2hO4OnpKBxCkyQ((7VF4C(kPO7CzDkltTvyi6FGCh1N(41d)N5)Bso72Z)Vp]]
+    20261130001,
+    [[Hekili:T3XAZTTnYFl(dNS0ehzjBR00CrEM0l9UMB6RjUZ0VjAAjilCMIKLpSQ7OX)2VDb4daqasqkjhhF3hQRij4I99UyjwKzJN9BZUAHBcz2pF2OZEZ4XNpA0OXZUk5HqYSRcDNFN7TWp8Dxd)9drRJF86(Bc2etxhpCEW6b4yEWlWDbcNBsPEjFYF2nAbzCiz(SR(9p85p)PF5ZVZfG1SRwrxSGWFbs8CTZW7E86KvKhVo7ENUmiICpj6XRxqw6M6L841F4x)XhVgUn8l(RNspfNS4t34gfrdIoDry8PUHEWFGbme(1W)tCG)Gtaqh56h7bi7c43b4urbi4UyrG)XWpUJ8q8WhV(JUjUVtdk0)N(0Vbazvssy87o90BPjRsVbX6tvg6aaMaM6EZOLJgrUy583Eoa2)rqG3IGn(X4CF7TEavcmesmmvFK4MS6XR)DA8kyc(mz(DEK4yF4)Gz11lgq1BiRO(aAttG7HsQhVoMKKq9VfEJGLlHr8qbxcP1R2qiHWJHFLerVJGekcag7nYDofGla9VZliaU7)mn6b4L(osumj6oou)(0iYDU4p8s9jid6hP3Ukzaql)s0cQVBemJbPjlcqPbd4ls9VLe4)41eFYAkoN3saobXnYJISWptWrXgQhJ6are(YXjafbZka6)f11pjhz)yK7Tb(WtaarVhq8RcbyjqvzmKfURbnxGhe4NIIWFjnjg4TiHsxexmJ3t8E9BgHddN7Li1ed0xQFIRhXNPwCLN7Au)YZdKPWl(41RDP(VEfdcXB444NwhgfCF5WJiRHlrb7kuWNqxZqXiYFKsHNbGgEPFdz8)(kAK3gMKeOz)5eeOUHaF0NjAIHBeM6HIgFcbr9LbPr4fUrOaoJVEc(RG0BxHtscGGiU8zglGzAumnNKr7iAToig(74j5J0JDn1ptNaXJHSxfvnzmlgvGWJXQ4xXL3igWuDI4tQ79W9qqUb553sgIYA3fU3WuZjUEO(96uCcVHWrhpIlE5BM83(7mlbW1q5qrScSSUjBGmMlf1K8O3sbGomxxk(oAiA66dwwaS9aM2RPRxdkSaz5gbQF5I)BavS4CBLikzPhWpDxMqykVa4ZERismZrdIc)69FpYsOik9rYsIFmLHkeFKYqUBkkX(ii)JC9O)fxZCfWK4k9pWfSfgjmrlaXFWDDCcxpoMRO5h4)AUAjmNaFiDTRFat3fXJ1eGWqoRpYT3SIWfAmfcgb89)jzEAs(qGz4d3cAfi)f0GxbcAMqn0Z9bs0jsZp887PXap9bud5EUqommWhGCgNleDRstO)faIFkicmwkn)q3OrKfPOMm1hezmaGIrUPcJAsHPNM8GGD1dmT6pHiFuAyP9UapM7KmMjPHPK6MqrEj3DybGk8QoecoffSeOZzx5ohhB8WWicxjA68vOUWjG0YbuaCUD(IPJpHUCA2Jh1ll4HZskXBrXvUjOJjhUIuXD5aZHln(3vMSxn9u30KGSx2I5e8eeLKnC9W7gUFzsKdACHaH7XAinZtKJ8igMPGQhAZD98C4pWXJgNCcgWFkmchu)0jZXKEej3MVkz1hd36umaNy3LKb65KgGnmgp49qZheGhDt6YLdfV7W0WorrO35Ix8jqxy)ObaqH7omobSgRcf(dhYC91l7IW5jVFAwIbXdfEDNmpRkahgMtyaENUc)siOzkIxHSqNBCHeBkurcVNKZf5mIlhzGjZ)Fd3a(FP(t6Du21b8O7t6TGWurMdbsqVnPHQ35(ZaMmoFzUWEWHM7YzW285m8(WYBlI9HPRbhVFfI4MvBwqJXGaG7cW950ZhXSZKe0MOunI1nGvNcepBccrJCR(hXbYqpGozoAwWN2TCJDHBNgoqCklFs9uKLZVafiHaI3xbdUNopji6bNOuqzEzW80yUzcBYccj(oBcIa)fnOA0)ij3lB73GUYGMrczwW3uplyFHv9osHWT21Im6Erl0b71NLw67FZOTktUetkQmFb1jBsTsSMmBnySZsuz4IICx6HOcG9zjRF50ZAPI)oPNArKNlBoYZcHuAldj3sDDj(54rQmu4ov5Dhr4PY6eUYnMK7xSk6meZ6tsNlpN2Av)7Mi(im18IbtH0CWRZUCEeS8DyTYoyzuMECEQ7h3tlLuGM1taI(4TmOs218K41pDLkwHW6XNJmZvbBYvTYEf5hHVMK(1A2kaCIzlaOBOQi40N628foiwFhU8TghCCQ)ciXxwTeyrRlsqr8jhn9yyrwKJvSoNogm3kD)jqeh1xorqMofO7b2lywL6vkgyiL3o4HDq7OCNiYsyTRRmZbMEmwldSCbAycnpzGmjRUrIsD9j2Z8G4MSYzdndJyLqaWrefIF)0mR68HmCrAeZH9wPXDz)5zRVt3yFvFtq50ZgysqihOOSsBmKSKVLvsphXH0RYt5lvYzb(xqnshnkcGMPsTJoJo1(mgLAbPgNvoWm724QHgucAnw0QGRYMFfVyucH3mm)nN5Ij9OoyTiox5RzKjDQsP2S(UIagmRESMqRjoC4wRZWAvr07OXcI7W4tbX65qAhK)iLGmkMvUeVZbw4CuyWgs0j8efahclPrXjaJCfOYQubGQMpsuVsO9IyrL1UGp8SWr8L)R(mP0JKq2SxRWws(HfwLJa2jd0f0giEDx8aUkmT3p3kfOZ8F3JvKfVGlNoPezkEpveP8bIiX7AqlTpOSWd5Chneqf)fBpQw(7wdu1Gk6jmSFffwjp)1z1RXJUMM8QXtWH3xVHFPo7GT51WyBgsYtiLdqtkSdExP(KGlG(heTB9tvDAos1BsqB7GGEQk27OBQJmzT0tqTf074(Z2K)9b4kjTdVqfZ6n0vcLGbiky8ftTQvs5dy4eOdvyKD2evQWi5IjZPkz0rYhsTCr2zX02AjAtckji3fjITH3VOBHFERQfWBvSaQe7SbA45vWZAQeEhkFrUU(7NoEspnfsxxwRoSphPuY4LpcEhHWK5WkZMRmFZYNigLBT7FYdfw(y2YavQYcO6XDTEwRvUBGx3RVcdABhxlMseudvxaFuLLJhN9PM1Ss39djMDdLYhCl(9VpER(hUi)7HFSCICEURLIUjzALj0ZEeowwzMFV2XcIFnUg6Fuwvf6R(DNyGl7RnTTpQcHFQChG5rwamHIBKREnvEiVE0WZnVaMD1g1IeCzAXVOYTTaamTAPk7WUtXGfhgtSxeVD8O)3m7uvxAvOXdKEAL51O2K9zTANi)PIcl9qzGYSXJ1Ltn7YQrhn9h9kMVMxoo3QgFQl6jvyhfEbEZKT7ymQdeL3KRPgYJ8iTCIEh9eTSg(kuEP57SLlHSHm97GE8rMQPtFjpoB7xj6OoxLxQ6PCWZ6fwA9cN(YSsVmjaIPkU)7Y01O)H5SDmOIwNy4vfd5XLz(CXOwSWyt19ExX)vKOa68C)6gjJ98NXwDjvMdmRMSRm7CQa78nt6aDPMJqb0(w2xq2Ci6VCLQ7jRKy2wMVNBERQPAj5v(aKUDzle(QQBCqw8vZPvwWELFyrsCMtYSLs53F2GIWnkY4EALXYiq5tYcajf5JThike4Wk26GLwE5OAAFC0E7NEvxeQuURkFX(6)G9st(ox2fzOzxHK6Pwgj7DoMLCHiHnmgX8PJ6GeBVlF0rb9fchUTV6(8AR6cglg95YkHjR408Cp3qjHC(UqWrCeDZ3TUupQx6KjpeNA1Dqv30oBdARxKu1ZBTKIrnR3pPJ7DLcMWqLnd(0gwYLHLu1K7YxIleshte3)5g325DzXo615YVRX(tOeBaTC2ohEojmPouQTvVSEeRykvXTYTw0uw0FNLy)OvfV0TbBkFHM3EnAgB2MRrZtyBTgD4yzkHGIQTyzXlybwwDS5yz1Nuhws4DWNDyiFWnJDkJldZuUBTyf2oHXGXiaFD6EhGnHL4uAbfQB050PUNX3ewDJC3rQTmplHnhM4ofw6bOjQmvpEIch7YXF7KTk8qiWUa1jTLcvJvwxqPN7BZYH62oLv3DPVqxDHojN46lE(l(e20WtX(WgCPFNtOBYQ5UrWLYgFAFn2kvb0bRHpGPy6fjRo8(OoBKIVOZhpYaHzlgUJi4(3TY5Qej4wHTTnNDfiBIHjt5eea34XX4bnGa1dx(ZSdXGSk(m77MDLaTJpmR5pHHuvdywcmhw(6v5YaMerHeyOUZU6aObOtfar4Z3pi8oIV1OqSlAe6ujaIoz2v68fRt8Nt(IJxMWR1D9tR)6x(oSTXJnxaNDwv0gtA(cBeLU7Cp72gxccDwvT4aOeu0tvTXcwOTnfHVD9HRCF(It7fTyAPfnRx7NzQAhaJt(etMPLDeSKvQRP9mNErzdkz7yd2QVdBrY6ngilERc)1if9nkuKudtc6UJejk7Att70WH5(T1p3NnPIEd2WJIiKrMCFJnCP2oUeXMVTboXK2nXvBDt99UPzUvjkIO34rk4NcYyFBz2bF2LiLyF8m7kwPPrKgrqv34kmWVzsJqXgg8EJMQ0bZmIqnyGcrCrhShe23Vv24Vw7wgXn1ajQ4MadwOhOTstPj3pgCATtT(CR79zdgqiRX2GD1gd3qFrZMatb0Q2zYwXVTiiWHOHPzKIPGyf9kSv2HDtJ5G1j1mktnywTuMMCJBIMYUU7TyDn9ynJauJiMtasl)y3ic28OgRRidBLo)LVmCh(jcO4cXX0Mnhq6RIoW2IqedSKZiT4tK1OgkSjwtTTMDhqIIvmJiJAiTQApsmklNUYICZMe1ytL(hZ7oBjUGTTd(bVFWziVA0JYOOL10y2ESAk23O4pnDkoJjOgHZuiu1wjxkAX8MAI8wVB6yogptnMvd6WDXyVXStr8qncJXQXj(nB1HUwTzwyo8KA(Cgs06Oen9z41481go2(0rlsxQrLWQDfSjZFJehTSX0BWSuIqBzt601U0XQ20Hb7dDlO3upOdAgjKWYYQRQnRugv5TQrt7vd73SgTE3AOD7AuUFnA1g2WKnBEHbZFQEnU9OfGOJgiuRypOXeg8LKK3LAYUKtKA0nwrhRj7SAvE5k9UDSl4TJs1Wtf9YEUTfew12SZoATDF1QTRSzOSTfrUouE)UnIFkATEB3uX7vdwKDBkDZcuPZQcgLWMssu7u2fbP1PkzDFAyXULKZonvDdJzu04o775rkfNRM3O5VEA2Mo3QAFutb9AQt(zyLP6uO0A)60HTSf)7Ep(Zqq1mm7OTudcPQT5)tuF(lYXr72SGpNXODt1grPHlpCmLSBOVPlBURlrI4c1O)feHN7AT5cO9JJN9SoDMbyBF1E4BSwBDwCHAAh1S(dUEZxNl9OF1MZyBhoIa()lEW(fpuvDPJ9DVv6YI(Z29vsCH56h2QdQGVqNub2XXmhp4ctPAw1vAloBdEQoCd(k0lSP8SRj(BN07QYRep6dA4SpO5WW7D(IT1N1yPhBAnjpjhmcT9Kr4LsGcucA9IrQRgbnSWRUyjy7zNWE9Wt4lvPdUW0IV0UoERxM7t9s2VW0hbitKjseD6qxWA)sQRxsqxvXXqth0cT(Bd1nKUm8U5DAk7iKajVjDyBx1aoyGwuxRR5ShAZbWGnuRuZhZi6A((1h8tNH9LmSkv91vnATTM0pNCUoX296S26T1TJcc28AkPX8GDQBmRxUTfGum(kNsemMLAMKLSLUEIqyHnRMJeIUzfBA7RzQdqQFVijrh7CP7KHMDvV8WC4sWyvQP6uTIL7pXQo0v6KKqZrjrTNLeDt7WuArIh4dA1oY3awD6uPWIS260XsbJKmwq6DsHVveKEjF1GhpXhyf86Bv8VeGZ(FVEjQAklQbvvZjt))srYYK3aSRDBaQCsHWuyTKhOnhGwg43uWatX91(pQKiGmTQq7iE8m1ywL(wuN(ytgVp3AGElCeuAgkWm2jtXovfJdJHAXzwIE8R1F(M6XsLtifoJvyN22cUA5jAIeMB7rOYE8muPnS7Yt4KMXAnhPk7XZufDEBnH18t)KgXy1JyL9WzSIo)2gXsHtIezT5dW2zw)rUY((mxPnHBms(7i1FaAnE8myr3HWIIJ2SqUTXPGPVnW(7e86fsb7586ewMARWq0)a5oQh9XR7)pdIWZwc(aM9Fp]]
 )
+
+-- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps
+-- them. Hand-written, never changed.
+spec:RegisterPackIDs({
+    ["Protection (wowsims.com)"] = "warrior-protection-wowsims",
+    ["Fury (wowsims.com)"] = "warrior-fury-wowsims",
+    ["Arms (wowsims.com)"] = "warrior-arms-wowsims",
+})
 
 -- The hand-built lists the wowsims.com packs replace (wowsims packs plan, P9): a saved choice of one falls back to the
 -- spec's default.

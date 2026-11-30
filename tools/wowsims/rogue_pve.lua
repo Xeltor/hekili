@@ -52,6 +52,12 @@ local function addPvE(recipe)
         },
     }
 
+    -- Hide the setting's branches while their chosen ability cannot be used with the current kit.
+    recipe.settingGuards = {
+        use_backstab = "action.backstab.known&!action.backstab.disabled&" .. dagger,
+        use_expose_armor = "action.expose_armor.known&!action.expose_armor.disabled",
+    }
+
     -- Guard the generated damage lines in short-pull contexts, including the ones inside racial sequences.
     recipe.guard = {}
     for _, key in ipairs({
@@ -88,6 +94,10 @@ local function addPvE(recipe)
     recipe.guard.shank = "rogue_sustained&off_hand.size>0&!rogue_hold_opening_stealth"
     recipe.guard.mutilate = "rogue_sustained&rogue_mutilate&!rogue_hold_opening_stealth"
     recipe.guard.garrote = "rogue_sustained&!rogue_hold_opening_stealth"
+    recipe.guard.ambush = "rogue_sustained&" .. dagger
+    recipe.guard.backstab = "rogue_sustained&!rogue_hold_opening_stealth"
+    recipe.guard.maintain_expose = "rogue_sustained&!rogue_hold_opening_stealth"
+    recipe.guard.stealth = "rogue_planned_pull&rogue_stealth_context&!rogue_prepare_stealth"
     -- Prepull cooldowns are useful for planned encounters. Don't use them on a selected idle dungeon mob.
     recipe.guard["precombat #1"] = { expect = "blade_flurry", cond = "rogue_planned_pull&!rogue_field" }
     recipe.guard["precombat #2"] = { expect = "premeditation", cond = "rogue_planned_pull&!rogue_field" }

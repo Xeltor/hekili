@@ -151,7 +151,7 @@ function M.new()
         petPowerType = 0,
         itemCount = {}, -- [itemID] = C_Item.GetItemCount (default 0)
         itemUsable = {}, -- [itemID] = true: C_Item.IsUsableItem answers true (default false)
-        itemCooldown = {}, -- [itemID] = { start, duration }: C_Item.GetItemCooldown (either may be SECRET; default 0,
+        itemCooldown = {}, -- [itemID] = { start, duration, enable }: C_Item.GetItemCooldown (either may be SECRET; default 0,
         -- 0); "raise": the read raises
         -- [index] = UnitStat's value (its first two returns; default 0); .armor UnitArmor's, .block GetShieldBlock's
         stats = {},
@@ -873,7 +873,8 @@ function M.new()
             if c == "raise" then
                 error("GetItemCooldown: a raising read")
             elseif c then
-                return c[1], c[2], 1
+                local e = c[3] -- the enable flag (0 or false with a length: held until its effect ends); nil: 1
+                return c[1], c[2], e == nil and 1 or e
             end
             return 0, 0, 1
         end,
@@ -897,8 +898,13 @@ function M.new()
     api.C_LossOfControl = { GetActiveLossOfControlData = none, GetActiveLossOfControlDataCount = zero }
     api.C_PetBattles = { IsInBattle = no }
     api.C_PvP = { IsWarModeDesired = no }
-    -- the gamepad action bars: no storage slots on this client, so Hekili's gamepad keybind reader is a no-op
-    api.C_ActionBar = { HasBonusActionBar = no, GetActionText = none }
+    -- This client has no placed buttons or gamepad storage slots.
+    api.C_ActionBar = {
+        HasBonusActionBar = no,
+        GetActionText = none,
+        FindSpellActionButtons = none,
+        IsAutoRepeatAction = no,
+    }
     api.C_Macro = { GetMacroName = none }
     api.C_GamepadUI = {
         GetFirstGamepadActionStorageSlotIndex = none,

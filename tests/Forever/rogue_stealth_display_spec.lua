@@ -153,6 +153,20 @@ describe("Rogue Stealth on a hidden Primary", function()
         assert.is_nil(d.upkeepCue.button)
     end)
 
+    it("honors Start in Stealth on the hidden display for a planned raid pull", function()
+        local H, d = boot("Combat", "classic", "raid", 60, 1787)
+        H.ctl.exists.target = true
+        H.ctl.classification = "worldboss"
+        H.Fire("PLAYER_TARGET_CHANGED")
+        draw(H, d)
+        assert.are.equal(0, d.alpha)
+        assert.is_nil(d.upkeepCue)
+
+        assert.is_true(H.ns.SetSpecSetting(H.Hekili.State.spec.id, "start_in_stealth", true))
+        draw(H, d)
+        assert.are.equal("stealth", assert(d.upkeepCue).action)
+    end)
+
     it("respects a disabled Stealth action in the active spec", function()
         local H, d = boot("Combat", "classic", "none", 20, 1785)
         local current = H.Hekili.Engine.settings.specs[H.Hekili.State.spec.id]

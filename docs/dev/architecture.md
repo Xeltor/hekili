@@ -65,7 +65,10 @@ remembered target slot, keyed by GUID in the open world and by stable ID under t
 meanwhile, or the aura is untracked); `state.active_dot` reads it (§2, "Target swaps on Forever"). The third is the
 target's stable ID (ledger L1734, owner's A, 2026-11-22): `ns.Facade.TargetID()` -> an integer while the target's GUID
 is secret, 0 for a target read plain, nil with no target. It is never a GUID or a stand-in for one. Its one reader is
-`Engine/Sim/State.lua`'s swapped-cast compare (`landsElsewhere`, §2). The fourth is the hidden-value enablement
+`Engine/Sim/State.lua`'s swapped-cast compare (`landsElsewhere`, §2). `tools/check_border.sh` passes exactly two lines
+naming it there, both inside `landsElsewhere` and each exactly the cast's pin or the compare, so the ID never feeds a
+GUID field; it fails a read elsewhere in State.lua, a third read, a change to either line, and any other core file or
+pack that names `TargetID`. The fourth is the hidden-value enablement
 (ledger L1805, the owner's "yes" 2026-11-23: "a single enablement check ... health and power reads can break
 independently from the cdm reads"): `ns.Facade.Known(kind, powerType)` -> whether that kind's hidden values answer now,
 each kind on its own (`Facade.KNOWN_HEALTH` 1: the player's health estimate is a reading, a plain read, a live band or
@@ -73,13 +76,19 @@ one held after a re-prime, false when it reads full; `KNOWN_POWER` 2: that power
 false when the model alone answers; `KNOWN_AURA` 3: the hidden-value library's aura kind, by its capability report (asked with no spec, so it follows the library's shared bar self-test: a failed self-test turns `aura.known` off with health and power, while the Cooldown Manager's presence reads still stand),
 apart from the core's own Cooldown Manager reader). Its readers are the APL conditions `health.known`,
 `<power>.known` (the resource metatable) and `aura.known` (`Engine/Sim/State.lua`); the translator guards every
-generated line that reads the player's health with `health.known` (§6). `tools/check_border.sh` passes exactly two lines
-naming it there, both inside `landsElsewhere` and each exactly the cast's pin or the compare, so the ID never feeds a
-GUID field; it fails a read elsewhere in State.lua, a third read, a change to either line, and any other core file or
-pack that names `TargetID`. Target navigation uses the remembered slot through `Facade.TargetMemoryKey` and
+generated line that reads the player's health with `health.known` (§6). Target navigation uses the remembered slot through `Facade.TargetMemoryKey` and
 `Facade.TargetMemoryGeneration`. `Facade.TargetMemoryPlate` resolves a stable ID to an active nameplate for group
 engagement and recovery checks. Channel cuts also use the memory key to recheck their timing after a target swap
-under Map. `def` carries plain records (batch 4, the owner's
+under Map. The fifth is the fact counter (refactor Pr-5,
+lane R14; the owner's "Allow the crossing", L1819 (2)): `ns.Facade.FactCount()` -> one integer the belief bumps where an
+observed fact changes a believed value (a Cooldown Manager edge or judged read that opens or closes a record, a
+verdict, an avoid undo unless the record lit since the cast, a point-fact re-open that brings a record back, a
+retarget or a revive (also announced at Start and at each rebuild, which re-plan everything), and the target's death once, whether the unit registry's death event or poll 4's read tells it first; never a
+usable answer, a model step or a resource reading: a combo point or rage point read after every swing released the
+hold so often that flicker rose), monotone and never reset. Its one core reader is `Engine/Output.lua`'s steady icons
+(by convention: `tools/check_border.sh` does not limit its readers as it does `TargetID`'s): a count moved since a
+display's last publish shows the new set at once, as our own cast does (L1768), and a return to the icon a shown
+change replaced (not one our own cast showed) waits one publish for a fact of its own (L1791, L1813). `def` carries plain records (batch 4, the owner's
 design 2026-11-01): no metatable, never a live Hekili table. Each field is a value, a function the belief runs in its own
 `now` context (`Families/Casts.lua` `I.Eval`: a raise is counted in `I.nowErrors` and fails
 `tests/Forever/plain_records_spec.lua`), or absent; a function field may carry a static value the core computes under
@@ -175,7 +184,8 @@ anew, and so does one that starts at or after the pinned finish, one after the a
 after an update that found the pinned cast gone from the real queue. The belief lands such a cast's target auras on the
 mob it was sent at: the memory slot pinned at UNIT_SPELLCAST_SENT and kept through the cast's START, or nowhere once
 that slot is forgotten (the mob died, lost its plate or was evicted). The queue therefore does not change at the cast's
-success. A target change before the first update after the cast starts pins the new mob (a known limit). Only the selected enemy has a time-to-die estimate, so `cycle_min` and the TTD filters exclude nobody; no pack may declare `min_ttd` or `max_ttd` (`tests/Forever/packs_spec.lua`), and the slider is hidden. Under the Map restriction, visible enemy nameplate tokens can supply the count. If the
+success. A target change before the first update after the cast starts pins the new mob (a known limit). The swap count leaves out the
+enemies dying within `cycle_min` (6 s; the slider is hidden) by the joined estimates (§3, Time to die: `GetNumTTDsBefore`); no pack may declare `min_ttd` or `max_ttd` (`tests/Forever/packs_spec.lua`): with nothing known they would read 0 or every enemy. Under the Map restriction, visible enemy nameplate tokens can supply the count. If the
 selected enemy's debuff count is unknown, the engine suppresses a swap.
 
 A forecast records the target revision at its start. When the player changes targets, the display retires any swap
@@ -249,9 +259,10 @@ What a content addon may use, and nothing else (`tests/boundary_spec.lua` enforc
   calls on the object they return (abilities, auras, hooks, settings, packs, ...). `NewClass` (`Engine/Schema/Spec/Kits.lua`)
   returns the class's kit, or nil on another class (the pack then returns). The kit holds every ability, aura and talent;
   each entry of `specs` is one talent tree's spec: `{ key, name, tree (1-3), icon, role, ranged, package, unsupported,
-  fillWindow }` (`role`: "attack", "tank" or "healer", `state.role` while the spec is active; `package`: the default priority's name; `unsupported`: no priorities on Forever, its displays off and
+  fillWindow, settingsPage }` (`role`: "attack", "tank" or "healer", `state.role` while the spec is active; `package`: the default priority's name; `unsupported`: no priorities on Forever, its displays off and
   its page a notice; `fillWindow`: a resource key, every forecast window of the spec reaching at least the time that
-  pool takes to fill from empty at its combined rate, `state.ForecastWindow`). A spec reads the kit through its metatable and keeps its own settings and options. Ids are the core's:
+  pool takes to fill from empty at its combined rate, `state.ForecastWindow`; `settingsPage`: its Specialization
+  Settings tab is the settings page, `Options/SettingsPageView.lua`). A spec reads the kit through its metatable and keeps its own settings and options. Ids are the core's:
   `100000 + client class id x 10 + slot` (`ns.TreeSpecID`, `Engine/Schema/Trees.lua`; slot 0 the kit, 1..n the specs
   in `specs` order: Warrior Arms 100011). `RegisterTalents` entries are `{ tree, spell, max rank }`, the tree from the
   DB2 (`Talent.TabID`, ordered by `TalentTab.OrderIndex`; 0 when unknown, counted nowhere). `kit:RegisterSetting(key,
@@ -265,7 +276,9 @@ What a content addon may use, and nothing else (`tests/boundary_spec.lua` enforc
   passes through the script language as is: `Engine/Sim/Scripts.lua` never extends a resource name inside quotes).
   A defensive line's player-health threshold (owner L1808, "Setting per line") is a setting whose option comes from
   `spec:HealthOption(ability)` (`ns.HealthOption`, `Engine/Schema/Spec.lua`): a 1-100 slider named after the ability
-  (the client's name, read when the options open); the line reads `health.pct<=settings.<action>_health`. Shared
+  (the client's name, read when the options open); the line reads `health.pct<=settings.<action>_health`. The
+  threshold is common to the spec's priorities (saved per spec; owner 2026-11-29). A class file
+  registers a threshold only on the specs whose priorities read it. Shared
   content registers a setting for every spec with `shared:RegisterSetting(key, value, option)` (and
   `shared:HealthOption`): kept in `ns.sharedSettings` and registered on each spec when `NewClass` builds the kit (the
   shared content loads first).
@@ -441,7 +454,21 @@ request `mobType` through `tests/Forever/helpers/wowsims.lua` `creatureType`), a
 target by token, tracked on the first query): `Hekili:GetTTD("target")` and `GetTimeToPct("target", p)` (the estimate
 x (h - p) / h, h the facade's target health, 0 at or below p) answer its live estimate at any enemy count.
 `GetGreatestTTD` (`fight_remains`, `longest_ttd`: the longest among the enemies) and `GetLowestTTD` answer it with one
-enemy; with more they are unknown (only the target is tracked). One or several follows the enemy count's change after
+enemy. With several (X5 H-MT2, L1903) they join the target with the counted plates: the forced count writes its
+enemies in place (`join`: the counted plate tokens that are not the target, whether the target was counted, and the
+counted enemies with no plate token); four slots track the plate tokens (5% streams on minor 5) at the join's first
+read in combat, released 5 s after their token was last counted (with one enemy left too), at combat's end, on bandOff
+and at disable; a slot whose plate was not counted this pass is taken at once only when that plate is now plainly the
+target (an old target's plate after a swap), gone or plainly dead (a plate flapping at the range edge is not tracked
+again). While the token plates' count holds a fall one update, the join keeps the last pass's members. Strict:
+`GetGreatestTTD` is the maximum of the target's estimate (always in it when known) and the plates', unknown while any
+counted one has none (no plate, more than four, priming, a seed, refused), and while a counted plate that found no
+slot is still there, slotless, within 5 s (a fifth plate trading places with a tracked one); a member a fact ends (plainly dead, its plate
+gone from the client's list, its watch `gone`) leaves at once. `GetLowestTTD` is the shortest known one.
+`GetTTD("nameplateN")` answers a tracked plate's own time. The target's seed rule runs per slot (a slot's real life
+counts for the target too). One enemy, no library, bandOff: today's answers. The 1 s hold (L1903 5, one helper for the
+target and each plate): a live answer is kept as a death time with its life id; while the library reports that same
+life `priming`, the kept time answers, counting down, for at most 1 s; anything else clears it. One or several follows the enemy count's change after
 it held one update, read before the token plates' hold of a fall; it is the count `active_enemies` starts from, so
 with plates off or the others outside the radius it is one. The core keeps nothing across a target change (B8's
 0.5 s keep went with vendor-libs, L1730): it reads the library's answer for whatever the target is now. The library
@@ -554,6 +581,15 @@ ambiguous: a light then may be another member's (a cast we did not see), so it o
 member past its modelled duration. A plain
 direct read still wins: a form aura the shapeshift read owns is never judged by the Cooldown Manager. The family name
 is the pack's own; the core only compares it.
+
+**A light after a verdict that is the aura's own** (L451). A light within `STRIKE_WIN` and past `LATE` of a verdict,
+with no cast of ours since, strikes the item (two retire it for the map build) and takes the verdict's refund back
+(`Game/State/Sources/Auras.lua` verdict()). It strikes nothing, and still takes the refund back, when the aura came back
+on its own: the pack declares it `RegisterAura{ reapplies = true }` (a proc), or a client fact folded in a drain before
+the light's showed it gone after the verdict and then back (a flip: the overlay glow while the player walk is not
+plain, or a complete walk under its trust rule; per record, belief-internal, reset at the verdict's fold, decided at
+the light). A glow or walk of an aura up throughout (a wrong verdict) never shows it gone, so it strikes as before. A
+declared aura's wrong item is caught only by the silent-verdict suspension.
 
 **Cooldown Manager proof across sessions** (L1113-L1115). The verdict closes a record only through a proven item (one
 that lit for its aura). Each proven item that maps to one aura is saved at logout (and `/reload`) in the belief's own
@@ -713,7 +749,9 @@ the current stance and whether the Warrior is between pulls.
 Version 19 adds `Shared:RegisterPriorityInterrupts`, which registers a Forever NPC and spell catalog and the
 state expressions that use it. Interrupt actions declare their range and stopping requirements in the class packs.
 Version 20 adds shared settings, per-spec health sliders and ability variants that inherit the original spell’s keybind.
+Version 21 adds `spec:RegisterTotemSlots` and the resource metadata fields `onTarget`, `rest` and `points`.
 Version 22 adds exact-rank actions and a range query for a specified spell rank. A caller of `Hekili.Client.UnitHasObservedDebuff` can request the observed aura expiration time as a second return value. It receives a time only when the client exposes it. The tank recovery observer can identify a distinct live nameplate through the selected target’s remembered identity.
+Version 23 adds the `now` verb `addDebuffStack(aura, duration, stacks)`. A projectile with `startsAtLanding` adds its stacks at impact, using the stacks the target still has then.
 `tests/Forever/content_spec.lua` checks the TOCs and the constant agree.
 
 Protection Warrior and Paladin supply the observer with their class’s range probes and spells that can recover
@@ -872,12 +910,18 @@ default list from the forecast window `state.delayMax` as it would after an empt
 (`tests/Forever/apl_entry_spec.lua`).
 
 **Time to die.** Target health is secret on Forever, so `Engine/Sim/Targets.lua` keeps no per-GUID tracker (upstream's,
-never fed here, was removed: L1703) and the target's estimate (§3, Time to die) is the only one: `fight_remains`,
-`longest_ttd`, `target.time_to_die` and `target.time_to_pct_N` answer from it as §3 says, or "unknown": `FOREVER`,
+never fed here, was removed: L1703) and the target's estimate and the joined plates' (§3, Time to die) are the only ones: `fight_remains`,
+`longest_ttd`, `target.time_to_die` and `target.time_to_pct_N` answer from them as §3 says, or "unknown": `FOREVER`,
 3600 s, a fight that never ends soon, a grey (trivial) target's too (wowsims's `remainingTime` has no trivial case).
-Everything else stays unknown: another unit's time to die, a bare `time_to_pct_N`, and `GetNumTTDsAfter` counts every
-enemy as after any time. A priority may read them without a load warning (none is written for any
-token); wowsims's `remainingTime` maps to `fight_remains` with that deviation.
+Everything else stays unknown: another unit's time to die (a joined plate's aside) and a bare `time_to_pct_N`. The swap counts
+(X5 H-MT3): `GetNumTTDsBefore(x)` (= `GetNumTTDsWithin`) counts the members of the forced count's own pass (unheld, as
+`cycle_enemies` reads the count, L709) with a live estimate at most x, by the join's per-member reads (seed rule, 1 s hold,
+slots tracked in combat), and those a fact ended (plainly dead, plate gone, watch gone) as 0, so a kill leaves the swap
+count as it was; `GetNumTTDsAfter(x)` is the rest of `active_enemies` (unknown members included). One enemy, no library
+or `bandOff`: 0 and `active_enemies`, as before. The health-percent counters answer 0. A priority may read them without a load warning (none is written for any
+token); wowsims's `remainingTime` maps to `fight_remains` with that deviation. `fight_remains_known` and
+`target.ttd_known` (State.lua, X2) are true only while `longest_ttd` / `target.real_ttd` hold a real estimate (not
+`FOREVER`, not a dummy's assumed 180); the translator guards a long-fight claim with them (tools/wowsims/apl.lua rule 10).
 
 **Resource bands.** While a power's hidden-value band is live (`Game/State/Sources/Bands.lua`, channel r >= 1: the 1%
 cell in points, cut at the priority's points), `Game/State/Families/Resources.lua` (`applyBand`) takes it as a ceiling,
@@ -1129,8 +1173,8 @@ show in two slots when a held slot's icon is the next slot's new icon.
   test this path; see `docs/research/2026-10-17-content-addon-spike.md`);
   icons, minimap and compartment entries, the pack editor, `/hekili snapshot`, combat alpha, a spec swap, the minimap
   position surviving `/reload`, and a third class (neither Warrior nor Druid) seeing the "no Forever pack" notice.
-- **Time to die of more than the target** (§3, Time to die): track the other enemies once their tokens (plates, boss)
-  can be watched, so `fight_remains` is the longest over several enemies and the target-swap filters have times.
+- **Time to die of more than the target** (§3, Time to die): plates are joined (X5 H-MT2) and the target-swap counts read
+  them (H-MT3); still to come: 1% plate steps and boss tokens (L1903).
 - **ForeverProbe**: `Hekili.VirtualState` became `Hekili.Virtual.State`; update its calls.
 
 ## 9. Localization

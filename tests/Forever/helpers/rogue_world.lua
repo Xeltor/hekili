@@ -20,13 +20,19 @@ local world = require("Game.harness.world")
 
 local M = {}
 
--- The pinned gates use their sustained damage priority even when the harness controls just one player.
+-- The pinned logs fight a level-63 raid boss. Give its client the boss classification as well as the raid context.
 function M.sustained(content)
     return setmetatable({
         character = function()
             local character = content.character()
             character.instanceType = "raid"
             return character
+        end,
+        beforeLogin = function(core, H)
+            if content.beforeLogin then
+                content.beforeLogin(core, H)
+            end
+            H.ctl.classification = "worldboss"
         end,
     }, { __index = content })
 end

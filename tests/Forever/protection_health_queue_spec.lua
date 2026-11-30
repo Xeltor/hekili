@@ -123,7 +123,7 @@ describe("Protection player-health cues and the normal recommendation queue", fu
             local H = headless.new({ character = character, pack = fixture.PACK })
             local ctl, profile = H.ctl, H.Hekili.DB.profile
             profile.toggles.defensives.separate = false
-            profile.specs[H.Hekili.State.spec.id].settings[racial.action .. "_health"] = 73
+            assert.is_true(H.ns.SetSpecSetting(H.Hekili.State.spec.id, racial.action .. "_health", 73))
             ctl.unitHealth.player, ctl.unitHealthMax.player, ctl.healthPlain = SECRET, 1000, true
             ctl.distance.target, ctl.unitCombat.target = 3, true
             ctl.exists.targettarget, ctl.unitIs.targettarget = true, "player"

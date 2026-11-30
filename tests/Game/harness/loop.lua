@@ -47,6 +47,19 @@ function M.itemPress(class, key)
     }
 end
 
+--- The spell IDs of the aura ability `key`'s cooldown waits for (the pack's `cooldownAfter`: cooldown on event), or nil.
+function M.heldBy(class, key)
+    local aura = class.auras[class.abilities[key].cooldownAfter or false]
+    if not aura then
+        return nil
+    end
+    local ids = { aura.id }
+    for _, id in ipairs(type(aura.copy) == "table" and aura.copy or { aura.copy }) do
+        ids[#ids + 1] = id
+    end
+    return ids
+end
+
 -- (ttd arms, lane B8) A fight's time-to-die row: of the in-combat polls, how many answered (not 3600: the library
 -- live), and against the kill's time (killAt, the world's clock; nil: no kill, no error) the absolute error of each
 -- answer in seconds and relative to the truth: median and p90, and the share of them short of the truth (an end-of-fight
@@ -164,6 +177,37 @@ end
 -- On a power also (re-review H3, H4): applied, whether this drain applied it, and the branches the order arms are for:
 -- late, the drains a spend's paid low end alone held the band back (a stamp newer than our change that cannot show the
 -- spend: review I3); shown, the gains the band had risen by before they were heard (review I4: the rise consumed).
+-- (the aura-bands arm) an aura watch's placement, as the real library answers it (Cdm.lua statusOf): true when a
+-- Tracked Buffs or Tracked Bars entry names the spell; else cdm-not-tracked when any entry names it, not-in-cdm when
+-- none does. shortcut: an entry placed only in Essential/Utility reads cdm-not-tracked (the library: cdm-cooldown-only);
+-- Bands.lua moves on not-in-cdm only, so only the snapshot text differs.
+local function names(info, spell)
+    if info.spellID == spell or info.overrideSpellID == spell then
+        return true
+    end
+    for _, l in ipairs(info.linkedSpellIDs or {}) do
+        if l == spell then
+            return true
+        end
+    end
+    return false
+end
+function M.auraPlacement(viewer, spell)
+    for c = 2, 3 do -- Tracked Buffs, Tracked Bars
+        for _, id in ipairs(viewer.sets[c]) do
+            if names(viewer.infos[id] or {}, spell) then
+                return true
+            end
+        end
+    end
+    for _, info in pairs(viewer.infos) do
+        if names(info, spell) then
+            return "cdm-not-tracked"
+        end
+    end
+    return "not-in-cdm"
+end
+
 local BAND_EPS, CELL = 1e-9, 0.01
 local LATENCY = fake_lhv.DEFAULTS.latency * fake_lhv.DEFAULTS.frame
 local function away(x, lo, hi) -- how far x lies outside [lo, hi]
@@ -515,11 +559,36 @@ M.STEADY = tonumber(os.getenv("HEKILI_LOOP_STEADY")) or os.getenv("HEKILI_LOOP_H
 -- forms become buffs in the belief, and the client's list does not hold them.
 M.RAW = { "UnitHealth", "UnitHealthMax", "C_UnitAuras.GetDebuffDataByIndex" }
 
+-- The class setups' setting values for wowsims's scenario, by class token and spec key (written on each instance's
+-- profile after its boot, M.applySettings): the content side's table, so this file names no class or key.
+M.SETTINGS = require("Forever.helpers.harness_settings")
+
+--- Writes M.SETTINGS's values for instance `H`'s class on its profile, under each priority of each listed spec, through
+--- the settings store; then the effective values and the belief's copy follow.
+function M.applySettings(H)
+    local hk = H.Hekili
+    local kit = hk.Class.kit
+    local Engine = hk.Engine
+    for key, values in pairs(kit and M.SETTINGS[kit.token] or {}) do
+        local spec = assert(kit.specs[key], "loop.SETTINGS: no spec " .. key)
+        local sp = rawget(hk.DB.profile.specs, spec.id)
+        for name, pack in pairs(hk.DB.profile.packs) do
+            if type(pack) == "table" and pack.spec == spec.id then
+                for k, v in pairs(values) do
+                    local entry = assert(H.ns.SettingEntry(spec.id, k), "loop.SETTINGS: no setting " .. k)
+                    assert(Engine.SetSetting(sp, entry, H.ns.PackID(name), v))
+                end
+            end
+        end
+    end
+    hk:SettingsChanged()
+end
+
 --- Boots the two instances for `content` (one boot per busted block, §1.3): { content, us, oracle }. `content`:
 --- character(), PACK, resolve(key, H, e) (`e`: the world's us at the press, its auras now), usable(H), gain(pt, hand, amount, flag, character) (what a landed wound of ours
 --- pays in power type `pt`, the character's), WORLD (scenario knobs), uptime(H); optional OBSERVE (observer knobs over
---- the loop's: another power's reads, the forms), beforeLogin (headless.new's per-client setup), SCENARIO (headless.new's `scenario`; default "sim": the settings'
---- harness defaults, wowsims's scenario; "game" boots both instances with the in-game ones).
+--- the loop's: another power's reads, the forms), beforeLogin (per-client setup), SCENARIO (default "sim": the harness's setting values, M.SETTINGS,
+--- wowsims's scenario; "game" leaves both instances on the in-game defaults).
 function M.new(content)
     local L = { content = content }
     local character = content.character()
@@ -528,18 +597,19 @@ function M.new(content)
     L.gain = function(hand, amount, flag) -- the swing-paid power is the character's (scenarios.world's `pt`)
         return content.gain(pt, hand, amount, flag, character)
     end
-    local scenario = content.SCENARIO or "sim"
-    scenario = scenario ~= "game" and scenario or nil
     local function instance(raw)
         return headless.new({
             character = character,
             pack = content.PACK,
-            scenario = scenario,
             beforeLogin = content.beforeLogin,
             raw = raw,
         })
     end
     L.us, L.oracle = instance(), instance(M.RAW)
+    if (content.SCENARIO or "sim") ~= "game" then
+        M.applySettings(L.us)
+        M.applySettings(L.oracle)
+    end
     -- the raw rows (M.RAW) take the player's health too, which State.lua does arithmetic on: the oracle reads the
     -- truth, plain in combat (ours is secret there, owner L1461)
     L.oracle.ctl.healthPlain = true
@@ -605,26 +675,29 @@ local function feed(H, obs, t, base, sink, sub, open)
 end
 M.feed = feed -- a spec with its own ticks over a world (a fight past a kill: tests/Forever/kill_rows_spec.lua)
 
--- The first `n` entries of an instance's Primary queue into `q` (names, waits, costs in power `res`, else 0) and its
--- focus entry into slot flicker.FOCUS (the display's focus: the best tier within the Timeline's 10 s horizon, then the
--- soonest); returns how many.
+-- The first `n` entries of an instance's Primary queue into `q` (names, waits, costs in power `res`, else 0, the resource
+-- each spends now: the cost declaration's key, false none or free, as a Cat's Faerie Fire) and its focus entry into
+-- slot flicker.FOCUS (the display's focus: the best tier within the Timeline's 10 s horizon, then the soonest); returns
+-- how many.
 local function queue(H, q, n, res)
     local out = H.Hekili.Engine.Output.Primary
     local k = math.min(n, out.count)
     for i = 1, k do
         local r = out.recs[i]
         q.name[i], q.time[i], q.cost[i] = r.actionName, r.time or 0, r.resource_type == res and r.cost or 0
+        q.res[i] = (r.cost or 0) > 0 and r.resource_type or false
     end
     for i = k + 1, n do
-        q.name[i], q.time[i], q.cost[i] = false, 0, 0
+        q.name[i], q.time[i], q.cost[i], q.res[i] = false, 0, 0, false
     end
     local F = flicker.FOCUS
-    q.name[F], q.time[F], q.cost[F] = false, 0, 0
+    q.name[F], q.time[F], q.cost[F], q.res[F] = false, 0, 0, false
     local best -- the display's rule (Timeline.lua FOCUS_BEST_TIER): the best tier, then the soonest; focus=0 is no tier
     for i = 1, out.count do
         local r = out.recs[i]
         if type(r.focus) == "number" and r.focus >= 1 and (best == nil or r.focus < best) and (r.time or 0) <= 10 then
             q.name[F], q.time[F], q.cost[F] = r.actionName, r.time or 0, r.resource_type == res and r.cost or 0
+            q.res[F] = (r.cost or 0) > 0 and r.resource_type or false
             best = r.focus
             if best == 1 then
                 break
@@ -633,6 +706,7 @@ local function queue(H, q, n, res)
     end
     return k
 end
+M.queue = queue -- loop_spec pins the spend resource rule (L2004 C)
 
 -- Our events in the world's truth from index `from` into `e` (flicker.EVENTS flags, OR-ed in); the next index.
 local function events(W, us, from, e)
@@ -678,6 +752,19 @@ local function band(VI, pt)
         end
     end
     return false, false
+end
+
+-- (L2004) The band the belief applied to each resource and the belief's lo and hi into frame `f`'s bands (by the
+-- resource's lowercase token: the cost declaration's key, flicker.frame) at tick n: an ability spending another
+-- resource than the displayed one takes that resource's band crossing as a fact.
+local function bands(f, n, VS, VI, now)
+    for r, d in ipairs(VI.def and VI.def.resources or {}) do
+        if (VI.bandUsed[r] or 0) > 0 then
+            local key, p = d.token:lower(), VS.Power(d.type, now)
+            local b = f.bands[key] or { bLo = {}, bHi = {}, lo = {}, hi = {} }
+            f.bands[key], b.bLo[n], b.bHi[n], b.lo[n], b.hi[n] = b, VI.bandUsedLo[r], VI.bandUsedHi[r], p.lo, p.hi
+        end
+    end
 end
 
 -- The believed cooldown remaining of ability `x` of instance `H` into `cd` (false: untracked), once a tick.
@@ -805,6 +892,7 @@ function M.run(L, seed, o, drivers)
     end
     local W = R and R.world(wo, seed, truth) or scenarios.world(wo, seed)
     local us = W.ents[1]
+    W.comboTarget = o.comboTarget or aw.comboTarget -- (lane FMT) combo points on one mob (world.lua W.comboMove)
     local run = {
         W = W,
         us = us,
@@ -883,11 +971,18 @@ function M.run(L, seed, o, drivers)
         -- session flag Hekili.bandOff, as cdmOff (with no library in the default arm it changes nothing)
         local bands = arm.bands and not d.plain or false
         if bands and not ctl.lhv then
+            local placed = nil -- (the aura-bands arm) the aura kind's placement (M.auraPlacement)
+            if arm.bandKnobs and arm.bandKnobs.auraBands then
+                placed = function(spell)
+                    return M.auraPlacement(ctl.viewer, spell)
+                end
+            end
             ctl.lhv = fake_lhv.new({
                 now = function()
                     return ctl.now
                 end,
                 history = true,
+                auras = placed,
             })
             local major, minor = ctl.lhv:GetVersion()
             local stub = rawget(d.H.env, "LibStub")
@@ -897,6 +992,9 @@ function M.run(L, seed, o, drivers)
         -- the real library keeps it (design 5.2; L1666 d)
         if ctl.lhv and select(3, ctl.lhv:IsAvailable("health", "player")) ~= "error" then
             ctl.lhv:SetAvailable("ready")
+        end
+        if ctl.lhv then
+            ctl.lhv:AuraReset() -- a fresh world: no aura of the last one shows
         end
         -- a ttd arm's driver (lane B8): the real LibTimeToDie over the fake library (ttd_rig.lua), once, so the core's
         -- time to die (Targets.lua) answers from it
@@ -955,6 +1053,7 @@ function M.run(L, seed, o, drivers)
             ctl.unitHealthMax,
             ctl.totems,
             ctl.distance,
+            ctl.comboPoints,
         }
         for _, t in ipairs(fresh) do
             for key in pairs(t) do
@@ -982,6 +1081,8 @@ function M.run(L, seed, o, drivers)
         for key, v in pairs(bands and arm.bandKnobs or {}) do -- a lead arm's (ab.lua): the run's arm, HEKILI_AB's or its own
             k[key] = v
         end
+        k.platesDie = wo.mobHealths and true or nil -- (lane x5) several lives: a dead mob's plate reads dead
+        k.comboTarget = W.comboTarget -- (lane FMT) GetComboPoints answers per mob (observer `@combo`)
         ab.observe(k) -- and its other knobs (the meter arm's taken lead, as the gates' streams)
         for key, v in pairs(content.OBSERVE or {}) do -- the content's client knobs (other powers' reads, forms)
             k[key] = v
@@ -1025,7 +1126,7 @@ function M.run(L, seed, o, drivers)
             obs = observer.new(W, k),
             base = base,
             sink = {}, -- drive.op's reused records (the cast bar): one an instance, each on its own clock (gap BD)
-            q = { name = {}, time = {}, cost = {} },
+            q = { name = {}, time = {}, cost = {}, res = {} },
             plain = d.plain,
             hold = (hold and not d.plain) and flicker.newHold() or nil,
             layout = layout, -- the viewer arm's fight events and the next one's index (M.viewerLayout)
@@ -1050,9 +1151,12 @@ function M.run(L, seed, o, drivers)
     local lastRefused, readySince = false, {}
     -- option D's driver (ab.lua world.followCycle): a pressed record with the cycle icon is pressed on the first live
     -- mob whose truth lacks its debuff, and the target goes back to mob 1 at the next tick
-    local follow, mob1 = aw.followCycle, us.target
+    local follow, mob1 = aw.followCycle or o.stayCycle, us.target
+    -- (lane FMT) o.stayCycle: the target stays on the swapped mob (the list then runs there); a swap onto a mob we had
+    -- targeted before is a return (run.cycleReturns)
+    local stay, visited = o.stayCycle, { [us.target or false] = true }
     local back, backIds = false, nil
-    run.cyclePresses, run.cycleLanded, run.cycleMobs = 0, 0, 0
+    run.cyclePresses, run.cycleLanded, run.cycleMobs, run.cycleReturns = 0, 0, 0, 0
     local landedOn = {} -- the mobs a swapped press landed on (run.cycleMobs counts them)
     -- a verdict arm's recast (ab.lua world.recast): an uptime aura's press whose hit was avoided is pressed again at
     -- the next free GCD, whatever the driver shows (the recast inside the verdict's drain, review M1)
@@ -1356,13 +1460,32 @@ function M.run(L, seed, o, drivers)
                     landedOn[us.target], run.cycleMobs = true, run.cycleMobs + 1
                 end
             end
-            us.target, back = mob1, false
-            W.emit({ kind = "target", relist = true })
+            if stay then
+                back = false
+            else
+                us.target, back = mob1, false
+                W.emit({ kind = "target", relist = true })
+            end
         end
+        -- (lane FMT) a player re-targets after the death (once the client has cleared the dead target: the observer's
+        -- clear lands a few ms after the kill): the first live mob
+        if stay and us.target and us.target.dead and t - us.target.diedAt > 0.1 then
+            for _, e in ipairs(W.ents) do
+                if e.kind == "mob" and not e.dead then
+                    us.target = e
+                    W.emit({ kind = "target", relist = true })
+                    break
+                end
+            end
+        end
+        visited[us.target or false] = true
         local rec1 = follow and steps[1].H.Hekili.Engine.Output.Primary.recs[1]
         if press and rec1 and rec1.indicator == "cycle" and rec1.actionName == key then
             local ab_ = truth.Hekili.Class.abilities[key]
-            local aura = truth.Hekili.Class.auras[ab_.cycle or ab_.aura or key]
+            -- the line's key aura (cycle_aura, lane FMT), else the ability's own
+            local sc = rec1.script and steps[1].H.Hekili.Scripts.DB[rec1.script]
+            local keyed = sc and sc.Modifiers and sc.Modifiers.cycle_aura and sc.Modifiers.cycle_aura()
+            local aura = truth.Hekili.Class.auras[keyed or ab_.cycle or ab_.aura or key]
             local ids = { aura and aura.id }
             for _, id in ipairs(aura and type(aura.copy) == "table" and aura.copy or {}) do
                 ids[#ids + 1] = id
@@ -1370,6 +1493,10 @@ function M.run(L, seed, o, drivers)
             for _, e in ipairs(W.ents) do
                 if not back and e.kind == "mob" and e ~= us.target and not e.dead and not M.auraUp(e, ids, t) then
                     us.target, back, backIds = e, true, ids
+                    if visited[e] then
+                        run.cycleReturns = run.cycleReturns + 1
+                    end
+                    visited[e] = true
                     W.emit({ kind = "target", relist = true })
                 end
             end
@@ -1383,6 +1510,7 @@ function M.run(L, seed, o, drivers)
             -- (the engine moved off the channel: a pack's interrupt_if, CheckChannel); W.press keeps the GCD and the
             -- queue's reach. A verdict arm's forced recast is not the engine's pick: refused "casting", as before.
             p.clip = not forced and us.channel ~= nil and us.channel.spell ~= p.spell
+            p.heldBy = M.heldBy(truth.Hekili.Class, key) -- the client holds its cooldown until that aura leaves us
             local pre = W.res(us, p.pt)
             local n0 = #W.truth
             local ok, why = W.press(us, key, p)
@@ -1459,7 +1587,8 @@ function M.run(L, seed, o, drivers)
                 local now = st.base + t
                 local cd = {}
                 for s = 1, flicker.SLOTS do
-                    f.name[s][n], f.wait[s][n], f.cost[s][n] = sq.name[s], sq.time[s], sq.cost[s]
+                    f.name[s][n], f.wait[s][n], f.cost[s][n], f.res[s][n] =
+                        sq.name[s], sq.time[s], sq.cost[s], sq.res[s]
                     cooldown(cd, st.H, sq.name[s], now)
                     cooldown(cd, st.H, n > 1 and f.name[s][n - 1], now)
                 end
@@ -1468,6 +1597,8 @@ function M.run(L, seed, o, drivers)
                 f.pend[n] = VS.SwingPending(1) > 0 or VS.SwingPending(2) > 0
                 -- the power band the belief applied (the jitter rule's band fact, L1762 round 2): its slot's last
                 f.bLo[n], f.bHi[n] = band(st.H.ns.VirtualStateInternal, L.power.type)
+                bands(f, n, VS, st.H.ns.VirtualStateInternal, now)
+                f.facts[n] = st.H.ns.VirtualStateInternal.facts -- the belief's fact counter (lane R14, L2004's reconcile)
                 f.cd[n], f.gcd[n], f.t[n], f.n = cd, math.max(0, us.gcdUntil - t), t, n
             end
             for _, key in ipairs(ledger and flicker.EVENTS or {}) do

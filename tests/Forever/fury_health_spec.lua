@@ -55,8 +55,9 @@ describe("Fury's health-dependent field recommendations", function()
         H.ctl.itemCount[5512] = 1
         H.ctl.items[5512] = { "Minor Healthstone", icon = 538745 }
         H.Fire("BAG_UPDATE_DELAYED")
-        local settings = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id].settings
-        settings.healthstone_health, settings.healing_potion_health = 21, 43
+        local spec = H.Hekili.State.spec.id
+        assert.is_true(H.ns.SetSpecSetting(spec, "healthstone_health", 21))
+        assert.is_true(H.ns.SetSpecSetting(spec, "healing_potion_health", 43))
         local function hidden()
             fixture.read(H, 0.2)
             assert.are.equal(21, cue(H, "healthstone").percent)

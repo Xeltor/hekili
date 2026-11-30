@@ -218,6 +218,16 @@ describe("tools/check_pack_levels.lua", function()
         end
     end)
 
+    it("checks learned-state reads beside a profile-disabled check", function()
+        local optIn = "settings.use_big_hit&action.big_hit.known&!action.big_hit.disabled"
+        assert.are.same({}, levels.unguarded(optIn, "strike", isAbility))
+        assert.are.same({}, levels.unguarded("action.big_hit.disabled|energy.lo>=90", "strike", isAbility))
+        assert.are.same(
+            { "action.big_hit.cost" },
+            levels.unguarded("action.big_hit.disabled|energy.lo>=action.big_hit.cost", "strike", isAbility)
+        )
+    end)
+
     it("checks a dot read of another ability", function()
         assert.are.same({ "dot.big_hit.remains" }, levels.unguarded("dot.big_hit.remains<2", "strike", isAbility))
         assert.are.same({}, levels.unguarded("(!action.big_hit.known|dot.big_hit.remains<2)", "strike", isAbility))

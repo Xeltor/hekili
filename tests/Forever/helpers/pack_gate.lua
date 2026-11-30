@@ -715,6 +715,9 @@ M.FLICKER = {
     -- (the pre-existing spend class). heldReady 443 -> 488: base's floor sat over the truth at cost crossings, so a press
     -- went at the crossing; the honest floor waits out the usability lag (not the factor: factor-1 run 484; inferred).
     -- loOver's cause field stays untraced: the 12 left are seed 8's spend class (L1504 rule, L1988), not this lane's
+    -- The independent-world teardown (3b6a981e5) with L1992 yields 480 held, 12 loOver and 0.261112 flicker on
+    -- exact upstream 6132e49a3. The merged default matches its 20 seeds' actual casts and all 480 held polls.
+    -- The pre-hull fork measured 460 held and 992 loOver. Use the shared hull-era limits for both arms.
     ["Guardian"] = {
         loOver = 12,
         flicker = 0.27,
@@ -1554,17 +1557,6 @@ M.ARM_FLOORS = {
         -- The floor covers each strike's 15-Rage cost. Its reserve for Rend, Overpower and the replaced white swing
         -- is the outdoor policy's separate eligibility check. Keep the stock limit on the shared row.
         ["Fury L24"] = { heldReady = 790, cause = { heldReady = "forever@5920eef1b" } },
-        -- Independent-world teardown (3b6a981e5) ends combat on the sampled world's clock when the fight reaches
-        -- its duration cap, before the 30 s gap. With upstream's rolled Primal Fury, pristine 42b162ccb measures
-        -- 15 flips (0.263713/min) and 443 held-ready polls. Applying only the teardown matches the merge on all 20
-        -- seeds' casts, held-ready polls and flips: 16 flips (0.280981/min), 460 held and 992 floor-over-truth polls.
-        -- The first cast difference is Maul at 8.2 s in seed 4. The rage floor is 17.858 against the 20-rage gate
-        -- and 24.75 actual rage. This override covers only the default arm's re-timed worlds.
-        ["Guardian"] = {
-            flicker = 0.29,
-            heldReady = 460,
-            cause = { flicker = "forever@3b6a981e5", heldReady = "forever@3b6a981e5" },
-        },
     },
     bands = {
         -- L1783 (B4 round 4 trace; batch 3 bands run 22675171a: Arms 0.40, Fury L60 0.36, Fury L24 0.18 /min): a

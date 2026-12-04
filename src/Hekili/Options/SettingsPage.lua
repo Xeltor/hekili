@@ -25,6 +25,43 @@ local function call(v)
     return v
 end
 
+-- (owner 11-30) a setting's unit KIND (RegisterSetting's `unit`, checked there): the box shows the number only; the
+-- tooltip says the unit on its own line, the default line the amount. [kind] = { line, amount format } from the
+-- locale, or true: a power, named by the client (ctx.powerName: its GlobalStrings ENERGY, RAGE...). A count's amount
+-- uses the client's plural code |4singular:plural; (GlobalStrings SECONDS "|4Second:Seconds;"): "1 combo point".
+P.UNITS = {
+    seconds = { L["Entered in seconds."], L["%s |4second:seconds;"] },
+    percent = { L["Entered in percent."], L["%s%%"] },
+    combo_points = { L["Entered in combo points."], L["%s |4combo point:combo points;"] },
+    mana = true,
+    rage = true,
+    energy = true,
+    focus = true,
+    runic_power = true,
+}
+
+--- kind's tooltip line and its amount format ("%s |4second:seconds;"; nil, nil with no kind). A power the client does
+--- not name reads as its key.
+function P.Unit(kind, ctx)
+    local u = kind and P.UNITS[kind]
+    if u == true then
+        local name = ctx.powerName and ctx.powerName(kind) or (kind:gsub("_", " "))
+        -- the amount's own format: the locale places the number and the power name ("%s %s"; zhCN joins them with no space)
+        return format(L["Entered in %s."], name), format(L["%s %s"], "%s", (name:gsub("%%", "%%%%")))
+    elseif u then
+        return u[1], u[2]
+    end
+end
+
+--- `text` (a tooltip), then the unit's line on its own (none without a unit).
+function P.UnitLine(text, kind, ctx)
+    local line = P.Unit(kind, ctx)
+    if not line then
+        return text
+    end
+    return text and text ~= "" and (text .. "\n" .. line) or line
+end
+
 --- `label` with ability `a`'s name drawn as icon + name: a spell's `{spell:id}` token (the kit resolves it through
 --- Hekili:GetSpellLinkWithTexture); for an item, the setting's `item` as an `{item:id}` token (drawn as a spell's:
 --- owner 11-30), else its list label without the brackets; unchanged when the label does not name it.
@@ -68,6 +105,7 @@ function P.Collect(entries, ctx)
             order = ctx.potion.order,
             common = true,
             consumable = true,
+            apl = true, -- `settings.potion` resolves (the spec's profile); the header's Priority and Disable are not set here
         }
     end
     for _, e in ipairs(entries) do
@@ -86,14 +124,15 @@ function P.Collect(entries, ctx)
                 e.spell and ctx.abilities[e.spell],
                 e.item
             ),
-            tooltip = call(o.desc),
+            tooltip = P.UnitLine(call(o.desc), e.unit, ctx),
             min = o.min,
             max = o.max,
             step = o.step,
-            unit = e.unit,
+            amount = select(2, P.Unit(e.unit, ctx)), -- the default line's "%s |4second:seconds;"
             list = kind == "choice" and marked(call(o.values), e.spells, ctx) or nil,
             order = kind == "choice" and o.sorting or nil,
             section = e.section,
+            apl = true, -- a registration: Engine.FillSettings gives it to `settings.<key>`
             advanced = e.advanced or nil,
             common = (e.common or ctx.common[e.name]) and true or nil, -- saved per spec (P.Scope)
             -- shortcut: the shared content's settings are the consumables (Healthstone, Healing Potion); a shared
@@ -104,21 +143,110 @@ function P.Collect(entries, ctx)
     return out
 end
 
+--- The settings priority `pack` (its saved table) reads: { [key] = true } for each `settings.<key>` in any string of
+--- any entry of its lists (L2071: what a priority uses is derived from its text, never registered; a custom or
+--- imported priority alike), and each of `keys` ({ [key] = true }, the spec's registered settings) written bare, the
+--- state's fallback (L2121 m4; not after a `.`, and never the `action` field). A read from class code cannot be
+--- scanned: that setting shows on every tab no priority's text reads it. Options only, never per update.
+function P.Reads(pack, keys)
+    local out = {}
+    for _, list in pairs(type(pack) == "table" and type(pack.lists) == "table" and pack.lists or {}) do
+        for _, entry in ipairs(type(list) == "table" and list or {}) do
+            for f, v in pairs(type(entry) == "table" and entry or {}) do
+                if type(v) == "string" then
+                    for k in v:gmatch("settings%.([%w_]+)") do
+                        out[k] = true
+                    end
+                    if keys and f ~= "action" then
+                        for dot, w in v:gmatch("(%.?)([%a_][%w_]*)") do
+                            if dot == "" and keys[w] then
+                                out[w] = true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- whether a priority of `tabs` reads setting `key`
+local function readByAny(tabs, key)
+    for _, t in ipairs(tabs) do
+        if t.reads[key] then
+            return true
+        end
+    end
+    return false
+end
+
+--- tabs (lane SET-E, set-e-design.md): ctx.tabs, the spec's priorities in the drop-down's order ({ name, label,
+--- reads }), get a strip when there are two or more and one of them reads a per-priority setting (E3). The tab shown is
+--- ctx.pick's when it is one (the session's pick), else the running priority's, else the first (E4); it is set as
+--- ctx.tab, the priority the store binds the per-priority fields to. Its fields: every shared one (common), and each
+--- per-priority one its priority reads, or that no priority's text reads (one read from code shows on every tab).
+--- Returns the fields and the strip node (nil: no strip, the fields as they came).
+function P.Tabs(fields, ctx)
+    local tabs = ctx.tabs or {}
+    local any = false
+    for _, f in ipairs(#tabs >= 2 and fields or {}) do
+        any = any or (not f.common and readByAny(tabs, f.key))
+    end
+    if not any then
+        ctx.tab = nil
+        return fields, nil
+    end
+    local shown
+    for _, t in ipairs(tabs) do
+        shown = shown or (t.name == ctx.pick and t) or nil
+    end
+    for _, t in ipairs(tabs) do
+        shown = shown or (t.name == ctx.priority and t) or nil
+    end
+    shown = shown or tabs[1]
+    ctx.tab = shown.name
+    local out, advanced = {}, false
+    for _, f in ipairs(fields) do
+        local read = readByAny(tabs, f.key)
+        advanced = advanced or f.advanced or false -- (E9) any tab's: every field is on some tab
+        if f.common or shown.reads[f.key] or not read then
+            out[#out + 1] = f
+        end
+    end
+    local strip = { id = ctx.key .. "/tabs", type = "tabs", marker = L["Hekili uses this priority now."], tabs = {} }
+    strip.advanced = advanced
+    local tip = L["Show and change this priority's settings. The Priority drop-down above picks the one Hekili uses."]
+    for i, t in ipairs(tabs) do
+        local marked = t.name == ctx.priority or nil
+        strip.tabs[i] = {
+            id = ctx.key .. "/tab/" .. i,
+            name = t.name,
+            label = t.label,
+            selected = t == shown or nil,
+            marked = marked,
+            tooltip = marked and (tip .. "\n" .. strip.marker) or tip,
+        }
+    end
+    return out, strip
+end
+
 --- scope: the layer each setting is saved in: "spec" for a common one (a consumable, a class defensive), else the
---- selected priority's (one priority on today's pages; the priority tabs pass each tab's).
+--- shown priority's (the tab's, P.Tabs; with no strip the selected priority's).
 function P.Scope(fields, ctx)
     for _, f in ipairs(fields) do
-        f.scope = f.common and "spec" or ctx.priority
+        f.scope = f.common and "spec" or ctx.tab or ctx.priority
     end
     return fields
 end
 
 --- group: the cards: Consumables (the consumables) first, then the spec's own (no section), then each section (a
---- registration's `section`: title and blurb) in the order it first appears.
-function P.Group(fields, ctx)
-    local key = ctx.key
+--- registration's `section`: title and blurb) in the order it first appears. `prefix` (default the spec's key) starts
+--- every card id, `ownTitle` (default "<Spec> Preferences") titles the no-section card: a tab's cards (P.View).
+function P.Group(fields, ctx, prefix, ownTitle)
+    local key = prefix or ctx.key
     local common = { id = key .. "/consumables", title = L["Consumables"], fields = {} }
-    local own = { id = key .. "/preferences", title = format(L["%s Preferences"], ctx.name), fields = {} }
+    local own = { id = key .. "/preferences", title = ownTitle or format(L["%s Preferences"], ctx.name), fields = {} }
     local cards, bySection = { common, own }, {}
     for _, f in ipairs(fields) do
         local card = own
@@ -163,17 +291,18 @@ function P.Filter(cards)
     return out
 end
 
--- a value as the player reads it: on/off, the choice's entry, the number with its unit
+-- a value as the player reads it: on/off, the choice's entry, the number with its unit ("60 seconds")
 local function shown(f, v)
     if f.type == "toggle" then
         return v and L["on"] or L["off"]
     elseif f.type == "choice" then
         return f.list and f.list[v] or tostring(v)
     end
-    return ns.UIKit.FormatValue(v, f.step, f.unit)
+    local n = ns.UIKit.FormatValue(v, f.step)
+    return f.amount and format(f.amount, n) or n
 end
 
---- bind (one field): its value from `store`, its default, the tooltip's "Default (x)" line (generated from the bound
+--- bind (one field): its value from `store`, its default, the tooltip's "Default: x" line (generated from the bound
 --- default, never written into a string: review 2.3) and the changed text (that line, while the value differs).
 --- A field with no default (the priority, Disable) gets neither. A per-priority field (P.Scope) with no priority
 --- (ctx.packExists false: "(none)" or a deleted one, where the store refuses the write) is disabled, and its tooltip says
@@ -181,15 +310,21 @@ end
 function P.BindField(f, store, ctx)
     f.value = store.get(f.key)
     f.default = store.default(f.key)
-    f.disabled = (f.scope ~= nil and f.scope ~= "spec" and not ctx.packExists) or nil
+    f.disabled = (f.scope ~= nil and f.scope ~= "spec" and not (ctx.tab or ctx.packExists)) or nil -- a tab names one
+    -- the code a priority reads the setting by, last in the tooltip (owner 11-30); the key is code, never translated
+    local apl = f.apl and format(L["In APL: %s"], "settings." .. f.key) or nil
     if f.default == nil then
-        f.footer, f.changed = nil, nil
+        f.footer, f.changed = apl, nil
         return f
     end
-    f.footer = format(L["Default |cffffd100(%s)|r"], shown(f, f.default))
-    f.changed = f.value ~= f.default and f.footer or nil
+    local default = format(L["|cffffd100Default:|r %s"], shown(f, f.default))
+    f.changed = f.value ~= f.default and default or nil
+    f.footer = default
     if f.disabled then
         f.footer = f.footer .. "\n" .. L["Select a priority to change this setting."]
+    end
+    if apl then
+        f.footer = f.footer .. "\n" .. apl
     end
     return f
 end
@@ -212,7 +347,7 @@ end
 --- compose: the page: the header band (the spec's icon and name, then the Active and Disable check boxes, left; the
 --- Priority choice with the spyglass and the Advanced switch as labelled rows, right), then the cards (at most
 --- P.COLUMNS columns, a Reset icon in the title row).
-function P.Compose(ctx, cards, store)
+function P.Compose(ctx, cards, store, strip, tabCards)
     local key = ctx.key
     local priority = P.BindField({
         id = key .. "/package",
@@ -224,7 +359,7 @@ function P.Compose(ctx, cards, store)
         list = ctx.priorities,
         order = ctx.priorityOrder,
     }, store, ctx)
-    local hasAdvanced = false
+    local hasAdvanced = strip and strip.advanced or false
     for _, c in ipairs(cards) do
         for _, f in ipairs(c.fields) do
             hasAdvanced = hasAdvanced or (f.advanced and f.type ~= "divider") or false
@@ -293,7 +428,7 @@ function P.Compose(ctx, cards, store)
             },
         },
     }
-    for _, c in ipairs(cards) do
+    local function card(c)
         local node = {
             id = c.id,
             type = "card",
@@ -311,11 +446,46 @@ function P.Compose(ctx, cards, store)
         end
         tree.children[#tree.children + 1] = node
     end
+    for _, c in ipairs(cards) do
+        card(c)
+    end
+    if strip then -- (lane SET-E) the shared cards above, the shown priority's own under the strip
+        tree.children[#tree.children + 1] = strip
+        tree.tabs = strip
+        for _, c in ipairs(tabCards) do
+            card(c)
+        end
+        local shown = false -- a card the switch off leaves on screen
+        for _, c in ipairs(tabCards) do
+            shown = shown or not c.advancedOnly
+        end
+        if not shown then -- (E10) none, or only advanced ones (review M-3): the line goes with the switch on
+            tree.children[#tree.children + 1] = {
+                id = key .. "/tab/none",
+                type = "text",
+                text = L["This priority has no settings of its own."],
+                hideAdvanced = #tabCards > 0 or nil,
+            }
+        end
+    end
     return tree
 end
 
 --- The view tree of the spec in `ctx`, bound to `store` (get, set, default, reset).
 function P.View(ctx, store)
-    local cards = P.Filter(P.Group(P.Scope(P.Collect(ctx.entries or {}, ctx), ctx), ctx), ctx)
-    return P.Compose(ctx, P.Bind(cards, store, ctx), store)
+    local fields, strip = P.Tabs(P.Collect(ctx.entries or {}, ctx), ctx)
+    fields = P.Scope(fields, ctx)
+    if not strip then
+        local cards = P.Filter(P.Group(fields, ctx), ctx)
+        return P.Compose(ctx, P.Bind(cards, store, ctx), store)
+    end
+    -- (E1, E13a) the shared fields' cards above the strip; the shown priority's own in cards of the same titles under it
+    local shared, own = {}, {}
+    for _, f in ipairs(fields) do
+        local t = f.scope == "spec" and shared or own
+        t[#t + 1] = f
+    end
+    local top = P.Bind(P.Filter(P.Group(shared, ctx), ctx), store, ctx)
+    local below = P.Bind(P.Filter(P.Group(own, ctx, ctx.key .. "/tab", L["Priority Preferences"]), ctx), store, ctx)
+    return P.Compose(ctx, top, store, strip, below)
 end

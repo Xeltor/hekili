@@ -1378,6 +1378,12 @@ kept("C_Spell.GetSpellLossOfControlCooldown", "virtual", nothing, "absent on For
 ----------------------------------------------------------------------------------------------------------------------
 -- Casts: the player's own are plain [W PR9], the target's secret [W PR8]. A target cast is interruptible only once
 -- the client said so: unknown reads not interruptible, so no interrupt is recommended without the fact (L1805).
+-- A target cast lives until its end event (or TargetCast.lua's cap); its end time below is rec.est: the hidden-value
+-- library's time left where it answers (L2110: after a crossing t + hi, so a kick readies about the Interrupt Timing
+-- before the end), else the guess (start + 2 s, then just ahead of now).
+-- shortcut: with the library off, unknown or priming the guess stands (a kick 1.75 s in, late on a 1.5 s cast;
+-- while it primes the engine holds a due time on the guess up to 0.5 s from the start, INT-3 review I1); upgrade if
+-- a later client exposes the end plainly.
 
 local CAST_ICON = 136243
 local targetAliasCast
@@ -1406,17 +1412,28 @@ kept("UnitCastingInfo", "hybrid", function(unit, ...)
     local time = now()
     local rec = VS.TargetCast(time)
     if rec then
-        local channel, castBarID, start, interruptible = VS.TargetCastFacts()
+        local channel, castBarID, start, interruptible, priming = VS.TargetCastFacts()
         if channel == false then
-            return "Casting", "", CAST_ICON, start * 1000, rec.est * 1000, false, castBarID, interruptible ~= 1, 0
+            -- Slot 11 carries the priming flag while the library has yet to measure the cast end.
+            return "Casting",
+                "",
+                CAST_ICON,
+                start * 1000,
+                rec.est * 1000,
+                false,
+                castBarID,
+                interruptible ~= 1,
+                0,
+                castBarID,
+                priming
         end
     else
         local channel, bar, start, finish, interruptible, spell = targetAliasCast(time)
         if channel == false then
-            return "Casting", "", CAST_ICON, start, finish, false, bar, interruptible ~= true, spell or 0
+            return "Casting", "", CAST_ICON, start, finish, false, bar, interruptible ~= true, spell or 0, bar, false
         end
     end
-end, "player plain [W PR9]; target secret [W PR8]; TargetCast()")
+end, "player plain [W PR9]; target secret [W PR8]; TargetCast(), the priming flag 11th")
 
 kept("UnitChannelInfo", "hybrid", function(unit, ...)
     if unit == "player" then

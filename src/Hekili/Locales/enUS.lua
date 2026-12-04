@@ -47,7 +47,7 @@ L["Enemy nameplates are off, so in this instance Hekili Forever counts only your
 
 -- Hekili/Options/ChatCommands.lua
 L["Invalid command. Type '/hekili help' to see the available commands."] = true
-L["Target Swap minimum time to die set to %d seconds."] = true
+L["Target Swap minimum time to die set to %d |4second:seconds;."] = true
 L["|cFF00FF00ON|r"] = true
 L["|cFFFF0000OFF|r"] = true
 L["Target Swap toggle set to %s."] = true
@@ -745,7 +745,7 @@ L["If checked, abilities that require the |cFFFFD100Interrupts|r toggle can be r
 L["Show in Separate %s Interrupts Display"] = true
 L["If checked, abilities that require the |cFFFFD100Interrupts|r toggle will be shown separately in your %s Interrupts display."] = true
 L["Interrupt Timing"] = true
-L["By default, interrupts are recommended when an enemy's cast has 0.25 seconds (or less) remaining.\n\nIf set to 2, an interrupt could be recommended when the cast has less than 2 seconds remaining."] = true
+L["By default, interrupts are recommended when an enemy's cast has 0.25 seconds (or less) remaining.\n\nIf set to 2, an interrupt could be recommended when the cast has less than 2 seconds remaining.\n\nAn interrupt that triggers the global cooldown is recommended earlier, once your usual global cooldown plus this time remain."] = true
 L["Set a key to toggle recommendations of Defensives on or off.\n\nThis toggle applies primarily to Tank specializations."] = true
 L["Enable Defensives"] = true
 L["If checked, abilities that require the |cFFFFD100Defensives|r toggle can be recommended.\n\nThis toggle applies primarily to Tank specializations."] = true
@@ -1066,9 +1066,21 @@ L["The picks on the lane."] = true
 L["The lane's time axis, the ruler and the focus zone."] = true
 
 -- Hekili/Options/SettingsPage.lua
+L["Entered in seconds."] = true
+L["%s |4second:seconds;"] = true
+L["Entered in percent."] = true
+L["%s%%"] = true
+L["Entered in combo points."] = true
+L["%s |4combo point:combo points;"] = true
+L["Entered in %s."] = true
+L["%s %s"] = true
+L["Hekili uses this priority now."] = true
+L["Show and change this priority's settings. The Priority drop-down above picks the one Hekili uses."] = true
 L["Consumables"] = true
 L["on"] = true
 L["off"] = true
+L["In APL: %s"] = true
+L["|cffffd100Default:|r %s"] = true
 L["Select a priority to change this setting."] = true
 L["The priority Hekili uses for this specialization's recommendations."] = true
 L["Show advanced settings"] = true
@@ -1079,6 +1091,8 @@ L["Disable"] = true
 L["Open this priority and its action lists."] = true
 L["Settings"] = true
 L["Reset %s to defaults"] = true
+L["This priority has no settings of its own."] = true
+L["Priority Preferences"] = true
 
 -- Hekili/Options/CdmPanelView.lua
 L["In combat"] = true

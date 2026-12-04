@@ -199,10 +199,13 @@ describe("LibHiddenValues capability", function()
         assert.is_false(Fake.login())
         assert.are.same({ "unavailable", "selftest" }, { h:State() })
         table.sort(caps)
-        assert.are.same(
-            { "aura:unavailable:selftest", "health:unavailable:selftest", "power:unavailable:selftest" },
-            caps
-        )
+        assert.are.same({
+            "aura:unavailable:selftest",
+            "bool:unavailable:selftest",
+            "cast:unavailable:selftest",
+            "health:unavailable:selftest",
+            "power:unavailable:selftest",
+        }, caps)
         Fake.tick(3)
         assert.is_nil(lib.drv:GetScript("OnUpdate"))
     end)
@@ -262,7 +265,13 @@ describe("LibHiddenValues capability", function()
         assert.are.equal(0, (lib:GetStats()))
         assert.is_nil(lib.drv:GetScript("OnUpdate"))
         table.sort(caps)
-        assert.are.same({ "aura:unavailable:off", "health:unavailable:off", "power:unavailable:off" }, caps)
+        assert.are.same({
+            "aura:unavailable:off",
+            "bool:unavailable:off",
+            "cast:unavailable:off",
+            "health:unavailable:off",
+            "power:unavailable:off",
+        }, caps)
         lib:SetEnabled(true)
         assert.are.equal("pending", (h:State()))
         Fake.login()

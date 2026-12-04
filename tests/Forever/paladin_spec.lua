@@ -5,6 +5,8 @@
 -- by blocks on us. What Hekili does with the rest is verified in game (the checkpoint list, docs/dev/layout.md).
 local ld = require("Forever.helpers.load_druid")
 local headless = require("Game.harness.headless")
+local replay = require("Game.harness.replay")
+local ws = require("Forever.helpers.wowsims")
 
 local FILE = "src/Hekili_Paladin/Paladin.lua"
 
@@ -159,11 +161,22 @@ describe("Forever Paladin", function()
             w.state.spec = { [key] = true } -- the pack's functions read state.spec (the file's `spec` is the class)
             return { ld.run(fsr.spirit, e), ld.run(fsr.mp5, e) }
         end
-        assert.are.same({ 11.9, 5.1 }, seed("retribution")) -- the e4ef929e54 log: 17.00 outside, 5.10 while casting
-        assert.are.same({ 16.5, 0 }, seed("protection")) -- the e4ef929e54 log: 16.50 outside, none while casting
-        -- Holy Shock known (the Holy Shock build, its own gear): its own log, 25.13 outside, 7.54 while casting
+        -- the seed pays its build's a4bb3482df log (L2173): spirit + mp5 the not-casting rate (Tag 2 ticks x 10), mp5
+        -- the casting rate (Tag 1); the spirit slot is the difference, never the out-of-rule total
+        local function pays(log, got)
+            local idle, casting = replay.manaRegen(replay.parse(ws.log(log)).ev)
+            assert.is_true(
+                math.abs(got[1] + got[2] - idle) < 1e-6,
+                log .. " idle " .. idle .. " seed " .. got[1] + got[2]
+            )
+            assert.is_true(math.abs(got[2] - casting) < 1e-6, log .. " casting " .. casting .. " seed " .. got[2])
+        end
+        pays("paladin_retribution", seed("retribution")) -- 32.52 outside = 18.12 spirit + 14.40 casting
+        pays("paladin_retribution_sof", seed("retribution")) -- the same build
+        pays("paladin_protection", seed("protection")) -- 16.50 outside, none while casting
+        -- Holy Shock known (the Holy Shock build, its own gear): 32.52 outside = 12.68 + 19.84 casting (Reverence 2/2)
         w.game.known[1311606] = true
-        assert.are.same({ 17.59, 7.54 }, seed("retribution"))
+        pays("paladin_holy_shock", seed("retribution"))
         -- Protection knows Holy Shock too (its kit): it keeps its own seed
         assert.are.same({ 16.5, 0 }, seed("protection"))
         w.game.known[1311606] = nil
@@ -892,6 +905,7 @@ describe("Forever Paladin priorities", function()
                     -- stoneform: the Dwarf racial (Hekili_Shared/Races), rule 13's low-health line for a tank
                     -- use_items is Hekili's `all` (Hekili_Shared/Shared/Items.lua), as in druid_spec
                     local shared = e.action == "use_items"
+                        or e.action == "variable"
                         or merged.abilities[e.action] ~= nil
                         or merged.racial[e.action] ~= nil
                     assert.is_true(cls.abilities[e.action] ~= nil or isList or shared, where)
@@ -934,6 +948,15 @@ describe("Forever Paladin priorities", function()
         end
     )
 
+    it("Retribution Seal of Fury keeps Righteousness up before learning Fury", function()
+        line(
+            "Retribution Seal of Fury (wowsims.com)",
+            "default",
+            "seal_of_righteousness",
+            "!action.seal_of_fury.known&!seal_up"
+        )
+    end)
+
     it("Protection (wowsims.com): Seal of Fury and Holy Shield at tier 2 (the retired list's tiers)", function()
         local _, sof = line("Protection (wowsims.com)", "default", "seal_of_fury")
         local _, hs = line("Protection (wowsims.com)", "default", "holy_shield")
@@ -945,7 +968,7 @@ describe("Forever Paladin priorities", function()
             "Protection (wowsims.com)",
             "default",
             "stoneform",
-            "health.known&health.pct<=settings.stoneform_health&(!action.divine_shield.known||!buff.divine_shield.up)"
+            "health.known&health.pct<=settings.stoneform_health&!buff.divine_shield.up"
         )
     end)
 

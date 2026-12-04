@@ -41,14 +41,14 @@ actions+=/life_tap,if=(mana.pct_lo<30&fight_remains>60)
 | `<resource>.max` | Read | The maximum, read from the game | n/a |
 | `<resource>.current`, `<resource>.pct` | Estimated | The best guess for mana, energy and rage, which the game hides | `<resource>.lo`, `<resource>.pct_lo` |
 | `<resource>.lo`, `<resource>.pct_lo` | Estimated | The low end of the estimate: the amount that is certain to be there | n/a |
-| `<resource>.hi` | Estimated | The high end of the estimate | n/a |
+| `<resource>.hi`, `<resource>.pct_hi` | Estimated | The high end of the estimate: Hekili's best upper bound, which can sit under the true amount | n/a |
 | `<resource>.deficit`, `<resource>.deficit_pct` | Estimated | Worked out from the best guess | `<resource>.hi>=<resource>.max-<N>` to act before the resource caps |
 | `<resource>.regen` | Estimated | The regeneration rate the class pack models | n/a |
 | `<resource>.time_to_max`, `<resource>.time_to_<N>`, `<resource>.time_to_deficit_<N>` | Estimated | Worked out from the best guess, not the low end | A comparison that waits, such as `energy.lo>=60` |
 | `cast_regen` | Estimated | From the modelled regeneration | n/a |
 
 - A comparison such as `energy.lo>=60` also waits: Hekili Forever shows the ability as far ahead as the resource takes to arrive ([Comparisons that wait](APL-Expression-Reference#comparisons-that-wait)).
-- The high end has no percentage: write `mana.hi>=mana.max*0.9`, not `mana.pct_hi`.
+- To ask that a resource is at most an amount, test the high end, such as `rage.hi<=40`: it is true when Hekili's upper bound is at most 40. That bound can sit under the true amount, so the line can be true while the resource is over 40.
 - A resource the class does not have, such as `mana` on a class without mana, is an error in the condition.
 
 ## Time to die and fight length
@@ -119,7 +119,7 @@ actions+=/life_tap,if=(mana.pct_lo<30&fight_remains>60)
 | `target.is_boss` | Read | Read from the game, in the open world and in dungeon and raid boss fights | n/a |
 | `target.creature_type`, `target.is_undead`, `target.is_demon` | Limited | Read in the open world; `unknown` and false in dungeons and raids | n/a |
 | `target.is_targeting_player` | Limited | Read in the open world; false while the game hides it, as in dungeon fights | n/a |
-| `target.casting` | Estimated | Whether the target is casting is read; how long the cast lasts is not | n/a |
+| `target.casting` | Read | True while the target casts something the game said can be interrupted; false while that is not known, and for a cast that cannot be interrupted. How much of the cast is left is read in bands (LibHiddenValues) for interrupt timing | n/a |
 | `target.moving` | Limited | Read out of combat; false in combat, because the game hides the target's speed | n/a |
 
 ## Enemies

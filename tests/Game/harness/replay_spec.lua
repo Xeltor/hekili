@@ -887,7 +887,7 @@ end)
 
 describe("the replay's channels and hard casts (central fix 22, gap BC)", function()
     local LOG = table.concat({
-        "# wowsims 0123456789abcdef0123456789abcdef01234567 test_spec seed 101 10 s target 63",
+        "# wowsims 0123456789abcdef0123456789abcdef01234567 test_spec seed 101 15 s target 63",
         "[0.00] [Tester (#1)] Casting {SpellID: 900060} (Cost = 0.000, Cast Time = 0s, GCD = 1.5s, Effective Time = 1.5s)",
         "[0.00] [Tester (#1)] Completed cast {SpellID: 900060}",
         "[0.00] [Target 1] Aura gained: {SpellID: 900060}",
@@ -898,6 +898,10 @@ describe("the replay's channels and hard casts (central fix 22, gap BC)", functi
         "[4.50] [Tester (#1)] Completed cast {SpellID: 900061}",
         "[5.00] [Tester (#1)] Casting {SpellID: 900062} (Cost = 0.000, Cast Time = 0s, GCD = 1.5s, Effective Time = 1.5s)",
         "[5.00] [Tester (#1)] Completed cast {SpellID: 900062}",
+        "[9.00] [Tester (#1)] Casting {SpellID: 900060} (Cost = 0.000, Cast Time = 0s, GCD = 1.5s, Effective Time = 1.5s)",
+        "[9.00] [Tester (#1)] Completed cast {SpellID: 900060}",
+        "[9.00] [Target 1] Aura gained: {SpellID: 900060}",
+        "[14.00] [Target 1] Aura faded: {SpellID: 900060}",
     }, "\n")
     local HC = {
         Hekili = {
@@ -912,9 +916,11 @@ describe("the replay's channels and hard casts (central fix 22, gap BC)", functi
         },
     }
 
-    it("feeds a channel's start and its stop at the aura's fade (else its declared length), a cast's START", function()
+    -- L2142: the client's channel end is its full length (the beam's natural 5 s run at 9.00; UnitChannelInfo in game):
+    -- the clip at 2.50 only stops it early
+    it("feeds a channel's start (full length), its stop at the fade (else its length), a cast's START", function()
         local R = replay.new(LOG, HC)
-        local W = at(R.world(WO, 1), R.pull + 10)
+        local W = at(R.world(WO, 1), R.pull + 15)
         local s = require("Game.harness.observer").observe(W, require("Game.harness.observer").DEFAULTS)
         local function rel(ms)
             return ms and ("%.2f"):format(ms / 1000 - R.pull) or "nil"
@@ -930,7 +936,7 @@ describe("the replay's channels and hard casts (central fix 22, gap BC)", functi
             end
         end
         assert.are.same({
-            "0.00 @channel 0.00 2.50 900060",
+            "0.00 @channel 0.00 5.00 900060",
             "0.00 UNIT_SPELLCAST_CHANNEL_START 900060",
             "0.00 UNIT_SPELLCAST_SUCCEEDED 900060",
             "2.50 @channel nil nil nil",
@@ -945,6 +951,11 @@ describe("the replay's channels and hard casts (central fix 22, gap BC)", functi
             "5.00 UNIT_SPELLCAST_SUCCEEDED 900062",
             "8.00 @channel nil nil nil",
             "8.00 UNIT_SPELLCAST_CHANNEL_STOP 900062",
+            "9.00 @channel 9.00 14.00 900060",
+            "9.00 UNIT_SPELLCAST_CHANNEL_START 900060",
+            "9.00 UNIT_SPELLCAST_SUCCEEDED 900060",
+            "14.00 @channel nil nil nil",
+            "14.00 UNIT_SPELLCAST_CHANNEL_STOP 900060",
         }, out)
     end)
 end)
@@ -1162,6 +1173,53 @@ describe("the replay's position", function()
         end
         assert.are.equal(8, n)
         assert.is_nil(replay.new(log, H).world(WO, 1).distance) -- no request distance: no positions until a move
+    end)
+end)
+
+describe("the replay's pools (replay.pools)", function()
+    local function pools(lines)
+        local out = { "# wowsims 0123456789abcdef0123456789abcdef01234567 test_spec seed 101 10 s target 63" }
+        for _, l in ipairs(lines) do
+            out[#out + 1] = l
+        end
+        return replay.pools(replay.parse(table.concat(out, "\n")).ev)
+    end
+    local GAIN = "[-3.60] [Tester (#1)] Gained 379.500 mana from {OtherID: 21} (5690.200 --> 6069.700) of 6070 total."
+    local CAPPED =
+        "[-3.50] [Tester (#1)] Gained 1.200 mana from {OtherID: 2, Tag: 1} (6069.700 --> 6069.700) of 6070 total."
+
+    it("takes a capped regen line's value as the pool: the log prints its total rounded (rp-wlk r2)", function()
+        local start0, maxOf = pools({ GAIN, CAPPED })
+        assert.are.equal(5690.2, start0[0])
+        assert.is_true(math.abs(maxOf[0] - 6069.7) < 1e-9)
+    end)
+
+    it("keeps the printed total with no capped line, or a capped one at a moved maximum", function()
+        local _, maxOf = pools({ GAIN })
+        assert.are.equal(6070, maxOf[0])
+        _, maxOf = pools({
+            GAIN,
+            "[9.00] [Tester (#1)] Gained 1.200 mana from {OtherID: 2, Tag: 1} (6300.000 --> 6300.000) of 6300 total.",
+        })
+        assert.are.equal(6070, maxOf[0])
+    end)
+end)
+
+-- L2172 (HAR-1a2): a boosted regen line (Innervate, Evocation) carries ", N of it from regen boosts" before its
+-- values; dropping it left the replay's mana flat under the boost (Feral 44.00).
+describe("the replay's boosted regen lines", function()
+    it("parses '..., N of it from regen boosts (a --> b)' as a power line with its after-value", function()
+        local p = replay.parse(table.concat({
+            "# wowsims 0123456789abcdef0123456789abcdef01234567 test_spec seed 101 10 s target 63",
+            "[1.00] [Tester (#1)] Gained 11.800 mana from {OtherID: 2, Tag: 1}, 11.640 of it from regen boosts "
+                .. "(14.200 --> 26.000) of 4000 total.",
+        }, "\n"))
+        local e = p.ev[1]
+        assert.is_truthy(e, "the boosted line is an event")
+        assert.are.same(
+            { "power", "mana", 11.8, 14.2, 26, 2, 1, 4000 },
+            { e.kind, e.name, e.amount, e.from, e.to, e.other, e.tag, e.total }
+        )
     end)
 end)
 

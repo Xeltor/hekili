@@ -2,7 +2,7 @@
 -- Values from wowsims/forever (MIT, https://github.com/wowsims/forever) ui/specs/druid/feralbear/presets.ts: BearTalents
 -- (:16, '050022-2322030212310212501-055', the same string as at e2842f0a78), DefaultOptions (:44-47), OtherDefaults
 -- (:78-93: Tauren, Engineering/Enchanting, 25 yd, 250 ms reaction, the healing model below); the APL is
--- apls/adaptive.apl.json (:10, :12 ROTATION_ADAPTIVE "Adaptive Bear"), the gear gear_sets/default.gear.json (:11). The
+-- apls/adaptive.apl.siml (:10, :12 ROTATION_ADAPTIVE "Adaptive Bear"), the gear gear_sets/bear.gear.siml (:11). The
 -- re-pin from e2842f0a78 changed only the APL: b19089ff45 dropped its autocastOtherCooldowns entry (6 lines), so the
 -- pack's lines are the old pin's (the translator already omitted that entry).
 -- Re-pin e5a9cd2a2d -> e4ef929e54: BearTalents '050022-5023030212310112501-055' (presets.ts:14); the gear file
@@ -34,6 +34,12 @@
 -- also offers Classic health cues during combat when no band is available.
 -- Sim-setup difference (ruling L16): wowsims's sim starts in Dire Bear Form (its pre-pull) and its list never shifts, so out of form
 -- the list showed nothing; the `bear_form` line (the Feral APL's own cat_form pattern) never fires in the replay.
+-- Re-pin ab0f00e4fc -> a4bb3482df (RP-DRU, owner Q3 L2035): the talents follow upstream's HybridTalents
+-- 050012-50230302123110125011-055 (gear stays BearGear); upstream's Maul line has no rage floor (maul_min_rage gone)
+-- and the in-combat Enrage line is gone (the pre-pull one stays); Swipe at the
+-- bleed-immune Swipe rage on a bleed-immune target (`bleed_immune`). Replay 0.965 (109/113), floor 0.96 (two
+-- same-instant Roar fades, two hits-taken rage reads: CN7); live L60 re-floored 6.0 -> 6.9 (owner (A): Maul spends
+-- each swing's rage off the GCD in a world with no hits-taken rage; with a 20 rage floor back, 4.3).
 local groupMelee = "feral_group_enemy&feral_spell_range"
 return require("tools.wowsims.feral_pve")({
     class = "DRUID",
@@ -41,12 +47,12 @@ return require("tools.wowsims.feral_pve")({
     spec = "guardian",
     name = "Guardian",
     talentTree = "druid",
-    apl = "ui/specs/druid/feralbear/apls/adaptive.apl.json",
+    apl = "ui/specs/druid/feralbear/apls/adaptive.apl.siml",
     player = {
         race = "RaceTauren",
         class = "ClassDruid",
-        gear = "ui/specs/druid/feralbear/gear_sets/default.gear.json",
-        talentsString = "050022-5023030212310112501-055",
+        gear = "ui/specs/druid/feralbear/gear_sets/bear.gear.siml",
+        talentsString = "050012-50230302123110125011-055",
         specKey = "feralBearDruid",
         options = { startingRage = 0, assumeBleedActive = true },
         profession1 = "Engineering",
@@ -70,6 +76,9 @@ return require("tools.wowsims.feral_pve")({
     },
     executePhase = "execute_phase",
     map = {},
+    -- the Adaptive Combat Assistant (272437, registered by lane gear-2) stays out of reactive_defensive_trinkets: a
+    -- defensive needs its own toggle key and threshold on Guardian's and Feral's pages (owner question, gear-2 report)
+    omitItems = { 272437 },
     -- Faerie Fire's armor and Demoralizing Roar's attack power are exclusive effects (wowsims
     -- sim/core/debuffs_generated_test.go:326 with Curse of Recklessness, :446 with Demoralizing Shout): rule 10
     exclusive = { [9907] = true, [9898] = true },
@@ -92,6 +101,7 @@ return require("tools.wowsims.feral_pve")({
     -- The Feral extension puts this self-defensive before Barkskin when it can be funded.
     condition = { frenzied_regeneration = false },
     settings = {
+        bleed_immune = { default = false, desc = "the target takes no bleeds, set by the player" },
         frenzied_regeneration_health = { default = 25, desc = "player health threshold, percent" },
     },
     maintenance = { demoralizing_roar = { setting = "maintain_demoralizing_roar", orWhen = "feral_defensive_roar" } },

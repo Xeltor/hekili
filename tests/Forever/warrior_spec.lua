@@ -1202,15 +1202,17 @@ describe("Forever Warrior", function()
         assert.is_true(lw.run(w.abilities.execute.usable, e))
     end)
 
-    it("registers the three priorities exactly as tools/make_pack.lua prints them", function()
+    it("registers the four priorities exactly as tools/make_pack.lua prints them", function()
         local printed = {}
         local pipe = assert(io.popen(LUA .. " tools/make_pack.lua"))
         for line in pipe:lines() do
             printed[#printed + 1] = { line:match("^(%d+) (.+)$") }
         end
         pipe:close()
-        assert.are.equal(3, #w.packs)
-        for i, name in ipairs({ "Protection (wowsims.com)", "Fury (wowsims.com)", "Arms (wowsims.com)" }) do
+        assert.are.equal(4, #w.packs)
+        local names =
+            { "Protection (wowsims.com)", "Fury (wowsims.com)", "Arms (wowsims.com)", "Fury 2H (wowsims.com)" }
+        for i, name in ipairs(names) do
             assert.are.same({ name, tonumber(printed[i][1]), printed[i][2] }, w.packs[i])
         end
         assert.is_nil(w.options) -- each spec's package is NewClass's
@@ -1268,6 +1270,12 @@ describe("Forever Warrior", function()
             ["Protection (wowsims.com) heroic_strike"] = { 2, 2, 2, 2 }, -- PvP, excess, ordinary and raid dumps
             ["Protection (wowsims.com) cleave"] = { 2, 2, 2 },
             ["Protection (wowsims.com) victory_rush"] = { 1, 1, 1, 1, 1 }, -- full heal, expiring proc, PvP, ordinary and raid
+            ["Fury 2H (wowsims.com) overpower"] = { 1, 1, 1 }, -- same field priority and weave tiers as Fury
+            ["Fury 2H (wowsims.com) heroic_strike"] = { 2, 2, 2 },
+            ["Fury 2H (wowsims.com) cleave"] = { 2, 2 },
+            ["Fury 2H (wowsims.com) rend"] = { 2, 2, 2 },
+            ["Fury 2H (wowsims.com) battle_stance"] = { 1, 1, 1 },
+            ["Fury 2H (wowsims.com) victory_rush"] = { 1, 1, 1, 1 },
         }, focus) -- the user's tiers (2026-10-21; Heroic Strike and Cleave always 2, Victory Rush 1: 2026-10-22): the main strikes (Mortal Strike, Slam, Execute, Bloodthirst, Whirlwind,
         -- Shield Slam) are rotational, untiered, and so is Protection's Sunder Armor
     end)
@@ -1285,7 +1293,7 @@ describe("Forever Warrior", function()
                                 local _, times = criteria:gsub("talent%.improved_berserker_rage%.enabled", "")
                                 assert.are.equal(1, times, p.name .. " " .. list .. " " .. i)
                                 if criteria:find("talent.gore_drinker.enabled", 1, true) then
-                                    assert.are.equal("Fury (wowsims.com)", p.name)
+                                    assert.is_true(p.name == "Fury (wowsims.com)" or p.name == "Fury 2H (wowsims.com)")
                                     assert.is_truthy(criteria:find("warrior_field&", 1, true))
                                     assert.is_truthy(criteria:find("buff.gore_drinker.down", 1, true))
                                     field = field + 1
@@ -1297,7 +1305,7 @@ describe("Forever Warrior", function()
                     end
                 end
             end
-            assert.are.same({ 3, 1 }, { sustained, field })
+            assert.are.same({ 5, 2 }, { sustained, field })
         end
     )
 
@@ -1319,7 +1327,7 @@ describe("Forever Warrior", function()
         local def = dofile("src/Hekili_Warrior/APLs/packs.lua")
         assert.are.same({
             "WARRIOR",
-            { "Protection (wowsims.com)", "Fury (wowsims.com)", "Arms (wowsims.com)" },
+            { "Protection (wowsims.com)", "Fury (wowsims.com)", "Arms (wowsims.com)", "Fury 2H (wowsims.com)" },
         }, { def.class, def.packs })
         local byName = assert(loadfile("tools/make_pack.lua"))("lists", "warrior")
         local byDefault = assert(loadfile("tools/make_pack.lua"))("lists")
@@ -1402,7 +1410,8 @@ describe("Forever Warrior", function()
     it("rechecks field Fury Slam on a newer observed swing before its outcome row is published", function()
         local headless = require("Game.harness.headless")
         local C = require("Forever.helpers.fury_gate").content(24)
-        local H = headless.new({ character = C.character(), pack = C.PACK })
+        local character = C.character()
+        local H = headless.new({ character = character, pack = C.PACK })
         assert.are.same({}, H.loadErrors)
 
         local ctl, st = H.ctl, H.Hekili.State
@@ -1412,7 +1421,7 @@ describe("Forever Warrior", function()
         H.Fire("PLAYER_REGEN_DISABLED")
         assert.is_true(headless.cycle(H, ctl.now + 0.2))
 
-        local older, speed = ctl.now + 0.1, 2.1
+        local older, speed = ctl.now + 0.1, character.speed[1]
         st.swings.mh_actual = older
         local observed = older + speed
         ctl.now = observed

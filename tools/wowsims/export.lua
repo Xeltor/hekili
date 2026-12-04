@@ -23,9 +23,9 @@ local json = require("dkjson")
 local M = {}
 
 --- The two wowsims/forever commits of the per-spec pin (docs/dev/wowsims-packs.md "Moving the pin"): OLD, the pin every
---- spec still sits at (the 0.9 re-pin's, e4ef929e54), and NEW, the re-pin's target (ab0f00e4fc, pin 4). Each has its
---- oracle patch set in tools/wowsims/sim-pin/<first 12 hex>/.
-local OLD, NEW = "e4ef929e54794ea16dc9a3c4b4f9d4688d500679", "ab0f00e4fc83cdede13ba8a184f2a384b8efa3ab"
+--- spec still sits at (ab0f00e4fc, pin 4), and NEW, the 1.0.0 re-pin's target (a4bb3482df, pin 5: upstream master on
+--- 2026-12-02, the pin cut-off, ledger L1885 D8). Each has its oracle patch set in tools/wowsims/sim-pin/<first 12 hex>/.
+local OLD, NEW = "ab0f00e4fc83cdede13ba8a184f2a384b8efa3ab", "a4bb3482dff9ebdab523139459092800934b7d00"
 M.OLD_PIN, M.NEW_PIN = OLD, NEW
 --- The commit each spec's recipe, request and log come from (its checkout and oracle CLI;
 --- tests/Forever/wowsims_pin_spec.lua). A class lane flips its spec by re-exporting it at NEW and changing its own
@@ -62,9 +62,9 @@ M.SPEC_PIN = {
 
     paladin_retribution = NEW,
 
-    priest_shadow = NEW,
+    paladin_retribution_sof = NEW,
 
-    priest_smite = NEW,
+    priest_shadow = NEW,
 
     rogue_assassination = NEW,
 
@@ -90,6 +90,8 @@ M.SPEC_PIN = {
 
     warrior_fury = NEW,
 
+    warrior_fury_2h = NEW,
+
     warrior_protection = NEW,
 }
 
@@ -101,7 +103,8 @@ M.OUT = os.getenv("WOWSIMS_OUT") or "tests/Forever/wowsims/"
 M.SEED, M.DURATION, M.TARGET_LEVEL = 101, 180, 63
 
 -- The encounter of every export (the spike's: wowsims's default target, one, 180 s, execute at 20%; the pin's sim
--- reads only the 20% and 35% phases).
+-- reads only the 20% and 35% phases). No mob type: upstream's default target has none since 49333c3997 (owner
+-- 2026-12-02, L2035; the logs at both pins are the same without it).
 M.ENCOUNTER = {
     duration = M.DURATION,
     executeProportion20 = 0.2,
@@ -111,7 +114,6 @@ M.ENCOUNTER = {
             level = M.TARGET_LEVEL,
             -- index 15 (1-based) is attack power 320, index 28 armour 3731: wowsims's default target
             stats = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 320, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3731 },
-            mobType = "MobTypeMechanical",
             swingSpeed = 2,
             minBaseDamage = 2601,
             parryHaste = true,

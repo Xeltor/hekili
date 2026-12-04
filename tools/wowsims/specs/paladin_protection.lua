@@ -95,13 +95,13 @@ add(
 add(
     "templars_bulwark,use_off_gcd=1,display_below=45,if=toggle.defensives&prot_pal_combat_defense&buff.templars_bulwark.down"
 )
-local noShield = "(!action.divine_shield.known|!buff.divine_shield.up)"
-addHealth("lay_on_hands", 15, "combat>0&toggle.defensives&prot_pal_emergency_heal&" .. noShield)
+local noShield = "!buff.divine_shield.up"
+addHealth("lay_on_hands", 15, "combat>0&toggle.defensives&prot_pal_emergency_heal")
 add("hammer_of_justice,display_below=45,if=toggle.defensives&prot_pal_stun_to_heal")
 addHealth("healthstone", 30, "toggle.defensives&prot_pal_combat_defense")
 addHealth("healing_potion", 40, "toggle.defensives&prot_pal_combat_defense")
 addHealth("divine_shield", 20, "toggle.defensives&prot_pal_solo_immunity")
-add("divine_protection,display_below=20,if=toggle.defensives&prot_pal_solo_immunity")
+addHealth("divine_protection", 20, "toggle.defensives&prot_pal_solo_immunity&!action.divine_shield.known")
 add(
     "hammer_of_justice,if=prot_pal_attack_target&combat>0&toggle.interrupts&debuff.casting.up"
         .. "&!boss&!target.is_boss&target.within10&!target.outside10&debuff.hammer_of_justice.down&pve_priority_interrupt"
@@ -220,6 +220,10 @@ return {
     extra = extra,
     settings = {
         divine_shield_health = { default = 20, desc = "player health threshold, percent" },
+        divine_protection_health = {
+            default = 20,
+            desc = "player health threshold, percent; full immunity for 6 or 8 s without attacking, only before Divine Shield is learned",
+        },
         lay_on_hands_health = { default = 15, desc = "player health threshold, percent" },
     },
 }

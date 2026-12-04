@@ -767,11 +767,12 @@ local HekiliSpecMixin = {
     --   advanced true: an advanced setting (shown when the page shows advanced settings)
     --   defaults { [priority id] = value }: that priority's default instead of `value`; each value of `value`'s type
     --            (a choice's: one of its candidates); `value` itself is never a table
-    --   unit     a non-empty string: the unit the value is in
+    --   unit     the unit KIND the value is in ("seconds", "percent", "combo_points", or a power: "energy",
+    --            "rage", "mana", "focus", "runic_power"; Options/SettingsPage.lua P.UNITS), never a translated word:
+    --            the settings page names it in the player's language (a power by the client's own name)
     --   item     an item id: the item the setting is for; the label draws it as that item's icon + name
-    --   showIf   { key = <a setting registered before this one on the same spec>, value = <a value of it> }: shown
-    --            only while that setting has that value. Data only: never a talent or the level.
-    --   spell    an ability key: the label shows that ability's icon + name (a spell's, an item ability's list label)
+    --   spell    an ability key: the label shows that ability's icon + name (a spell's, an item ability's list label);
+    --            a name inside a phrase is written as the kit's token ("Maintain {spell:6343}"), never typed
     --   spells   a choice's { [value] = ability key }: that value's entry shows the ability's icon + name
     RegisterSetting = function( self, key, value, option, ... )
         local trees = rawget( self, "trees" )
@@ -798,13 +799,15 @@ local HekiliSpecMixin = {
         if type( value ) == "table" or type( value ) == "function" then bad( "the default is a " .. type( value ) .. " (per-priority defaults go in `defaults`)" ) end
 
         -- the store's and the page's fields, taken out: AceConfig rejects unknown keys
-        local section, advanced, defaults, unit, showIf, spell, spells = option.section, option.advanced, option.defaults, option.unit, option.showIf, option.spell, option.spells
-        option.section, option.advanced, option.defaults, option.unit, option.showIf, option.spell, option.spells = nil, nil, nil, nil, nil, nil, nil
+        local section, advanced, defaults, unit, spell, spells = option.section, option.advanced, option.defaults, option.unit, option.spell, option.spells
+        option.section, option.advanced, option.defaults, option.unit, option.spell, option.spells = nil, nil, nil, nil, nil, nil
         local item = option.item -- (owner 11-30) the item the setting is for: the settings page draws it (icon + name)
         option.item = nil
         -- (owner 2026-11-29) a health threshold (ns.HealthOption) is common to the spec's priorities, a talent's too
         local healthCommon = ns.COMMON_OPTION and option[ ns.COMMON_OPTION ]
         if ns.COMMON_OPTION then option[ ns.COMMON_OPTION ] = nil end
+        -- the page honours `hidden` (SettingsPageView P.OwnHidden) and the priority scope, never a setting's own `disabled`
+        if option.disabled ~= nil then bad( "`disabled` is not honoured by the settings page (use `hidden`)" ) end
         if option.sim ~= nil then bad( "`sim` is gone: the harness sets its values on its own profile" ) end
 
         -- a choice (`select`): its default and each per-priority default must be candidates (keys of `values`)
@@ -815,7 +818,8 @@ local HekiliSpecMixin = {
         candidate( value )
 
         if advanced ~= nil and type( advanced ) ~= "boolean" then bad( "advanced is not a boolean" ) end
-        if unit ~= nil and ( type( unit ) ~= "string" or unit == "" ) then bad( "unit is not a non-empty string" ) end
+        local units = ns.SettingsPage and ns.SettingsPage.UNITS
+        if unit ~= nil and units and not units[ unit ] then bad( ( "unit %q is not a unit kind" ):format( tostring( unit ) ) ) end
         if item ~= nil and ( type( item ) ~= "number" or item < 1 or item % 1 ~= 0 ) then bad( "item is not an item id" ) end
         if spell ~= nil and ( type( spell ) ~= "string" or spell == "" ) then bad( "spell is not an ability key" ) end
         if spells ~= nil then
@@ -833,15 +837,6 @@ local HekiliSpecMixin = {
                 candidate( v )
             end
         end
-        if showIf ~= nil then
-            local other = type( showIf ) == "table" and type( showIf.key ) == "string" and ns.SettingEntry( self.id, showIf.key, self )
-            if not other then bad( "showIf names no setting registered before it on this spec" ) end
-            if showIf.value == nil or type( showIf.value ) ~= type( other.default ) then bad( "showIf.value is not a value of " .. showIf.key ) end
-            for k in pairs( showIf ) do
-                if k ~= "key" and k ~= "value" then bad( "showIf." .. tostring( k ) .. " is not a field (key, value)" ) end
-            end
-        end
-
         local entry = {
             name = key,
             default = value,
@@ -851,7 +846,6 @@ local HekiliSpecMixin = {
             advanced = advanced,
             unit = unit,
             item = item,
-            showIf = showIf,
             section = section,
             spell = spell,
             spells = spells,
@@ -897,13 +891,13 @@ function ns.SettingEntry( specID, key, spec )
     end
 end
 
---- Saves `value` (nil: back to the default) as spec `specID`'s setting `key` under its selected priority (a common
---- setting: on the spec) through the settings store, and refreshes the effective values and the belief's copy. True
---- when it was saved.
-function ns.SetSpecSetting( specID, key, value )
+--- Saves `value` (nil: back to the default) as spec `specID`'s setting `key` under priority `pack` (default: its
+--- selected one; a common setting: on the spec) through the settings store, and refreshes the effective values and the
+--- belief's copy. True when it was saved.
+function ns.SetSpecSetting( specID, key, value, pack )
     local entry = ns.SettingEntry( specID, key )
     local sp = entry and rawget( Hekili.Engine.settings.specs, specID )
-    if not entry or not Hekili.Engine.SetSetting( sp, entry, ns.PackID( sp and sp.package ), value ) then return false end
+    if not entry or not Hekili.Engine.SetSetting( sp, entry, ns.PackID( pack or ( sp and sp.package ) ), value ) then return false end
     Hekili:SettingsChanged()
     return true
 end

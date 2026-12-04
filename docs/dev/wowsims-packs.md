@@ -8,8 +8,8 @@ step-by-step procedure the lanes ran is the plan's "per-spec procedure" (P1-P10,
 What only the game can answer (the in-game checkpoints and the long-term items) is in `docs/dev/ingame-ledger.md`.
 
 Each spec has its own pin (`tools/wowsims/export.lua` `M.SPEC_PIN`, read by `M.pin(spec)`): the wowsims/forever
-commit its recipe, request and log come from, `OLD` (e4ef929e54, the 0.9 re-pin's) or `NEW` (ab0f00e4fc, the
-next re-pin's target) while the pin moves ("Moving the pin" below;
+commit its recipe, request and log come from, `OLD` (ab0f00e4fc, pin 4) or `NEW` (a4bb3482df, the
+1.0.0 re-pin's target, upstream master on 2026-12-02) while the pin moves ("Moving the pin" below;
 `tests/Forever/wowsims_pin_spec.lua` checks every log's header against its spec's pin). `export.lua export <spec>`,
 `siml <spec>` and `rerun <spec>` refuse a checkout not at the spec's pin and use that checkout's oracle CLI (`make wowsims-sim-cli WOWSIMS=<checkout>`). A recipe's `siml` (a .siml build in the checkout) is converted
 first by `export.lua siml <spec>` (`make wowsims-siml SPEC=<spec>`) to `tests/Forever/wowsims/<spec>.build.json`, which
@@ -35,22 +35,22 @@ Request edits the new sim needed (2026-11-02), none changing what an APL entry d
 The re-pin moves every spec from `OLD` to `NEW` one class lane at a time. One-time setup, by the coordinator, before the
 class lanes start (only one build per checkout, never while a lane exports from it): a standalone clone at `NEW`, not a
 worktree of ~/src/wowsims-forever (never change that repo's own HEAD): `git clone ~/src/wowsims-forever
-~/src/wowsims-pin-ab0f00e4fc`, `git -C ~/src/wowsims-pin-ab0f00e4fc fetch https://github.com/wowsims/forever.git
-ab0f00e4fc83cdede13ba8a184f2a384b8efa3ab` (the target by SHA: the local clone may not have it yet),
-`git -C ~/src/wowsims-pin-ab0f00e4fc checkout --detach ab0f00e4fc83cdede13ba8a184f2a384b8efa3ab`, then
-`make wowsims-sim-cli WOWSIMS=$HOME/src/wowsims-pin-ab0f00e4fc` (Go, protoc and protoc-gen-go on PATH; about 2
+~/src/wowsims-pin-a4bb3482df`, `git -C ~/src/wowsims-pin-a4bb3482df fetch https://github.com/wowsims/forever.git
+a4bb3482dff9ebdab523139459092800934b7d00` (the target by SHA: the local clone may not have it yet),
+`git -C ~/src/wowsims-pin-a4bb3482df checkout --detach a4bb3482dff9ebdab523139459092800934b7d00`, then
+`make wowsims-sim-cli WOWSIMS=$HOME/src/wowsims-pin-a4bb3482df` (Go, protoc and protoc-gen-go on PATH; about 2
 minutes). Its `go.mod` names `toolchain go1.27.3`: the build needs network (no `GOPROXY=off`) unless that toolchain
-and the module deps are already local. The `OLD` oracle stays in ~/src/wowsims-pin-e4ef929e54.
+and the module deps are already local. The `OLD` oracle stays in ~/src/wowsims-pin-ab0f00e4fc.
 
 A class lane flips a spec, the flip and the new log in one commit (the pin spec checks each log against its line):
 1. Change the spec's own line in `M.SPEC_PIN` from `OLD` to `NEW` (the one line of `export.lua` a class lane edits;
    the blank lines between entries keep two lanes' flips from conflicting: leave them).
 2. Fix the recipe for `NEW` (paths, talent string, options from that commit's presets) and re-export:
-   `WOWSIMS=$HOME/src/wowsims-pin-ab0f00e4fc .lua/bin/lua tools/wowsims/export.lua export <spec>`.
+   `WOWSIMS=$HOME/src/wowsims-pin-a4bb3482df .lua/bin/lua tools/wowsims/export.lua export <spec>`.
 3. `make wowsims-packs && make packs`, then the spec's replay and gates, floors by R6.
 A flip always uses `export`, never `rerun`: requests carry no pin, only the log header does, so `rerun` would give a new log on the old request (old APL and talents) and still pass the pin spec.
-A spec still at `OLD` keeps exporting and re-running against ~/src/wowsims-pin-e4ef929e54 (pass `WOWSIMS=$HOME/src/wowsims-pin-e4ef929e54`: the default `WOWSIMS`, ~/src/wowsims-forever, is at neither pin, so leaving it out is refused, not wrong); `dry.lua` uses one `WOWSIMS` for every spec, so once the pins are mixed the specs on the other pin print `error`; untouched. `drift.lua` reads a `.siml` recipe path of a spec still at `OLD` with `WOWSIMS_PIN_CLI` (the `OLD` checkout's `wowsimcli-sim-pin`), and one of a spec at `NEW` with `WOWSIMS_NEW_CLI`. When every line says
-`NEW`, the coordinator collapses the pin: `NEW` becomes the only commit, `OLD` and `tools/wowsims/sim-pin/e4ef929e5479/`
+A spec still at `OLD` keeps exporting and re-running against ~/src/wowsims-pin-ab0f00e4fc (pass `WOWSIMS=$HOME/src/wowsims-pin-ab0f00e4fc`: the default `WOWSIMS`, ~/src/wowsims-forever, is at neither pin, so leaving it out is refused, not wrong); `dry.lua` uses one `WOWSIMS` for every spec, so once the pins are mixed the specs on the other pin print `error`; untouched. `drift.lua` reads a `.siml` recipe path of a spec still at `OLD` with `WOWSIMS_PIN_CLI` (the `OLD` checkout's `wowsimcli-sim-pin`), and one of a spec at `NEW` with `WOWSIMS_NEW_CLI`. When every line says
+`NEW`, the coordinator collapses the pin: `NEW` becomes the only commit, `OLD` and `tools/wowsims/sim-pin/ab0f00e4fc83/`
 go, and `M.SPEC_PIN`'s entries all name one pin (the state the pin spec then checks).
 
 ### Oracle patches
@@ -64,15 +64,14 @@ replays).
   `not(Spell Is Casting)` guards recasts on a proc or stack the landing cast just spent (a second Pyroblast on spent
   Heating Up). Hekili's next icon is computed with the cast landed, which is the right play. The patch makes the pick,
   its landed aura reads and its mana-after-cast off (a constant, not a switch). It changes only logs with a hardcast
-  (the casters, Arms' Slam). Upstream still picks at the cast end at ab0f00e4fc (sim/core/gcd.go pickAtCastEnd), so both
-  sets keep it. The readLanding hunk sits after upstream's channel-clip lookahead branch (`endedChannel`), which is not
+  (the casters, Arms' Slam). Upstream still picks at the cast end at ab0f00e4fc and a4bb3482df (sim/core/gcd.go pickAtCastEnd), so both
+  sets keep it. Re-verified at a4bb3482df (RP-0): the patch applies (offsets only); the cast-end paths
+  (the spell queued after a hardcast, spell_queueing.go `afterHardcast` and `queuedSpellWentOff`, exist at both pins;
+  new since ab0f00e4fc are the Strict Sequence led by a major cooldown, 186108d3fb and 430d8dd104, through
+  `waitsForCastEnd`, and the Warlock's `RemainingWithHardcast` through readDot, a8f2c3a224) all go through `hardcastHoldsRotation` or `readLanding`, which the patch turns off. The readLanding hunk sits after upstream's channel-clip lookahead branch (`endedChannel`), which is not
   the pick and stays unpatched.
-- Darkmantle set ID (`darkmantle-set-512.patch`; the e4ef929e5479 set only): upstream dba41b7ac3 (#677) re-registered
-  the Darkmantle Armor reissue under set 1676 (sim/common/forever/items_sets.go), but the old pieces (22003-22009) carry
-  setId 512 in its db, so the patch registered the set as 512. Inert at e4ef929e54 (no rogue gear set wore Darkmantle).
-  Dropped from the ab0f00e4fc83 set: upstream's new Rogue gear (#1067) wears the Darkmantle reissue pieces
-  226825/226829/226830/226831, whose db setId is 1676, so the patch would switch their 4-piece (Rogue Armor Energize
-  27787) off.
+- Darkmantle set ID (`darkmantle-set-512.patch`): only in the e4ef929e54 set, removed with that pin at RP-0 (no spec
+  was left on it); upstream's Rogue gear wears the reissue pieces (db setId 1676), so no later set carries it.
 
 ## The rules (the user's; binding)
 
@@ -243,6 +242,9 @@ Translation:
   (the translator errors when there is none). Only under an owner ruling against a wowsims pre-pull cast, named in the
   recipe comment: Retribution's "the pre-pull must not twist; one starter seal, Seal of the Crusader" (2026-10-21)
   drops its -3 s Seal of Command.
+- `omitItems` (`{ <item ID>, ... }`): a registered on-use item gets no key in this recipe, so every entry casting it
+  is omitted as an unregistered item is. Guardian keeps out the Adaptive Combat Assistant (272437) its defensive
+  trinket group casts: a defensive needs its own toggle key and threshold setting first (lane gear-2).
 
 The autocast context: rule 13 reads the spec's exported log (`tests/Forever/wowsims/<spec>.log`, its "Major cooldown
 used" lines), so `make wowsims-packs` needs the checked-in log; a re-export can move those lines.
@@ -340,9 +342,15 @@ only), `procs` (`{ [id or "id:tag"] = true }`: neither a decision nor a cast), `
     carries `other_target=1`: shown only with Recommend Target Swaps on, on another target, never on the current one.
 22. Our mana under an absolute amount N (`currentMana` `<` or `<=` a number) is `(mana.lo<N&mana.pct_lo<P)`, P the
     amount's share of the kit's pool rounded up (the exported log's first "of <max> total" mana line of our
-    character, the replay's UnitPowerMax): unchanged at the kit's pool, the share on a smaller one (a v0.8.0 report:
-    a level 20 Warlock with 1132 mana shown Life Tap at full mana from `mana.lo<1800`). Packs at the pins: Affliction
-    29 (6277), Demonology and Shadow Brand 42 (6328), Destruction 48 (5503), Feral 55 (2584), Shadow 42 (4846).
+    character, the replay's UnitPowerMax to the log's whole-mana print): unchanged at the kit's pool, the share on a
+    smaller one (a v0.8.0 report: a level 20 Warlock with 1132 mana shown Life Tap at full mana from `mana.lo<1800`).
+    Packs at the pins: Affliction 30 (6070), Demonology 41 (6466), Shadow Brand 42 (6259), Destruction 47 (5578),
+    Feral 55 (2584), Shadow 42 (4846).
+29. "At most N" reads the ceiling (X3, owner D6 L1885): built, covers no pool. For a pool `M.CEILING` names, an "at
+    most" comparison of our pool's read (`<`, `<=`, the number first flipped, an odd number of `not`s flipping the
+    side) reads `.hi` / `.pct_hi` instead of `.lo` / `.pct_lo`, and rule 22's fold follows; "at least", `=`/`!=`, a
+    pool inside math, press gates and costs keep the floor. `M.CEILING` is empty in 1.0.0, so every pack reads the
+    floor as before (the per-pool A/B failed library-off floors; ledger L2171 holds the conditions to name a pool).
 
 The second translator lane (0.7): `spellIsChanneling` is `action.<key>.channeling` for a kit ability declared
 `channeled`, false for any other (CN14: Affliction's Siphon Life line); `frontOfTarget` and `targetIsMobType` fold to
@@ -454,8 +462,8 @@ Each is the user's ruling, recorded with its reason; the recipe header names the
   Incinerate Immolate shows only inside the filler's cast of falling off, as wowsims's own line uses Incinerate's; with
   Incinerate the lines are wowsims's.
 - Paladin Protection, Stoneform under Divine Shield (owner 2026-11-24, L1808): rule 13's low-health Stoneform must not
-  show while Divine Shield is up, the term the Lay on Hands line has: `guard = { stoneform =
-  "!action.divine_shield.known|!buff.divine_shield.up" }`. wowsims never casts Divine Shield, so no replay or loop
+  show while Divine Shield is up, the term the Lay on Hands line has: `guard = { stoneform = "!buff.divine_shield.up" }`
+  (every Paladin pack; L2164: the aura is Divine Protection's too, so it also holds before level 34). wowsims never casts Divine Shield, so no replay or loop
   number moves, and the gate's races cannot use Stoneform. Under the shield the engine forecasts its fall and queues
   the line for then (Lay on Hands the same), unit-tested in defensive_lines_spec. Not checked in game.
 
@@ -530,8 +538,8 @@ Strike or Maul does not end it) longer than the limit.
   a recast of a still-active buff or seal to occupy an idle window is forbidden, and no line is added to pass this
   gate. An idle window with nothing useful to cast is correct: that bracket gets a measured per-bracket limit with the
   named cause `nothing useful to cast: <what is cooling / what is up>` in the spec comment (owner FYI), never where a
-  real rotation ability was castable. Paladin: Retribution and Protection L10 8.6 s (Holy Strike and Judgement
-  cooling, the seal up), Protection L40 8.4 s (out of mana). The 60 line and the floor must not move.
+  real rotation ability was castable. Paladin: Retribution L10 8.4 s and L40/L60 6.4 s (Holy Strike, Judgement and
+  Consecration cooling, a seal up), Protection L10 and L40 8.4 s. The 60 line and the floor must not move.
 - Recorded exceptions from before R41. Fury below Bloodthirst
   (`FURY_LIVE[10] = 7.6` in `tests/Forever/wowsims_warrior_spec.lua`, the owner's call): its leveling Sunder
   Armor filler stops at five stacks since central fix 18, so the recipe's own idle at L10 (in Battle Stance, pooling

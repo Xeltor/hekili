@@ -331,6 +331,7 @@ local function addPvE(recipe)
     end
     guard.life_tap = baseline .. "&warlock_sustained_life_tap"
     guard.demonic_rune = baseline .. "&warlock_sustained_demonic_rune"
+    guard.shatter_curse = "warlock_alive&!warlock_hard_controlled&buff.shatter_curse.down"
     local actions = {
         Affliction = {
             "cooldowns",

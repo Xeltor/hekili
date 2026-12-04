@@ -33,7 +33,7 @@ actions+=/life_tap,if=(mana.pct_lo<30&fight_remains>60)
 
 ### Comparisons that wait
 
-When a comparison asks a resource to reach a value, as in `energy.lo>=60` or `60<=energy.lo`, Hekili Forever does not only test it now. It works out how long the resource takes to get there and shows the ability that far ahead in the queue, with its wait. This applies to `<resource>`, `.lo`, `.pct` and `.pct_lo`. A comparison in the other direction, such as `energy.lo<=57`, is tested at each step only.
+When a comparison asks a resource to reach a value, as in `energy.lo>=60` or `60<=energy.lo`, Hekili Forever does not only test it now. It works out how long the resource takes to get there and shows the ability that far ahead in the queue, with its wait. This applies to `<resource>`, `.lo`, `.hi`, `.pct`, `.pct_lo` and `.pct_hi`. A comparison in the other direction, such as `energy.hi<=57`, is tested at each step only.
 
 ## Time to die
 
@@ -169,6 +169,7 @@ A talent key the class pack does not know reads as not taken and adds a warning 
 | `target.is_undead`, `target.is_demon` | boolean | The creature type is undead, or demon | Read | `target.is_undead` |
 | `target.moving` | boolean | The target is moving | Read out of combat; false in combat | `!target.moving` |
 | `target.health.pct` | percent | The target's health | In whole-percent steps (see below) | `target.health.pct<20` |
+| `target.casting` | boolean | The target is casting or channeling a spell the game said can be interrupted | Read; false while the game has not said, and false for a cast that cannot be interrupted | `target.casting` |
 
 From Feral (wowsims.com), shortened:
 
@@ -203,7 +204,7 @@ actions+=/cat_form,if=!buff.cat_form.up&(toggle.movement&target.outside5|target.
 `settings.<key>` reads a setting of the specialization ([Specialization options](Specializations-Reference)). A switch reads true or false, a slider a number, and a choice the key of the chosen value, compared in quotes. The built-in priorities read the settings their wowsims.com rotation switches on and off, named `settings.wowsims_<name>`. From Arms (wowsims.com):
 
 ```simc
-actions+=/whirlwind,if=settings.wowsims_stance_dance
+actions+=/recklessness,if=((settings.wowsims_recklessness&settings.wowsims_stance_dance)&(fight_remains<=buff.recklessness.duration|fight_remains>(cooldown.recklessness.duration+(buff.recklessness.duration/2))))
 ```
 
 A setting key that the specialization does not have reads as missing, which counts as false.

@@ -47,6 +47,11 @@
 -- the Heroic Strike queue (25286 Tag 1) is an aura the client never shows; the main hand's 2.1 s period (the log's
 -- first two main-hand swings are 4.2 s apart: Heroic Strike replaced one).
 -- Automatic cooldowns (rule 13): cd_trinkets's castAllStatBuffCooldowns cast nothing in the log: no lines.
+-- Re-pin ab0f00e4fc -> a4bb3482df (RP-WAR; recipe patch warrior_fury.patch): talents 30303213002-050530045122100231
+-- (presets.ts:73 FuryTalents), gear prebis_fury (PreBiSFuryGear, spec.ts:59); the log casts the trainer ranks (Heroic
+-- Strike 11567, Battle Shout 11551). Pack: Overpower Weaving's `rage<=73` cap gone, `rage<=40` on the Battle Stance
+-- swaps; items 260814 (SAF-T dynamite) and 10725 (Gnomish Battle Chicken) omitted (never cast: no consumables in the
+-- request). Targeting the mob type folds to never (no mobType in M.ENCOUNTER, 2f6f01c29).
 -- Wowhead's Forever Fury leveling priority (Babyhoof): Battle Stance, a full-duration Rend, and
 -- a separate attack order for packs. The translated WoWSims priority runs on sustained encounters.
 local field = "warrior_field&warrior_attack_target&combat>0"
@@ -72,8 +77,8 @@ return require("tools.wowsims.warrior_dps")({
     player = {
         race = "RaceOrc",
         class = "ClassWarrior",
-        gear = "ui/specs/warrior/dps/gear_sets/p1_fury.gear.json",
-        talentsString = "30303213002-350530005122100231-1",
+        gear = "ui/specs/warrior/dps/gear_sets/prebis_fury.gear.json", -- upstream PreBiSFuryGear (warrior/dps/spec.ts:59)
+        talentsString = "30303213002-050530045122100231",
         specKey = "dpsWarrior",
         options = {
             classOptions = {
@@ -97,6 +102,7 @@ return require("tools.wowsims.warrior_dps")({
         "Maintain Sunder Armor on bosses. On one ordinary enemy, finish with Execute as soon as it is usable in melee. On tougher targets, save Execute for below 20 Rage. Above 60 Rage, queue Cleave for two enemies in melee or Heroic Strike for one. A queued swing leaves room for a trained Slam or, on a pack, Thunder Clap if the target lacks its slow.",
         "Reckless Swings uses its health threshold on ordinary pulls. Bloodrage and Berserker Rage can trigger Gore Drinker when its healing is down.",
         "Shield Bash and Pummel follow Interrupts. Recovery items and Demoralizing Shout follow Defensives.",
+        "Stoneform, Shatter Curse and Healthstone wait for low health. They show only while Hekili can read your health in combat; when it cannot, use them by hand.",
     },
     executePhase = "execute_phase",
     -- the user's ruling (2026-10-21): Berserker Rage only "if talented for the rage gain", precombat and in combat

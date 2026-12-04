@@ -71,6 +71,27 @@ describe("PvE priority interrupt recommendations", function()
         assert.are_not.equal("bash", (recommend(1, SMITE, darkCaster)))
     end)
 
+    it("uses the separate Feral Charge interrupt cue for a heal and reserves it through a routine cast", function()
+        local function chargeCast(spellID)
+            return F.tank({
+                known = { 5487, 6807, 1238122 },
+                combat = true,
+                distance = 12,
+                rage = 60,
+                interrupts = true,
+                display = "Interrupts",
+                setup = function(H, ctl)
+                    ctl.guid.target = creature(HEALER, 1)
+                    H.Fire("PLAYER_TARGET_CHANGED")
+                    H.Fire("UNIT_SPELLCAST_START", "target", "Cast-42", spellID, 42)
+                    H.Fire("UNIT_SPELLCAST_INTERRUPTIBLE", "target")
+                end,
+            })
+        end
+        assert.are.equal("feral_charge_interrupt", (chargeCast(HEAL)))
+        assert.is_nil((chargeCast(SMITE)))
+    end)
+
     it("saves Guardian Feral Charge through a movement opportunity when Interrupts is enabled", function()
         local function charge(npcID, interrupts)
             return F.tank({

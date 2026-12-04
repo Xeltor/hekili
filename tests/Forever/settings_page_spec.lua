@@ -356,18 +356,110 @@ describe("the settings page controllers", function()
         assert.are.equal("Feral Preferences", tree.children[5].title)
     end)
 
+    -- (SET-S F5) a power's amount is a translated format string with the client's power name in it, so a language
+    -- that sets a unit against its number without a space (zhCN) gets none
+    it("builds a power's amount from the locale's own format: no extra space where the language has none", function()
+        local ns = { shortNames = SHORT }
+        ns.L = setmetatable({ ["%s %s"] = "%s%s" }, { __index = L })
+        for _, f in ipairs({
+            "src/Hekili/UI/Kit/Style.lua",
+            "src/Hekili/UI/Kit/Solver.lua",
+            "src/Hekili/Options/SettingsPage.lua",
+        }) do
+            assert(loadfile(f))("Hekili", ns)
+        end
+        local ctx = {
+            powerName = function()
+                return "能量"
+            end,
+        }
+        local _, amount = ns.SettingsPage.Unit("energy", ctx)
+        assert.are.equal("53能量", string.format(amount, "53"))
+        local _, plain = P.Unit("energy", {
+            powerName = function()
+                return "Energy"
+            end,
+        })
+        assert.are.equal("53 Energy", string.format(plain, "53"))
+        local _, pct = P.Unit("energy", {
+            powerName = function()
+                return "100%"
+            end,
+        }) -- a % in a name stays literal
+        assert.are.equal("5 100%", string.format(pct, "5"))
+    end)
+
+    -- (owner 11-30, in-game "60secon", "Default (60seconds)"): a registration declares a unit KIND; the box shows the
+    -- number only, the tooltip states the unit on its own line after the description, the default line is spaced;
+    -- a power's name is the client's (ctx.powerName: GlobalStrings), the rest the locale's
+    it(
+        "states a setting's unit on its own tooltip line and in the spaced default, a power by the client's name",
+        function()
+            local function range(key, unit, desc)
+                return {
+                    name = key,
+                    default = 5,
+                    unit = unit,
+                    info = { type = "range", min = 0, max = 120, step = 1, name = key, desc = desc },
+                }
+            end
+            local c = ctx()
+            c.entries = {
+                range("delay", "seconds", "Delay tip"),
+                range("pool", "energy", "Pool tip"),
+                range("rage_min", "rage"),
+                range("points", "combo_points", "Points tip"),
+                range("share", "percent", "Share tip"),
+                range("plain", nil, "Plain tip"),
+            }
+            c.powerName = function(k)
+                return k == "energy" and "Energie" or nil -- the client's ENERGY; no RAGE here: the key stands in
+            end
+            local st = store(
+                { delay = 60 },
+                { delay = 60, pool = 50, rage_min = 20, points = 5, share = 40, plain = 3 }
+            )
+            local f = {}
+            for _, x in ipairs(P.Collect(c.entries, c)) do
+                f[x.key] = P.BindField(x, st, c)
+            end
+            assert.are.equal("Delay tip\nEntered in seconds.", f.delay.tooltip)
+            assert.are.equal("|cffffd100Default:|r 60 |4second:seconds;\nIn APL: settings.delay", f.delay.footer)
+            assert.are.equal("Pool tip\nEntered in Energie.", f.pool.tooltip)
+            assert.are.equal("|cffffd100Default:|r 50 Energie\nIn APL: settings.pool", f.pool.footer)
+            assert.are.equal("Entered in rage.", f.rage_min.tooltip) -- no description: the unit line alone
+            assert.are.equal("|cffffd100Default:|r 20 rage\nIn APL: settings.rage_min", f.rage_min.footer)
+            assert.are.equal("Points tip\nEntered in combo points.", f.points.tooltip)
+            assert.are.equal(
+                "|cffffd100Default:|r 5 |4combo point:combo points;\nIn APL: settings.points",
+                f.points.footer
+            )
+            assert.are.equal("Share tip\nEntered in percent.", f.share.tooltip)
+            assert.are.equal("|cffffd100Default:|r 40%\nIn APL: settings.share", f.share.footer)
+            assert.are.equal("Plain tip", f.plain.tooltip) -- no unit: no line
+            assert.are.equal("|cffffd100Default:|r 3\nIn APL: settings.plain", f.plain.footer)
+            -- every kind the registry takes says its line and its amount
+            for kind in pairs(P.UNITS) do
+                local line, amount = P.Unit(kind, c)
+                assert.is_true(type(line) == "string" and line:find("%S") ~= nil, kind)
+                assert.is_true(string.format(amount, "7"):find("7", 1, true) ~= nil, kind)
+            end
+            assert.is_nil(P.Unit(nil, c))
+        end
+    )
+
     it("binds value, default and the changed marker; a card is changed when one of its fields is", function()
         local st = store({ barkskin_cat_health = 35, behind = false }, DEFAULTS)
         local cards = P.Bind(P.Filter(P.Group(P.Collect(entries(), ctx()), ctx()), ctx()), st, ctx())
         local bark, behind, potion = cards[2].fields[2], cards[2].fields[1], cards[1].fields[1]
         assert.are.equal(35, bark.value)
         assert.are.equal(50, bark.default)
-        assert.are.equal("Default |cffffd100(%s)|r", L["Default |cffffd100(%s)|r"])
-        assert.are.equal("Default |cffffd100(50)|r", bark.footer)
-        assert.are.equal(bark.footer, bark.changed)
-        assert.are.equal("Default |cffffd100(off)|r", behind.footer)
+        assert.are.equal("|cffffd100Default:|r %s", L["|cffffd100Default:|r %s"])
+        assert.are.equal("|cffffd100Default:|r 50\nIn APL: settings.barkskin_cat_health", bark.footer)
+        assert.are.equal("|cffffd100Default:|r 50", bark.changed) -- the Default line alone
+        assert.are.equal("|cffffd100Default:|r off\nIn APL: settings.behind", behind.footer)
         assert.is_nil(behind.changed) -- a stored value equal to the default is not a change
-        assert.are.equal("Default |cffffd100(Default)|r", potion.footer)
+        assert.are.equal("|cffffd100Default:|r Default\nIn APL: settings.potion", potion.footer)
         assert.is_true(cards[2].changed)
         assert.is_false(cards[1].changed)
         st.set("barkskin_cat_health", 50)
@@ -403,7 +495,7 @@ describe("the settings page controllers", function()
             local note = L["Select a priority to change this setting."]
             for _, k in ipairs({ "behind", "maintain_demoralizing_roar" }) do
                 assert.is_true(byKey[k].disabled, k)
-                assert.are.equal("Default |cffffd100(off)|r\n" .. note, byKey[k].footer)
+                assert.are.equal("|cffffd100Default:|r off\n" .. note .. "\nIn APL: settings." .. k, byKey[k].footer)
             end
             for _, k in ipairs({ "potion", "healthstone_health", "package", "disabled" }) do
                 assert.is_nil(byKey[k].disabled, k)
@@ -424,14 +516,17 @@ describe("the settings page controllers", function()
             assert.are.equal("barkskin_cat_health", bark.key)
             assert.is_nil(bark.disabled)
             assert.is_nil(byKey.frenzied_regeneration_health.disabled)
-            assert.are.equal("Default |cffffd100(25)|r", byKey.frenzied_regeneration_health.footer)
+            assert.are.equal(
+                "|cffffd100Default:|r 25\nIn APL: settings.frenzied_regeneration_health",
+                byKey.frenzied_regeneration_health.footer
+            )
             assert.is_true(byKey.behind.disabled)
-            assert.are.equal("Default |cffffd100(50)|r", bark.changed)
+            assert.are.equal("|cffffd100Default:|r 50", bark.changed)
             none.packExists = true
             local behind = byKey.behind
             P.BindField(behind, st, none)
             assert.is_nil(behind.disabled)
-            assert.are.equal("Default |cffffd100(off)|r", behind.footer)
+            assert.are.equal("|cffffd100Default:|r off\nIn APL: settings.behind", behind.footer)
         end
     )
 
@@ -511,4 +606,264 @@ describe("the settings page controllers", function()
             )
         end
     )
+end)
+
+-- lane SET-E (set-e-design.md, owner 2026-12-02): priority tabs on a spec with several priorities
+describe("the settings page's priority tabs", function()
+    local SEC = { name = "Rotation", desc = "Which shots." }
+    local BEAR = { name = "Bear Form", desc = "Bear." }
+    local function range(name)
+        return { type = "range", min = 1, max = 100, step = 1, name = name, desc = "d" }
+    end
+    local function tabEntries()
+        return {
+            { name = "healthstone_health", default = 30, info = range("HS") },
+            { name = "deterrence_health", default = 35, common = true, info = range("Det") },
+            {
+                name = "assigned_curse",
+                default = "elements",
+                info = { type = "select", name = "Curse", desc = "d", values = { elements = "E", none = "N" } },
+            },
+            {
+                name = "use_multi_shot",
+                default = false,
+                section = SEC,
+                info = { type = "toggle", name = "Multi", desc = "d" },
+            },
+            {
+                name = "use_sniper_shot",
+                default = true,
+                section = SEC,
+                info = { type = "toggle", name = "Sniper", desc = "d" },
+            },
+            { name = "doom_tick", default = 60, advanced = true, section = SEC, info = range("Doom") },
+            { name = "roar", default = false, section = BEAR, info = { type = "toggle", name = "Roar", desc = "d" } },
+            { name = "frenzy_health", default = 25, common = true, section = BEAR, info = range("Frenzy") },
+            { name = "lua_only", default = true, info = { type = "toggle", name = "Lua only", desc = "d" } },
+        }
+    end
+    local READS = {
+        A = {
+            healthstone_health = true,
+            deterrence_health = true,
+            assigned_curse = true,
+            use_multi_shot = true,
+            roar = true,
+            frenzy_health = true,
+        },
+        B = { assigned_curse = true, use_sniper_shot = true, doom_tick = true, roar = true },
+        C = { healthstone_health = true },
+    }
+    local function tctx(o)
+        o = o or {}
+        local c = ctx()
+        c.key, c.name = "survival", "Survival"
+        c.entries = o.entries or tabEntries()
+        c.priority = o.priority or "A"
+        c.pick = o.pick
+        c.priorities = { A = "A", B = "B", C = "C", ["(none)"] = "(none)" }
+        c.priorityOrder = { "A", "B", "C", "(none)" }
+        c.tabs = o.tabs
+            or {
+                { name = "A", label = "Prio A", reads = READS.A },
+                { name = "B", label = "Prio B", reads = READS.B },
+                { name = "C", label = "Prio C", reads = READS.C },
+            }
+        c.advanced = o.advanced
+        return c
+    end
+    local function tstore()
+        return store({ package = "A" }, {
+            potion = "default",
+            healthstone_health = 30,
+            deterrence_health = 35,
+            assigned_curse = "elements",
+            use_multi_shot = false,
+            use_sniper_shot = true,
+            doom_tick = 60,
+            roar = false,
+            frenzy_health = 25,
+            lua_only = true,
+        })
+    end
+    -- the page's children after the header: { type, title or text or id, field keys }
+    local function body(tree)
+        local out = {}
+        for i = 2, #tree.children do
+            local n = tree.children[i]
+            local keys = {}
+            for _, f in ipairs(n.children or {}) do
+                if f.key then
+                    keys[#keys + 1] = f.key
+                end
+            end
+            out[#out + 1] = { n.type, n.title or n.text or n.id, keys }
+        end
+        return out
+    end
+    local function stripOf(tree)
+        for _, n in ipairs(tree.children) do
+            if n.type == "tabs" then
+                return n
+            end
+        end
+    end
+
+    it("reads the settings a priority's text names: settings.<key> in any field of any list entry", function()
+        local pack = {
+            lists = {
+                default = {
+                    { action = "a", criteria = "settings.use_x&settings.bite_y>2" },
+                    { action = "b", value = "settings.z" },
+                },
+                other = { { action = "c", criteria = "buff.x.up", enabled = true } },
+            },
+        }
+        assert.are.same({ use_x = true, bite_y = true, z = true }, P.Reads(pack))
+        assert.are.same({}, P.Reads(nil))
+        assert.are.same({}, P.Reads({}))
+    end)
+
+    it("reads a bare key too: a registered setting's name as a word of a line (L2121 m4)", function()
+        local pack = {
+            lists = {
+                default = {
+                    { action = "bite", criteria = "bite_y>2&buff.bite_y.up", enabled = true },
+                    { action = "other_z", value = "settings.z" },
+                },
+            },
+        }
+        -- bite_y read bare; `buff.bite_y` is a field of something else; an action named like a setting is not a read
+        assert.are.same({ bite_y = true, z = true }, P.Reads(pack, { bite_y = true, other_z = true, bite = true }))
+        assert.are.same({ z = true }, P.Reads(pack)) -- no registered keys given: only the prefixed reads
+    end)
+
+    it("puts the shared cards above the strip and the shown priority's own cards under it (E1, E2, E13a)", function()
+        local tree = P.View(tctx(), tstore())
+        assert.are.same({
+            { "card", "Consumables", { "potion", "healthstone_health" } },
+            { "card", "Survival Preferences", { "deterrence_health" } },
+            { "card", "Bear Form", { "frenzy_health" } }, -- the shared half of a mixed card, same title
+            { "tabs", "survival/tabs", {} },
+            { "card", "Priority Preferences", { "assigned_curse", "lua_only" } }, -- lua_only: no priority text reads it
+            { "card", "Rotation", { "use_multi_shot" } }, -- A reads Multi-Shot, not Sniper Shot or Doom
+            { "card", "Bear Form", { "roar" } },
+        }, body(tree))
+        local ids = {}
+        for i = 2, #tree.children do
+            local id = tree.children[i].id
+            assert.is_nil(ids[id], id) -- every node id is unique
+            ids[id] = true
+        end
+    end)
+
+    it("opens on the running priority's tab, marks it, and labels the tabs as the priorities (E4, E5, E7)", function()
+        local strip = stripOf(P.View(tctx(), tstore()))
+        local t = strip.tabs
+        assert.are.same({ "Prio A", "Prio B", "Prio C" }, { t[1].label, t[2].label, t[3].label })
+        assert.are.same({ "A", "B", "C" }, { t[1].name, t[2].name, t[3].name })
+        assert.is_true(t[1].selected)
+        assert.is_true(t[1].marked)
+        assert.is_nil(t[2].selected)
+        assert.is_nil(t[2].marked)
+        assert.are.equal("Hekili uses this priority now.", strip.marker)
+        for _, x in ipairs(t) do
+            assert.is_truthy(x.tooltip:find("Show and change this priority's settings.", 1, true))
+        end
+    end)
+
+    it("shows a picked tab's own settings and defaults; shared ones stay above (E4, E9)", function()
+        local c = tctx({ pick = "B" })
+        local tree = P.View(c, tstore())
+        assert.are.equal("B", c.tab) -- the store reads and writes the shown priority's values
+        assert.are.same({
+            { "card", "Consumables", { "potion", "healthstone_health" } },
+            { "card", "Survival Preferences", { "deterrence_health" } },
+            { "card", "Bear Form", { "frenzy_health" } },
+            { "tabs", "survival/tabs", {} },
+            { "card", "Priority Preferences", { "assigned_curse", "lua_only" } },
+            { "card", "Rotation", { "use_sniper_shot", "doom_tick" } },
+            { "card", "Bear Form", { "roar" } },
+        }, body(tree))
+        assert.is_true(stripOf(tree).tabs[2].selected)
+        assert.is_true(stripOf(tree).tabs[1].marked) -- the marker stays on the running one
+        -- (E9) Advanced is enabled while any tab has an advanced setting: B's Doom, on A's tab too
+        local adv = P.View(tctx(), tstore()).children[1].rows[2].children[1]
+        assert.is_nil(adv.disabled)
+        -- a pick that is no tab (a deleted priority) falls back to the running one
+        local gone = tctx({ pick = "Z" })
+        P.View(gone, tstore())
+        assert.are.equal("A", gone.tab)
+    end)
+
+    it("shows one line on a tab whose priority reads no setting of its own (E10)", function()
+        local last = body(P.View(tctx({ pick = "C" }), tstore()))
+        assert.are.same({ "tabs", "survival/tabs", {} }, last[4])
+        assert.are.same({ "card", "Priority Preferences", { "lua_only" } }, last[5]) -- C reads no curse; lua_only: every tab
+        assert.are.equal(5, #last)
+        local only = tctx({ pick = "C" })
+        local e = tabEntries()
+        only.entries = { e[1], e[4] }
+        local t2 = body(P.View(only, tstore()))
+        assert.are.same({ "text", "This priority has no settings of its own.", {} }, t2[#t2])
+    end)
+
+    it("enables Advanced for an advanced per-priority setting no priority reads (review M-2)", function()
+        local c = tctx()
+        local e = tabEntries()
+        c.entries = {
+            e[3],
+            {
+                name = "lua_adv",
+                default = true,
+                advanced = true,
+                info = { type = "toggle", name = "Lua adv", desc = "d" },
+            },
+        }
+        local adv = P.View(c, tstore()).children[1].rows[2].children[1]
+        assert.is_nil(adv.disabled)
+    end)
+
+    it(
+        "shows the no-settings line, hidden by the switch, on a tab whose own settings are all advanced (review M-3)",
+        function()
+            local e = tabEntries()
+            local c = tctx({ pick = "B" })
+            c.entries = { e[6] } -- doom_tick: advanced, only B reads it
+            local t = body(P.View(c, tstore()))
+            assert.are.same({ "card", "Rotation", { "doom_tick" } }, t[#t - 1])
+            assert.are.same({ "text", "This priority has no settings of its own.", {} }, t[#t])
+            local tree = P.View(tctx({ pick = "B", entries = { e[6] } }), tstore())
+            assert.is_true(tree.children[#tree.children].hideAdvanced)
+            local a = tctx({ pick = "A", entries = { e[6] } }) -- A reads none: the plain line stays shown
+            local tree2 = P.View(a, tstore())
+            assert.is_nil(tree2.children[#tree2.children].hideAdvanced)
+        end
+    )
+
+    it("draws no strip with one priority, or when no priority reads a setting of its own (E3)", function()
+        local one = tctx({ tabs = { { name = "A", label = "Prio A", reads = READS.A } } })
+        assert.is_nil(stripOf(P.View(one, tstore())))
+        assert.is_nil(one.tab)
+        local shared = tctx() -- Fire: two priorities, both read only shared settings
+        local e = tabEntries()
+        shared.entries = { e[1], e[2] }
+        assert.is_nil(stripOf(P.View(shared, tstore())))
+        assert.is_nil(shared.tab)
+    end)
+
+    it("with no priority running, marks no tab, opens the first, and keeps its fields editable", function()
+        local c = tctx({ priority = "(none)" })
+        c.packExists = false
+        local tree = P.View(c, tstore())
+        assert.are.equal("A", c.tab)
+        for _, x in ipairs(stripOf(tree).tabs) do
+            assert.is_nil(x.marked)
+        end
+        for _, n in ipairs(tree.children) do
+            for _, f in ipairs(n.children or {}) do
+                assert.is_nil(f.disabled, f.key) -- each tab names its priority: nothing waits for one
+            end
+        end
+    end)
 end)

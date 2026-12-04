@@ -37,8 +37,8 @@ return function(recipe)
         },
         "bear_form,if=buff.bear_form.down&feral_primary&feral_wants_bear",
         "cat_form,if=buff.cat_form.down&feral_wants_cat",
-        "feral_charge,use_off_gcd=1,if=feral_interrupt&feral_spell_range",
-        "bash,if=feral_interrupt&!boss&!target.is_boss&feral_spell_range",
+        "feral_charge,use_off_gcd=1,if=target.casting&feral_interrupt&feral_spell_range",
+        "bash,if=target.casting&feral_interrupt&!boss&!target.is_boss&feral_spell_range",
         "challenging_roar,if=toggle.defensives&feral_challenging_roar&debuff.challenging_roar.down",
         "growl,use_off_gcd=1,if=feral_loose_target&debuff.growl.down",
         "faerie_fire,if=feral_faerie_fire_pickup",
@@ -74,7 +74,7 @@ return function(recipe)
             {
                 before = "primal_bite",
                 translated = true,
-                line = "lacerate,focus=2,if=feral_bear_fight&feral_spell_range&debuff.lacerate.remains<=gcd.max"
+                line = "lacerate,focus=2,if=!settings.bleed_immune&feral_bear_fight&feral_spell_range&debuff.lacerate.remains<=gcd.max"
                     .. "&((!feral_pack|!feral_area_safe)&debuff.lacerate.stack=5|"
                     .. packBleed
                     .. "&debuff.lacerate.up)",
@@ -85,14 +85,23 @@ return function(recipe)
                 translated = true,
                 line = "recover_threat,use_off_gcd=1,if=feral_reinforce_other",
             },
-            { before = "primal_bite", translated = true, line = "recover_threat,use_off_gcd=1,if=feral_refresh_other" },
+            {
+                before = "primal_bite",
+                translated = true,
+                line = "recover_threat,use_off_gcd=1,if=!settings.bleed_immune&feral_refresh_other",
+            },
             { before = "primal_bite", translated = true, line = "maul,use_off_gcd=1,focus=2,if=feral_threat_maul" },
             {
                 before = "lacerate",
                 translated = true,
-                line = "lacerate,focus=2,if=feral_bear_fight&feral_spell_range&debuff.lacerate.down&" .. packBleed,
+                line = "lacerate,focus=2,if=!settings.bleed_immune&feral_bear_fight&feral_spell_range&debuff.lacerate.down&"
+                    .. packBleed,
             },
-            { before = "lacerate", translated = true, line = "lacerate,other_target=1,if=feral_spread_target" },
+            {
+                before = "lacerate",
+                translated = true,
+                line = "lacerate,other_target=1,if=!settings.bleed_immune&feral_spread_target",
+            },
             { before = "lacerate", translated = true, line = "faerie_fire,other_target=1,if=feral_spread_target" },
             {
                 before = "lacerate",
@@ -104,6 +113,8 @@ return function(recipe)
             addGuard(key, "feral_attack_in_range")
         end
         addGuard("maul", "feral_maul_allowed")
+        -- Let the field pack and early-learn paths decide between Swipe and Maul.
+        addGuard("swipe_bear", "!feral_bear_fight|settings.bleed_immune")
         addGuard(
             "primal_bite",
             "(action.berserk.known&buff.berserk.up&feral_bear_contact&feral_spell_range)|feral_attack_in_range"
@@ -117,7 +128,7 @@ return function(recipe)
             "feral_primary&toggle.movement&feral_spell_range&!pve_reserve_interrupt&(feral_sustained|feral_pull)"
         )
         recipe.leveling = {
-            "maul,use_off_gcd=1,focus=2,if=(!action.primal_bite.known|action.primal_bite.disabled)&feral_attack_in_range&feral_maul_allowed",
+            "maul,use_off_gcd=1,focus=2,if=action.primal_bite.disabled&feral_attack_in_range&feral_maul_allowed",
         }
     else
         local bitePoints = "(combo_points.current>=4|combo_points.current>=2&target.real_ttd=3600)"
@@ -135,14 +146,16 @@ return function(recipe)
                 -- and powershift windows on sustained fights.
                 "rip,if="
                     .. fighting
-                    .. "&feral_bleed_worthwhile&debuff.rip.down&"
+                    .. "&!settings.bleed_immune&feral_bleed_worthwhile&debuff.rip.down&"
                     .. ripPoints
                     .. "&energy.lo>=action.rip.cost",
                 "ferocious_bite,if="
                     .. fighting
                     .. "&combo_points.current>=4&feral_bite_fallback&energy.lo>=action.ferocious_bite.cost",
-                "rake,if=" .. fighting .. "&feral_bleed_worthwhile&debuff.rake.down&energy.lo>=action.rake.cost",
-                "rake,other_target=1,if=feral_spread_target&energy.lo>=action.rake.cost",
+                "rake,if="
+                    .. fighting
+                    .. "&!settings.bleed_immune&feral_bleed_worthwhile&debuff.rake.down&energy.lo>=action.rake.cost",
+                "rake,other_target=1,if=!settings.bleed_immune&feral_spread_target&energy.lo>=action.rake.cost",
             },
         }
         addGuard("cat_form", "feral_sustained_form|feral_wants_cat")

@@ -3,7 +3,7 @@ local headless = require("Game.harness.headless")
 describe("Wand Shoot recommendations", function()
     local casters = {
         { class = "MAGE", classID = 8, specID = 1485, pack = "Arcane (wowsims.com)", known = { 116, 5019 } },
-        { class = "PRIEST", classID = 5, specID = 1487, pack = "Smite (wowsims.com)", known = { 5019 } },
+        { class = "PRIEST", classID = 5, specID = 1487, pack = "Shadow (wowsims.com)", known = { 5019 } },
         { class = "WARLOCK", classID = 9, specID = 1490, pack = "Affliction (wowsims.com)", known = { 5019 } },
     }
 
@@ -27,6 +27,18 @@ describe("Wand Shoot recommendations", function()
                 end,
             })
             assert.are.same({}, H.loadErrors)
+            if caster.class == "PRIEST" then
+                -- Shadow's built-in priority has no wand line. Exercise a player's custom Shoot priority.
+                local hk = H.Hekili
+                local spec = hk.State.spec.id
+                hk.DB.profile.packs["Test Wand"] = {
+                    spec = spec,
+                    builtIn = false,
+                    lists = { default = { { enabled = true, action = "shoot" } } },
+                }
+                hk.DB.profile.specs[spec].package = "Test Wand"
+                hk.Scripts:LoadScripts()
+            end
             local ctl = H.ctl
             ctl.distance.target, ctl.level.target, ctl.classification = 15, 10, "normal"
             ctl.unitCombat.target, ctl.exists.targettarget = true, true

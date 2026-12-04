@@ -1,6 +1,6 @@
 -- tests/Forever/defensive_settings_spec.lua (L1808, owner "Setting per line"): every shipped line that reads the
 -- player's health reads its threshold from a per-spec setting (`settings.<action>_health`, a 1-100 slider), default
--- the wowsims or upstream value; a setting every pack reads (Healthstone, the healing potion) comes from the shared
+-- the pack default; a setting every pack reads (Healthstone, the healing potion) comes from the shared
 -- content, registered on every spec of the class.
 local headless = require("Game.harness.headless")
 local dlw = require("Forever.helpers.druid_loop_world")
@@ -102,8 +102,16 @@ local OWN = {
         Guardian = {},
     },
     rogue = { evasion = { "evasion_health", 50 } },
-    mage = { ice_block = { "ice_block_health", 15 } },
-    paladin = { divine_shield = { "divine_shield_health", 20 }, lay_on_hands = { "lay_on_hands_health", 15 } },
+    mage = {
+        ice_block = { "ice_block_health", 15 },
+        ice_barrier_defensive = { "ice_barrier_defensive_health", 60 },
+        mana_shield = { "mana_shield_health", 35 },
+    },
+    paladin = {
+        divine_shield = { "divine_shield_health", 20 },
+        divine_protection = { "divine_protection_health", 20 },
+        lay_on_hands = { "lay_on_hands_health", 15 },
+    },
     priest = {
         power_word_shield = { "power_word_shield_health", 50 },
         desperate_prayer = { "desperate_prayer_health", 40 },
@@ -117,8 +125,12 @@ local WORLDS = {
     { "druid", dlw, { "Feral", "Balance", "Guardian" } },
     { "rogue", require("Forever.helpers.rogue_world"), { "Combat", "Assassination", "Subtlety" } },
     { "mage", require("Forever.helpers.mage_world"), { "Arcane", "Fire", "Frostfire", "Frost" } },
-    { "paladin", require("Forever.helpers.paladin_world"), { "Retribution", "Protection", "HolyShock" } },
-    { "priest", require("Forever.helpers.priest_world"), { "Shadow", "Smite" } },
+    {
+        "paladin",
+        require("Forever.helpers.paladin_world"),
+        { "Retribution", "Protection", "HolyShock", "RetributionSoF" },
+    },
+    { "priest", require("Forever.helpers.priest_world"), { "Shadow" } },
     {
         "hunter",
         require("Forever.helpers.hunter_world"),
@@ -130,14 +142,15 @@ local WORLDS = {
         { "Affliction", "Demonology", "Destruction", "SMRuin", "ShadowBrand" },
     },
     { "shaman", require("Forever.helpers.shaman_world"), { "Enhancement", "Elemental" } },
-    { "warrior", ww, { "Arms", "Fury", "Protection" } }, -- Arms: the module itself
+    { "warrior", ww, { "Arms", "Fury", "Fury2H", "Protection" } }, -- Arms: the module itself
 }
 
 for _, W in ipairs(WORLDS) do
     local class, mod = W[1], W[2]
     for _, name in ipairs(W[3]) do
         local C = rawget(mod, name) or mod
-        local PACK = class == "warrior" and name .. " (wowsims.com)" or C.PACK -- Fury's and Protection's inherit Arms's
+        -- Fury's and Protection's inherit Arms's PACK; Fury 2H names its own
+        local PACK = class == "warrior" and (rawget(C, "PACK") or name .. " (wowsims.com)") or C.PACK
         describe("the defensive lines of " .. PACK, function()
             it("each read a 1-100 setting registered on the spec, the shared lines and the class's own", function()
                 local H = headless.new({ character = C.character(), pack = PACK })
@@ -203,6 +216,39 @@ describe("the healing potion", function()
         assert.are.equal(0, S.cooldown.healing_potion.true_remains)
         S.runHandler("major_mana_potion")
         assert.is_true(S.cooldown.healing_potion.true_remains > 100)
+    end)
+
+    -- L2136 (POT-1): the mana consumables, wowsims's rule (sim/common/shared/consumable_potion.go `fits`): not at full
+    -- mana; offered once the top roll (potion 2250, rune 1500) and 5 s of casting regen fit under the max. On the
+    -- engine's own state: its mana ceiling and the belief's casting rate.
+    it("leaves the mana potion and the Demonic Rune out until their top roll fits under the max", function()
+        local mw = require("Forever.helpers.mage_world")
+        local H = headless.new({ character = mw.Arcane.character(), pack = mw.Arcane.PACK })
+        local MAX = H.ctl.powerMax[0]
+        for _, id in ipairs({ 13444, 12662, 13446 }) do
+            H.ctl.itemCount[id], H.ctl.itemUsable[id] = 1, true
+        end
+        H.ctl.regen[0] = { 10, 20 } -- not casting, casting: 5 s of casting regen is 100
+        local S = H.Hekili.State
+        local function usable(mana)
+            H.ctl.power[0] = mana
+            H.Fire("UNIT_POWER_UPDATE", "player", "MANA")
+            assert(headless.cycle(H, H.ctl.now + 0.2))
+            S.reset("Primary")
+            return { (S:IsUsable("major_mana_potion")), (S:IsUsable("demonic_rune")) }
+        end
+        assert.are.same({ false, false }, usable(MAX))
+        assert.are.same({ false, true }, usable(MAX - 1600))
+        assert.are.same({ false, false }, usable(MAX - 1599))
+        assert.are.same({ true, true }, usable(MAX - 2350))
+        -- in combat mana and its regen read secret: the belief answers, a plain verdict and no error
+        H.ctl.combat, H.ctl.regen[0] = true, nil
+        H.Fire("PLAYER_REGEN_DISABLED")
+        local got = usable(require("Game.State.helpers.fake_api").SECRET)
+        -- ITEMS-1 (L2145 m4): the answers, not only their type. The belief's ceiling rose a little with the in-combat
+        -- regen from the last plain read (MAX - 2350): the potion's top roll no longer fits, the rune's (1600) still does.
+        assert.are.same({ false, true }, got)
+        assert.are.same({}, H.errors)
     end)
 end)
 
@@ -278,12 +324,82 @@ describe("the health sliders", function()
             assert.are.equal(hidden, info.hidden ~= nil and info.hidden() == true, race)
         end
     end)
+
+    -- L1839 (b), x4-racials: the racial thresholds are on every pack of a class that can be that race, shown to that
+    -- race alone (a tank pack and a damage pack; a class that can be a Dwarf only, an Orc only, and both)
+    local RACIAL = {
+        {
+            require("Forever.helpers.warrior_world").Protection,
+            "Protection (wowsims.com)",
+            "WARRIOR",
+            { "stoneform", "shatter_curse" },
+        },
+        { require("Forever.helpers.warrior_world"), "Arms (wowsims.com)", "WARRIOR", { "stoneform", "shatter_curse" } },
+        {
+            require("Forever.helpers.paladin_world").Retribution,
+            "Retribution (wowsims.com)",
+            "PALADIN",
+            { "stoneform" },
+        },
+        { require("Forever.helpers.mage_world").Frost, "Frost (wowsims.com)", "MAGE", { "shatter_curse" } },
+        {
+            require("Forever.helpers.shaman_world").Enhancement,
+            "Enhancement (wowsims.com)",
+            "SHAMAN",
+            { "stoneform", "shatter_curse" },
+        },
+    }
+    local OWN = { stoneform = "Dwarf", shatter_curse = "Orc" }
+    for _, R in ipairs(RACIAL) do
+        it("show Stoneform's and Shatter Curse's to their race alone (" .. R[2] .. ", " .. R[3] .. ")", function()
+            for _, race in ipairs({ "Dwarf", "Orc", "Human" }) do
+                local c = R[1].character()
+                c.race = race
+                local H = headless.new({ character = c, pack = R[2] })
+                for _, ability in ipairs(R[4]) do
+                    local info = entry(H, ability .. "_health").info
+                    assert.are.equal(
+                        race ~= OWN[ability],
+                        info.hidden ~= nil and info.hidden() == true,
+                        race .. " " .. ability
+                    )
+                end
+            end
+        end)
+    end
+
+    -- (DEFX, owner decision Q4) Divine Protection's slider shows only while Divine Shield is not known (before 34)
+    it("show Divine Protection's only while Divine Shield is unknown", function()
+        local pw = require("Forever.helpers.paladin_world")
+        for _, learned in ipairs({ false, true }) do
+            local c = pw.Retribution.character()
+            c.known[#c.known + 1] = 498
+            if learned then
+                c.known[#c.known + 1] = 642
+            end
+            local H = headless.new({ character = c, pack = "Retribution (wowsims.com)" })
+            local info = entry(H, "divine_protection_health").info
+            assert.are.equal(learned, info.hidden ~= nil and info.hidden() == true, tostring(learned))
+        end
+    end)
+
+    -- (DEFX) Ice Barrier's defensive key: on the Defensives toggle, the offensive key's spell and cooldown
+    it("pin Ice Barrier's defensive key to the Defensives toggle and the offensive key's spell", function()
+        local mw = require("Forever.helpers.mage_world")
+        local H = headless.new({ character = mw.Frost.character(), pack = "Frost (wowsims.com)" })
+        local A = H.Hekili.Class.abilities
+        assert.are.equal("defensives", A.ice_barrier_defensive.toggle)
+        assert.is_nil(A.ice_barrier.toggle)
+        assert.are.equal("ice_barrier", A.ice_barrier_defensive.variantOf)
+        assert.are.equal(A.ice_barrier.id, A.ice_barrier_defensive.id)
+    end)
 end)
 
--- (owner 2026-11-24) Protection Paladin's Stoneform threshold is that spec's own setting, not a shared one: a shared
--- `<action>_health` would give every pack of every class the line (translator rule 25)
-describe("Protection Paladin's Stoneform setting", function()
-    it("is registered on Protection, not on Retribution", function()
+-- (owner 2026-11-24) the Paladin's Stoneform threshold is the class's own setting, not a shared one: a shared
+-- `<action>_health` would give every pack of every class the line (translator rule 25); x4-racials: every Paladin
+-- pack reads it, so every spec registers it
+describe("the Paladin's Stoneform setting", function()
+    it("is registered on Protection and on Retribution", function()
         local pw = require("Forever.helpers.paladin_world")
         local function has(C)
             local H = headless.new({ character = C.character(), pack = C.PACK })
@@ -295,6 +411,6 @@ describe("Protection Paladin's Stoneform setting", function()
             return false
         end
         assert.is_true(has(pw.Protection))
-        assert.is_false(has(pw.Retribution))
+        assert.is_true(has(pw.Retribution))
     end)
 end)

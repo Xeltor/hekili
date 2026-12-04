@@ -1068,11 +1068,24 @@ RegisterUnitEvent( "UNIT_SPELLCAST_SUCCEEDED", "player", "target", function( eve
             Hekili:ForceUpdate( event )
             if state.holds[ ability.key ] then Hekili:RemoveHold( ability.key, true ) end
         end
+    elseif unit == "target" then
+        Hekili:ForceUpdate( event ) -- the target's cast ended (L1683)
     end
 end )
 
 
+-- The target's cast facts (L1683, owner-approved restore of upstream 10ead7837): a start, an end or an interruptibility
+-- answer asks for an update at once, so an interrupt shows and leaves on the fact. Its spellID is secret (nil here).
+local function targetCast( event, unit )
+    if unit == "target" then
+        Hekili:ForceUpdate( event )
+        return true
+    end
+end
+
+
 RegisterUnitEvent( "UNIT_SPELLCAST_START", "player", "target", function( event, unit, cast, spellID )
+    if targetCast( event, unit ) then return end
     if unit == "player" then
         local ability = class.abilities[ spellID ]
         if ability then
@@ -1086,7 +1099,8 @@ RegisterUnitEvent( "UNIT_SPELLCAST_START", "player", "target", function( event, 
 end )
 
 
-RegisterUnitEvent( "UNIT_SPELLCAST_CHANNEL_START", "player", nil, function( event, unit, cast, spellID )
+RegisterUnitEvent( "UNIT_SPELLCAST_CHANNEL_START", "player", "target", function( event, unit, cast, spellID )
+    if targetCast( event, unit ) then return end
     local ability = class.abilities[ spellID ]
     if not ability then return end
 
@@ -1095,7 +1109,8 @@ RegisterUnitEvent( "UNIT_SPELLCAST_CHANNEL_START", "player", nil, function( even
 end )
 
 
-RegisterUnitEvent( "UNIT_SPELLCAST_CHANNEL_STOP", "player", nil, function( event, unit, cast, spellID )
+RegisterUnitEvent( "UNIT_SPELLCAST_CHANNEL_STOP", "player", "target", function( event, unit, cast, spellID )
+    if targetCast( event, unit ) then return end
     if class.abilities[ spellID ] then ns.Output.Acted() end
     Hekili:ForceUpdate( event )
 
@@ -1114,7 +1129,8 @@ RegisterUnitEvent( "UNIT_SPELLCAST_CHANNEL_UPDATE", "player", nil, function( eve
 end )
 
 
-RegisterUnitEvent( "UNIT_SPELLCAST_STOP", "player", nil, function( event, unit, cast, spellID )
+RegisterUnitEvent( "UNIT_SPELLCAST_STOP", "player", "target", function( event, unit, cast, spellID )
+    if targetCast( event, unit ) then return end
     local ability = class.abilities[ spellID ]
     if not ability then return end
 
@@ -1134,6 +1150,12 @@ end
 RegisterEvent( "PLAYER_SWING", function( event )
     Hekili:ForceUpdate( event )
 end )
+
+
+-- The target's other cast facts: no player handler reads these (Game/Events/Rows.lua has the player's interrupt).
+for _, e in ipairs( { "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" } ) do
+    RegisterUnitEvent( e, "target", nil, targetCast )
+end
 
 
 RegisterUnitEvent( "UNIT_SPELLCAST_DELAYED", "player", nil, function( event, unit, _, spellID )

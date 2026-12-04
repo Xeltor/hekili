@@ -2222,11 +2222,13 @@ local displayFilter = { Interrupts = "interrupts", Defensives = "defensives", Co
 -- Read every update, no cache: an options edit or a new priority counts at once. No allocation.
 -- (def-2 review, CPU) A line `health.known` guards whole (Scripts.lua's NeedsHealth, the guard detector's sense) does
 -- not count while health is unread. Read the same facade fact as state.health.known before any display has reset.
--- A protected health cue only needs a walk when its own APL conditions can pass.
+-- A line wholly guarded by target.casting needs an interruptible cast.
 local function canPass( list, i )
     local ids = scripts.IDs[ list ]
     local script = ids and scripts.DB[ ids[ i ] ]
-    return not ( script and script.NeedsHealth ) or Facade.Known( Facade.KNOWN_HEALTH )
+    if not script then return true end
+    return ( not script.NeedsHealth or Facade.Known( Facade.KNOWN_HEALTH ) )
+       and ( not script.NeedsCast or Facade.TargetCastInterruptible() )
 end
 
 local function packHasLine( dispName, pack, spec, settings )

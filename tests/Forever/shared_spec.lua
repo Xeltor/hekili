@@ -403,6 +403,57 @@ describe("shared content", function()
         assert.is_true(a.thistle_tea.usable())
     end)
 
+    -- L2136 (POT-1): a mana refill is offered only when it cannot waste, wowsims's own rule: the potion's and the rune's
+    -- top roll plus five seconds of casting regen fit under the max (sim/common/shared/consumable_potion.go `fits`), a
+    -- gem's and the robe's top roll alone (sim/mage/mana_gems.go, spell_data_energize.go `room() >= whole`). Read at the
+    -- ceiling `hi`: the truth is at most hi, so neither the floor nor the estimate may offer it.
+    it("offers a mana refill only when its top roll fits under the max, read at the ceiling", function()
+        load({ "Consumables" })
+        local a = all.abilities
+        bags[13444], bags[12662], bags[8008], bags[13446] = 1, 1, 1, 1
+        local mana = { max = 10000, active_regen = 20 } -- 5 s of casting regen: 100
+        local function usable(key, hi, lo, est)
+            mana.hi, mana.lo, mana.current = hi, lo or hi, est or hi
+            local fn = a[key].usable
+            setfenv(fn, { mana = mana, health = { current = 50, max = 100 } })
+            return fn()
+        end
+        -- the top rolls: potion 1800 + 450, rune 1200 + 300 (each + the 100 of regen), Mana Ruby 1100 + 100, robe 500 + 125
+        for key, top in pairs({
+            major_mana_potion = 2350,
+            demonic_rune = 1600,
+            mana_gem = 1200,
+            robe_of_the_archmage = 625,
+        }) do
+            assert.are.same({ false, "would waste mana" }, { usable(key, 10000) }, key) -- full
+            assert.is_false((usable(key, 10000 - top + 1)), key)
+            assert.is_true((usable(key, 10000 - top)), key) -- the whole roll fits: wowsims's room >= max
+            assert.is_false((usable(key, 10000 - top + 1, 0, 0)), key) -- the floor and the estimate far under: hi decides
+        end
+        assert.is_true((usable("healing_potion", 10000))) -- a health potion: mana plays no part
+    end)
+
+    -- ITEMS-1 (L2145 m3): the gem gate follows the best rank in the bags: with only a lower rank held, its smaller top
+    -- roll (Agate 400 + 25, Jade 600 + 50) is what must fit; a higher rank in the bags takes over.
+    it("gates a mana gem on the best rank in the bags, a lower rank's roll being smaller", function()
+        load({ "Consumables" })
+        local gem = all.abilities.mana_gem
+        local mana = { max = 10000, active_regen = 0 }
+        local function usable(hi)
+            mana.hi, mana.lo, mana.current = hi, hi, hi
+            setfenv(gem.usable, { mana = mana, has_mana = true })
+            return (gem.usable())
+        end
+        for _, c in ipairs({ { 5514, 425 }, { 5513, 650 }, { 8007, 925 }, { 8008, 1200 } }) do
+            for id in pairs(bags) do
+                bags[id] = nil
+            end
+            bags[c[1]] = 1
+            assert.is_true(usable(10000 - c[2]), c[1])
+            assert.is_false(usable(10000 - c[2] + 1), c[1])
+        end
+    end)
+
     -- L481 (owner L969): the belief cannot know the roll, so a refill credits its average (the midpoint of the use
     -- spell's range, wowsims pin spelldata: 17531 BasePoints 1800, 16666 1200, both Variance 0.5: +-450, +-300), est at
     -- the midpoint and the floor and top at the range's ends; the simulation gains the midpoint.
@@ -640,9 +691,11 @@ describe("shared content", function()
     it("registers use_items, the slots Events.lua rebinds and the on-use trinkets", function()
         load({ "Items" })
         assert.are.same({
+            "adaptive_combat_assistant", -- lane gear-2
             "blackhands_breadth",
             "everlook_pathcarver",
             "eye_of_the_beast",
+            "headmasters_charge", -- lane gear-2
             "main_hand",
             "mind_quickening_gem",
             "null_cooldown",

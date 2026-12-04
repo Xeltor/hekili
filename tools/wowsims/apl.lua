@@ -190,14 +190,16 @@
 --    off-GCD ability (a documented deviation, packs_spec requiring the flag on every off-GCD line: wowsims waits for
 --    the GCD before an automatic cast, the fork shows an off-GCD cooldown as soon as it is ready; the replay scores
 --    on-GCD decisions only), under the entry's condition and
---    the ability's own toggle (the engine gates `toggle = "cooldowns"`/`"defensives"` itself; a defensive one appears
---    only when wowsims fired it: its default is a tank's). The log samples one race, so `autocastOtherCooldowns` also
---    takes every racial major cooldown of the request's class (M.RACIALS by M.CLASS_RACES, the defensive ones only for a
---    tank, none the APL casts itself), as one block in racials.go's order where the log first used one, else first
+--    the ability's own toggle (the engine gates `toggle = "cooldowns"`/`"defensives"` itself; a defensive non-racial
+--    one appears only when wowsims fired it: its default is a tank's). The log samples one race, so `autocastOtherCooldowns` also
+--    takes every racial major cooldown of the request's class (M.RACIALS by M.CLASS_RACES, none the APL casts itself),
+--    as one block in racials.go's order where the log first used one, else first
 --    (racials register first, sim/core/character.go:304, all at priority 0); each other race's line is inert, its
---    racial unknown (Engine/Schema/Races.lua). A defensive racial's line waits for low health (owner 2026-11-24):
---    `health.known&health.pct<=settings.<key>_health&...` (rule 23's guard and per-spec setting, default M.RACIALS's
---    `health`), with a `# Deviation:` line (wowsims autocasts it on cooldown for a tank: `hpPercentForDefensives` 0).
+--    racial unknown (Engine/Schema/Races.lua). A defensive racial's line waits for low health (owner 2026-11-24), in
+--    every pack (X4, L1839; wowsims autocasts one for a tank alone): `health.known&health.pct<=settings.<key>_health&...`
+--    (rule 23's guard and per-spec setting through M.healthSetting, default M.RACIALS's `health`, which a defensive
+--    entry must have), with a `# Deviation:` line (wowsims autocasts it on cooldown for a tank,
+--    `hpPercentForDefensives` 0, and never for another role).
 --    The player's cooldown timings or `hpPercentForDefensives`, which
 --    change when wowsims autocasts a racial, are an error (none at the pin). `castAllStatBuffCooldowns` (every instant major cooldown
 --    whose buff raises one of its stat types, out of the autocast list) is one line per instant cast (Effective Time 0s: off
@@ -328,11 +330,12 @@
 --    never on the current one (the engine's forced cycle). Any other action aimed there stays omitted (rule 2).
 -- 22. Our mana under an absolute amount N (`currentMana` on Self `<` or `<=` a number, either side), an amount wowsims
 --    writes for its kit's pool, is `(mana.lo<N&mana.pct_lo<P)` (the op kept): P is N's share of the kit's pool, the
---    spec's exported log's first "... mana ... of <max> total" line of our character (the replay's UnitPowerMax,
---    tests/Game/harness/replay.lua M.pools), rounded up, so at the kit's pool the share never binds and a smaller
---    pool (a lower level, whose N may exceed its whole pool) reads the share. No log: unsupported (rule 2). A `not` of
---    our mana under a number is rewritten too (`!(mana.lo<N&mana.pct_lo<P)`), while a direct `>` or `>=` a number
---    stays absolute; no APL at the pins has either form.
+--    spec's exported log's first "... mana ... of <max> total" line of our character (the replay's UnitPowerMax to the
+--    log's whole-mana print: tests/Game/harness/replay.lua M.pools), rounded up, so at the kit's pool the share never
+--    binds and a smaller pool (a lower level, whose N may exceed its whole pool) reads the share. No log: unsupported
+--    (rule 2). A `not` of our mana under a number is rewritten too (`!(mana.lo<N&mana.pct_lo<P)`), while a direct `>`
+--    or `>=` a number stays absolute; no APL at the pins has either form. A rule 26 setting in N's place reads its share
+--    from the setting (`mana.pct_lo<settings.x*100/<pool>`), so a raised setting never binds at the kit's pool.
 -- 23. A hidden value of ours read through the hidden-value library (owner L1805, replacing L1462's omission): the
 --    player's health (`currentHealthPercent` `health.pct`, a percent read under rule 8; `currentHealth`
 --    `health.current`) is read, and the whole line's condition gets that kind's enablement term first (M.KNOWN:
@@ -400,6 +403,17 @@
 --    sequence's line as it skipped its steps. A member rule 19 copies to another position (a move arm) stays there
 --    as a reader line, `<member>,if=window.<w>.next.<member>&...`: the members are carried as such lines through
 --    rule 19 and joined into their sequence's line at output.
+-- 28. The kicks (INT-1, owner 2026-12-01; L1808 "Real kicks only"): each kick of the ability set (its `kicks`: an
+--    ability whose own `toggle` is "interrupts", tests/Forever/helpers/engine.lua abilitySet) is the line
+--    `<key>[,use_off_gcd=1],if=target.casting` (a cast the client said can be interrupted; unknown is not) in the
+--    default list after rule 25's lines, by key; a pack whose default list casts it already keeps its own line. The
+--    toggle routes it to the Interrupts display (separate by default), never Primary's rotation.
+-- 29. "At most N" reads the ceiling (X3, owner D6 L1885; guard L1983): a comparison of our pool's read (`rage.lo`,
+--    `energy.lo`, `mana.lo`, `mana.pct_lo`) whose meaning is "at most" (`<`, `<=`, the number first flipped, an odd
+--    number of `not`s around it flipping the side) reads that pool's ceiling (`.hi`, `.pct_hi`) when M.CEILING names
+--    the pool: "surely at most N". "At least N" reads keep the floor, as do `=`/`!=`, a pool inside math, the press
+--    gates and costs (the engine's, not the APL's). Rule 22's fold follows: `(mana.hi<N&mana.pct_hi<P)`, its `not` on
+--    the floor.
 -- One-line reads (re-pin plan, docs/superpowers/plans/2026-11-03-wowsims-repin.md, Task 3; wowsims sim/core
 --    apl_values_*.go): `talentIsKnown` (wowsims's constant: the build holds that rank or a higher one) of an ID that
 --    resolves to a talent (a kit talent's spell, or a recipe `map` to a talent's key, as rule 4) is
@@ -418,7 +432,9 @@
 --    `spellIsChanneling` is `action.<key>.channeling` for a kit ability declared `channeled`, else false (CN14);
 --    `frontOfTarget` and `targetIsMobType` are the request's constants, `inFrontOfTarget` (absent: false) and the
 --    encounter target's `mobType` (absent: unknown, every type false), each a `# Deviation:` line where its entry
---    emits: the client gives no facing and the creature type is not read (CN16). Re-pin readiness 2.1:
+--    emits: the client gives no facing and the creature type is not read (CN16); `targetIsBleedImmune` (current
+--    target only) is `settings.bleed_immune`, the spec setting the pack registers (default off), a `# Deviation:` line
+--    (owner 2026-11-28, L2035: a setting the client cannot observe is a setting, not a fold). Re-pin readiness 2.1:
 --    `activeItemSwapSet` is a constant (Hekili never swaps items: `Main` true, `Swap1` false, absent unsupported) and
 --    `spellIsHitCapped` the recipe's `hitCapped` (the build's gear hit against the cap; absent: unsupported), each a
 --    `# Deviation:` line. `spellExpectedDpet` stays unsupported (no damage model: CN5, docs/dev/wowsims-packs.md), as
@@ -538,7 +554,8 @@ end
 
 -- Rule 13's racials: wowsims's racial major cooldowns (sim/core/racials.go, AddMajorCooldown), in its registration
 -- order (the race switch's), each { race, spell ID (Eureka!: by class, racials.go:349-363), defensive (Survival only:
--- autocast for a tank alone, sim/core/major_cooldown.go:258-263), health (a defensive one's low-health default, the
+-- wowsims autocasts it for a tank alone, sim/core/major_cooldown.go:258-263; here every pack's line waits for low
+-- health), health (a defensive one's low-health default, required, the
 -- owner's 2026-11-24 ruling: Protection Warrior's wowsims APL value for both) }. Read Ley Line and Elemental Blessing
 -- are APL-only (racials.go:261-264); the other races have no cooldown.
 M.RACIALS = {
@@ -558,6 +575,11 @@ M.RACIALS = {
     { race = "RaceOrc", id = 1299026, defensive = true, health = 50 }, -- Shatter Curse, racials.go:120-160
     { race = "RaceTroll", id = 20554 }, -- Berserking, racials.go:166-197
 }
+
+--- A defensive M.RACIALS entry's low-health default (L1839 (c): one without it raises, its line would not wait).
+function M.racialHealth(rc)
+    return rc.health or error(("rule 13: defensive racial %d has no health (M.RACIALS)"):format(rc.id), 0)
+end
 
 -- The races each class can be (wowsims ui/sim/player/classes/capabilities_auto_gen.ts:58-68, CLASS_RACES).
 M.CLASS_RACES = {}
@@ -784,6 +806,10 @@ function M.context(set, r, log, player, encounter, tank)
             end
         end
     end
+    -- a registered item the recipe keeps out (`omitItems`): no key, so its entries are omitted (lane gear-2)
+    for _, id in ipairs(r.omitItems or {}) do
+        c.itemKey[id] = nil
+    end
     local akeys = {}
     for key, a in pairs(set.auras) do
         if type(key) == "string" and type(a) == "table" and type(a.id) == "number" then
@@ -997,6 +1023,9 @@ local function reads(c, x)
 end
 
 -- Rule 8's percent reads (0-100 in the engine, 0-1 in wowsims).
+-- Rule 29 (X3, owner D6 L1885): the pools whose "at most N" reads (`<`, `<=`, either side, a `not` flipping the side)
+-- read the believed ceiling (`<pool>.hi`, `<pool>.pct_hi`): "surely at most N"; "at least N" keeps the floor.
+M.CEILING = {}
 M.PERCENT = { currentManaPercent = true, currentHealthPercent = true }
 
 -- Rule 23: a read of a hidden value of ours -> the enablement term its line is guarded by (Facade.Known's conditions).
@@ -1012,12 +1041,14 @@ M.unguarded = core.HealthUnguarded
 
 -- Rule 23 (L1808): the setting key of the line's own action's health threshold `n` (`<action>_health`), recorded with
 -- its default for the header and the class's registration; one threshold an action (a second, different one raises).
-function M.healthSetting(c, n)
-    local key = (c.self or unsupported("the player's health against a number outside a cast line")) .. "_health"
+-- `action`: another line's action than the one being translated (rule 13's defensive racials).
+function M.healthSetting(c, n, action)
+    local self = action or c.self or unsupported("the player's health against a number outside a cast line")
+    local key = self .. "_health"
     c.healthSettings = c.healthSettings or {}
     local had = c.healthSettings[key]
     if had and had ~= n then
-        error(("rule 23: %s reads two health thresholds (%s and %s)"):format(c.self, tostring(had), tostring(n)), 0)
+        error(("rule 23: %s reads two health thresholds (%s and %s)"):format(self, tostring(had), tostring(n)), 0)
     end
     c.healthSettings[key] = n
     return key
@@ -1287,6 +1318,8 @@ local function canRead(c, n, want, neg)
 end
 local FACING = "frontOfTarget is the request's in-front setting (%s the target); the client gives no facing."
 local MOB_TYPE = "targetIsMobType is the request's target type (%s); the client's creature type is not read."
+local BLEED_IMMUNE = "targetIsBleedImmune is the spec setting bleed_immune (default off: /hek set spec bleed_immune);"
+    .. " the client gives no immunity."
 local SWAP_SET = "activeItemSwapSet %s is a constant: Hekili never swaps items, so the main set is always the one on."
 local HIT_CAPPED = "spellIsHitCapped is the recipe's build constant (%s); the client's hit chance is not read."
 local PREPULL_CAST = "the pre-pull time uses the kit's base cast time; wowsims uses the hasted cast."
@@ -1658,6 +1691,19 @@ end
 -- A condition: its text, constant (when it folds) and nil condition, as wowsims builds it (sim/core
 -- apl_values_operators.go): a nil child of `and`/`or` is dropped and one whose every child is nil is nil; `not`,
 -- `cmp` and `math` of a nil are nil; a constant `false` in an `and` (`true` in an `or`) decides it.
+-- Rule 29: read `s`, one side of a comparison whose op (`op`, that side on the left) is "at most" under the `not`s
+-- around it (c.ttdNeg: their parity), as its pool's ceiling when M.CEILING names the pool. Only a side that is the
+-- read itself: shortcut: a pool inside math (`(rage.lo+10)<40`, `min(...)`) keeps the floor; none of the pins' at-most
+-- reads is one but Innervate's `((mana.regen*100)+mana.lo)<mana.max`. Upgrade with a monotone-sign walk if one matters.
+local AT_MOST = { [false] = { OpLt = true, OpLe = true }, [true] = { OpGt = true, OpGe = true } }
+local function ceiling(c, s, op)
+    local pool = s and (s:match("^(%a+)%.lo$") or s:match("^(%a+)%.pct_lo$"))
+    if pool and M.CEILING[pool] and AT_MOST[c.ttdNeg == true][op] then
+        return (s:gsub("lo$", "hi"))
+    end
+    return s
+end
+
 local function bool(c, n)
     local k, v = next(n)
     if k == nil then
@@ -1804,14 +1850,22 @@ local function bool(c, n)
         -- rule 22: our mana under a number, as the number's share of the kit's pool too
         -- shortcut: a whole-number share with `<=` can miss lo == N at the kit's pool by float error (the engine's
         -- 100*(lo/max)); none at the pins, add a margin if one appears.
-        local flip = r == "mana.lo" and tonumber(l) ~= nil
+        -- a rule 26 setting stands for the number; its share is read from the setting (`settings.x*100/<pool>`), so a
+        -- raised setting never binds at the kit's pool either
+        local function amount(s)
+            return s and (tonumber(s) or s:match("^settings%.[%w_]+$")) ~= nil
+        end
+        local flip = r == "mana.lo" and amount(l)
         local under = flip and FLIP[v.op] or v.op
-        if (flip or l == "mana.lo" and tonumber(r)) and (under == "OpLt" or under == "OpLe") then
+        if (flip or l == "mana.lo" and amount(r)) and (under == "OpLt" or under == "OpLe") then
             local n = flip and l or r
             local max = c.manaMax or unsupported("currentMana against a number (no log: the kit's pool unknown)")
             local o = M.OPS[under]
-            return ("(mana.lo%s%s&mana.pct_lo%s%d)"):format(o, n, o, math.ceil(100 * tonumber(n) / max)), nil, u
+            local share = tonumber(n) and tostring(math.ceil(100 * tonumber(n) / max)) or ("%s*100/%d"):format(n, max)
+            local b = ceiling(c, "mana.lo", "OpLt") == "mana.hi" and "hi" or "lo" -- rule 29
+            return ("(mana.%s%s%s&mana.pct_%s%s%s)"):format(b, o, n, b, o, share), nil, u
         end
+        l, r = ceiling(c, l, v.op), ceiling(c, r, FLIP[v.op]) -- rule 29
         -- rule 23 (L1808, owner "Setting per line"): the player's health against a number reads the line's per-spec
         -- setting `<action>_health`, its default the number
         if l == "health.pct" and tonumber(r) then
@@ -2013,6 +2067,10 @@ local function bool(c, n)
             c.folds[#c.folds + 1] = d
         end
         return nil, c.mobType ~= nil and v.mobType == c.mobType, false
+    elseif k == "targetIsBleedImmune" then -- owner 2026-11-28 (L2035): a setting the client cannot observe is a
+        currentTarget(k, v) -- default-off spec setting the pack registers, kept as upstream reads it (not a fold)
+        deviate(c, BLEED_IMMUNE)
+        return "settings.bleed_immune", nil, false
     elseif k == "spellIsKnown" then -- wowsims: a constant, false for a spell it lacks; ours for an ID nothing resolves
         local x = spellLookup(c, v.spellId)
         if not x then
@@ -2201,7 +2259,7 @@ local function automatic(c, kind, v)
         if id then
             x, what = spellLookup(c, { spellId = id })
         end
-        if (M.CLASS_RACES[c.class] or {})[rc.race] and id and (c.tank or not rc.defensive) then
+        if (M.CLASS_RACES[c.class] or {})[rc.race] and id then
             if next(c.cooldowns.cooldowns or {}) then -- timings: autocast at those times only (major_cooldown.go:122)
                 error("rule 13: the player's cooldown timings are not modelled", 0)
             elseif rc.defensive and (tonumber(c.cooldowns.hpPercentForDefensives) or 0) ~= 0 then -- :126-130
@@ -2209,10 +2267,13 @@ local function automatic(c, kind, v)
             elseif not x then
                 c.notes[#c.notes + 1] = kind .. ": unmapped " .. what
             elseif not c.namedKeys[x] then -- one the APL casts is no autocast cooldown (sim/core/apl.go:333-340)
-                block[#block + 1] = x
-                if rc.defensive then -- a tank's: its low-health default (the entry's emission reads it)
+                if not rc.defensive then
+                    block[#block + 1] = x
+                elseif c.tank then -- a tank's: its low-health default (the entry's emission reads it); another
+                    -- role's is no autocast of wowsims's: translate's own line in every pack (before rule 25's)
+                    block[#block + 1] = x
                     c.lowHealth = c.lowHealth or {}
-                    c.lowHealth[x] = rc.health
+                    c.lowHealth[x] = M.racialHealth(rc)
                 end
             end
         end
@@ -2765,9 +2826,7 @@ local function entryBody(c, e)
             end
             local hp = c.lowHealth and c.lowHealth[x]
             if hp then -- rule 13: a tank's defensive racial waits for low health, rule 23's setting and guard outermost
-                local key = x .. "_health"
-                c.healthSettings = c.healthSettings or {}
-                c.healthSettings[key] = hp
+                local key = M.healthSetting(c, hp, x)
                 cx = "health.known&health.pct<=settings." .. key .. (cx and ("&" .. paren(cx)) or "")
                 c.deviations[#c.deviations + 1] = x
                     .. ": wowsims autocasts it on cooldown for a tank; here at or below settings."
@@ -3988,6 +4047,33 @@ function M.translate(rotation, c)
             at = math.max(at, i)
         end
     end
+    -- rule 13 (X4, owner: every pack): a non-tank's defensive racials (M.RACIALS by M.CLASS_RACES), one line each in
+    -- every pack, first of these lines, whether or not the APL autocasts; no autocast entry's condition (wowsims never
+    -- casts them for this role: an offensive sync would hold a defensive back), a recipe guard inside the health term.
+    -- One the APL casts itself keeps its own line.
+    for _, rc in ipairs(c.tank and {} or M.RACIALS) do
+        local x = rc.defensive and (M.CLASS_RACES[c.class] or {})[rc.race] and spellLookup(c, { spellId = rc.id })
+        if x and not c.namedKeys[x] then
+            local key = M.healthSetting(c, M.racialHealth(rc), x)
+            local cx = guarded(c, x, nil)
+            at = at + 1
+            table.insert(
+                byName.default,
+                at,
+                x
+                    .. (c.offGcd[x] and ",use_off_gcd=1" or "")
+                    .. ",if=health.known&health.pct<=settings."
+                    .. key
+                    .. (cx and ("&" .. paren(cx)) or "")
+            )
+            table.insert(origin.default, at, false)
+            c.deviated[#c.deviated + 1] = "# Deviation: "
+                .. x
+                .. ": wowsims autocasts a defensive racial only for a tank (on cooldown); here in every pack, at or below settings."
+                .. key
+                .. ", under health.known"
+        end
+    end
     for _, s in ipairs(c.set.sharedSettings or {}) do
         local key = s.key
         local action = key:match("^([%w_]+)_health$")
@@ -4016,6 +4102,19 @@ function M.translate(rotation, c)
                 c.healthSettings = c.healthSettings or {}
                 c.healthSettings[key] = s.default
             end
+        end
+    end
+    -- rule 28: the kicks, after the health lines
+    for _, key in ipairs(c.set.kicks or {}) do
+        local own
+        for _, body in ipairs(byName.default) do
+            own = own or body:match("^[%w_]+") == key
+        end
+        if not own then
+            at = at + 1
+            local a = c.set.abilities[key]
+            table.insert(byName.default, at, key .. (a.gcd == "off" and ",use_off_gcd=1" or "") .. ",if=target.casting")
+            table.insert(origin.default, at, false)
         end
     end
     local done = {}

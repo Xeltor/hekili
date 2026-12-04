@@ -27,6 +27,12 @@
 -- default; the spec is 1). Plates: Fake.plate(tok, unitTable) puts a unit on a nameplate token and fires
 -- NAME_PLATE_UNIT_ADDED; Fake.plate(tok, nil) fires NAME_PLATE_UNIT_REMOVED (the token still names the unit during the
 -- event, then not). UnitIsUnit: two tokens of one unit table are one unit; W.secretIsUnit makes its answer a secret.
+-- Casts: W.unit[token].cast = { notInterruptible =, channel =, start =, dur = } answers UnitCastingInfo /
+-- UnitChannelInfo (secret fields while reads are, castBarID plain) and UnitCastingDuration / UnitChannelDuration (a
+-- plain object, W.secretDuration a secret one; its EvaluateRemainingDuration secret while reads are);
+-- Fake.cast(tok, notInt, channel[, seconds]) starts one with its START event, Fake.cast(tok, nil[, nil, how]) ends it
+-- with its STOP (how "INTERRUPTED", "FAILED"), Fake.delay(tok, seconds) pushes it back (DELAYED, CHANNEL_UPDATE).
+-- C_CurveUtil.EvaluateColorValueFromBoolean clamps to 0-1 and rounds to 8 bits, a secret in giving a secret out.
 -- loadfile(path)({ before = fn, noLoad = true }): fn runs after the fake globals exist and before the library loads.
 --
 -- Fidelity limits: no taint model; a secret is a table, so only arithmetic, ordering, concatenation, tostring, length,
@@ -314,9 +320,22 @@ install("Enum", {
     CooldownViewerCategory = { Essential = 0, Utility = 1, TrackedBuff = 2, TrackedBar = 3 },
 })
 install("issecretvalue", isSecret)
+-- A color component as the client gives it: clamped to 0-1 and 8-bit (LHVProbe 0.10.0: false -> 0.50196 for 0.5).
+local function colorValue(v)
+    return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5) / 255
+end
 install("C_CurveUtil", {
     CreateCurve = function()
         return setmetatable({ pts = {} }, Curve)
+    end,
+    EvaluateColorValueFromBoolean = function(b, ifTrue, ifFalse)
+        if isSecret(b) then
+            return secret(colorValue(SECRET[b] and ifTrue or ifFalse))
+        end
+        if type(b) ~= "boolean" then
+            error("EvaluateColorValueFromBoolean: a boolean expected")
+        end
+        return colorValue(b and ifTrue or ifFalse)
     end,
 })
 install("CreateFrame", CreateFrame)
@@ -396,6 +415,60 @@ install("UnitIsDead", function(unit)
         return secret(d)
     end
     return d
+end)
+-- Casts: W.unit[token].cast = { notInterruptible = bool, channel = bool }. Every field is secret while reads are but
+-- castBarID (plain, as LHVProbe 0.10.0 measured on the target under the lockdown); nothing when no cast.
+local function f(v)
+    if hidden() then
+        return secret(v)
+    end
+    return v
+end
+local function castRead(unit, channel)
+    local u = W.unit[unit]
+    local c = u and u.cast
+    if not c or (c.channel and true or false) ~= channel then
+        return nil
+    end
+    local ni = f(c.notInterruptible and true or false)
+    if channel then
+        return f("Channel"), f("Channel"), f(136243), f(1000), f(4000), f(false), ni, f(100), f(false), f(0), 1
+    end
+    return f("Cast"), f("Cast"), f(136243), f(1000), f(2500), f(false), f(1), ni, f(100), 1, f(0)
+end
+install("UnitCastingInfo", function(unit)
+    return castRead(unit, false)
+end)
+install("UnitChannelInfo", function(unit)
+    return castRead(unit, true)
+end)
+-- A cast's duration object (UnitCastingDuration / UnitChannelDuration): plain, one per cast (W.secretDuration: a secret
+-- one, which cannot be indexed); EvaluateRemainingDuration(curve) gives the curve at the seconds left (0 once over),
+-- secret while reads are. Nothing when the unit casts no cast (or channel) of that sort.
+local Duration = {}
+Duration.__index = Duration
+function Duration:EvaluateRemainingDuration(curve)
+    local c = self.c
+    return through(math.max(0, c.start + c.dur - clock), curve)
+end
+local function duration(unit, channel)
+    local u = W.unit[unit]
+    local c = u and u.cast
+    if not c or (c.channel and true or false) ~= channel then
+        return nil
+    end
+    c.start, c.dur = c.start or clock, c.dur or 2.5 -- a cast planted by a test without them starts now
+    c.obj = c.obj or setmetatable({ c = c }, Duration)
+    if W.secretDuration then
+        return secret(c.obj)
+    end
+    return c.obj
+end
+install("UnitCastingDuration", function(unit)
+    return duration(unit, false)
+end)
+install("UnitChannelDuration", function(unit)
+    return duration(unit, true)
 end)
 
 -- The Cooldown Manager: BuffBarCooldownViewer (tracked bars), BuffIconCooldownViewer (tracked buff icons),
@@ -982,6 +1055,30 @@ function Fake.plate(tok, u)
         Fake.event("NAME_PLATE_UNIT_REMOVED", tok)
         W.unit[tok] = nil
     end
+end
+
+-- A cast starts on the token's unit (notInt: the cast's notInterruptible; channel: a channel; seconds: its length, 2.5
+-- by default), with its START event; Fake.cast(tok, nil) ends the cast in progress with its STOP event (or how:
+-- "INTERRUPTED", "FAILED"). The fake never ends a cast by itself: its seconds left stay 0 until it is ended.
+function Fake.cast(tok, notInt, channel, how)
+    local u = W.unit[tok]
+    if notInt == nil then
+        local c = u.cast
+        u.cast = nil
+        if c then
+            Fake.event(c.channel and "UNIT_SPELLCAST_CHANNEL_STOP" or "UNIT_SPELLCAST_" .. (how or "STOP"), tok)
+        end
+        return
+    end
+    u.cast = { notInterruptible = notInt, channel = channel, start = clock, dur = how or 2.5 }
+    Fake.event(channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", tok)
+end
+
+-- A pushback: the cast in progress on the token ends seconds later, with its DELAYED (a channel: CHANNEL_UPDATE) event.
+function Fake.delay(tok, seconds)
+    local c = W.unit[tok].cast
+    c.dur = c.dur + seconds
+    Fake.event(c.channel and "UNIT_SPELLCAST_CHANNEL_UPDATE" or "UNIT_SPELLCAST_DELAYED", tok)
 end
 
 -- PLAYER_LOGIN, then frames until the library's self-test has a verdict (at most 120). Returns that verdict.

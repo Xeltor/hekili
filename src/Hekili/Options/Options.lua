@@ -91,6 +91,39 @@ local toggleLabels = {
     cooldowns = L["Cooldowns"], minor_cooldowns = L["Minor CDs"], defensives = L["Defensives"],
     interrupts = L["Interrupts"], potions = L["Potions"], custom1 = L["Custom 1"], custom2 = L["Custom 2"],
 }
+-- A pack setting for the old options page: its name, description and drop-down entries carry the kit's {spell:id} /
+-- {item:id} tokens (the settings page draws icon + name), which this page shows as the client's plain names, read when
+-- the page draws. A copy: the settings page reads the registration's own table.
+local function PlainTokens( info )
+    local function tokened( v ) -- text with a token, or a function (read when drawn: its text may have one)
+        if type( v ) == "function" then return true end
+        if type( v ) == "string" then return v:find( "{%a+:[^}]*}" ) ~= nil end
+        if type( v ) == "table" then for _, text in pairs( v ) do if tokened( text ) then return true end end end
+        return false
+    end
+    local function plain( v )
+        if type( v ) == "function" then return function( ... ) return plain( v( ... ) ) end end
+        if type( v ) == "string" then return ( Hekili:ResolveTokens( v, "plain" ) ) end
+        if type( v ) == "table" then
+            local t = {}
+            for key, text in pairs( v ) do t[ key ] = plain( text ) end
+            return t
+        end
+        return v
+    end
+    local out
+    for _, field in ipairs( { "name", "desc", "values" } ) do
+        if tokened( info[ field ] ) then
+            if not out then
+                out = {}
+                for k, v in pairs( info ) do out[ k ] = v end
+            end
+            out[ field ] = plain( info[ field ] )
+        end
+    end
+    return out or info
+end
+
 local function toggleLabel( key ) return toggleLabels[ key ] or key end
 
 local GetSpecialization = C_SpecializationInfo.GetSpecialization
@@ -4735,19 +4768,19 @@ found = true end
                         if section and section ~= ( specCfg[ i - 1 ] or {} ).section then
                             options.args.core.plugins.settings[ sName .. "Section" .. i ] = {
                                 type = "header",
-                                name = section.name,
+                                name = function() return ( Hekili:ResolveTokens( section.name, "plain" ) ) end,
                                 order = option.info.order - 0.04
                             }
                             options.args.core.plugins.settings[ sName .. "SectionText" .. i ] = {
                                 type = "description",
-                                name = section.desc,
+                                name = function() return ( Hekili:ResolveTokens( section.desc, "plain" ) ) end,
                                 fontSize = "medium",
                                 width = "full",
                                 order = option.info.order - 0.03
                             }
                         end
 
-                        options.args.core.plugins.settings[ option.name ] = option.info -- unset: the default (settings store)
+                        options.args.core.plugins.settings[ option.name ] = PlainTokens( option.info ) -- unset: the default (settings store)
                     end
                 end
 
@@ -7093,6 +7126,7 @@ do
 
         else
             toggle[ option ] = val
+            if option == 'castRemainingThreshold' then self:ProvidersChanged() end -- the cast band's edge (L2110)
 
         end
 
@@ -7400,7 +7434,8 @@ do
                             type = "range",
                             name = L["Interrupt Timing"],
                             desc = L["By default, interrupts are recommended when an enemy's cast has 0.25 seconds (or less) remaining.\n\n"
-                                    .. "If set to 2, an interrupt could be recommended when the cast has less than 2 seconds remaining."],
+                                    .. "If set to 2, an interrupt could be recommended when the cast has less than 2 seconds remaining.\n\n"
+                                    .. "An interrupt that triggers the global cooldown is recommended earlier, once your usual global cooldown plus this time remain."],
                             min = 0.25,
                             max = 3,
                             step = 0.25,

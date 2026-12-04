@@ -155,6 +155,20 @@ describe("the wowsims APL translator", function()
         end
     )
 
+    -- lane gear-2: a registered item a recipe keeps out (Guardian's defensive Adaptive Combat Assistant) is omitted
+    it("omits the recipe's omitItems entries, as an item with no key", function()
+        local function use(item)
+            return { action = { castSpell = { spellId = { itemId = item } } } }
+        end
+        local text, omitted = apl.translate({ priorityList = { use(555), cast(100) } }, ctx({ omitItems = { 555 } }))
+        assert.are.equal("actions=strike", text)
+        assert.are.same({ "default #1: item 555" }, omitted)
+        assert.are.equal(
+            "actions=trinket,use_off_gcd=1\nactions+=/strike",
+            apl.translate({ priorityList = { use(555), cast(100) } }, ctx({}))
+        )
+    end)
+
     it("puts each recipe extra line before the first line of its anchor action, the rest in order", function()
         local text = apl.translate(
             { priorityList = { cast(300), cast(100), cast(200), cast(100) } },
@@ -297,6 +311,34 @@ describe("the wowsims APL translator", function()
                 "actions+=/trinket,use_off_gcd=1,if=health.known&health.pct<=settings.trinket_health",
                 "actions+=/strike",
             }, "\n"),
+            text
+        )
+    end)
+
+    -- INT-1 (owner 2026-12-01: interrupts in 1.0.0, real kicks only): each kick of the set is a line in every pack's
+    -- default list after rule 25's lines, by key, the off-GCD one flagged; a pack that casts it already keeps its own
+    it("puts a line for each kick of the ability set after the shared health lines (rule 28)", function()
+        local c = ctx({})
+        c.set.sharedSettings = { { key = "stone_health", default = 30 } }
+        c.set.kicks = { "roar", "strike" }
+        local text = apl.translate({ priorityList = { cast(200) } }, c)
+        assert.are.equal(
+            table.concat({
+                "actions=stone,use_off_gcd=1,if=health.known&health.pct<=settings.stone_health",
+                "actions+=/roar,use_off_gcd=1,if=target.casting",
+                "actions+=/strike,if=target.casting",
+                "actions+=/big_hit",
+            }, "\n"),
+            text
+        )
+        c = ctx({})
+        c.set.kicks = { "roar", "strike" }
+        text = apl.translate({ priorityList = { cast(200), cast(100) } }, c)
+        assert.are.equal(
+            table.concat(
+                { "actions=roar,use_off_gcd=1,if=target.casting", "actions+=/big_hit", "actions+=/strike" },
+                "\n"
+            ),
             text
         )
     end)
@@ -1132,6 +1174,131 @@ describe("the wowsims APL translator", function()
         assert.are.same({ "default #1: currentMana against a number (no log: the kit's pool unknown)" }, none)
     end)
 
+    -- rule 22 with rule 26: the share follows the setting, so a raised setting never binds at the kit's pool
+    it("writes our mana under a setting as the setting's share of the kit's pool (rules 22, 26)", function()
+        local log =
+            "[-1.00] [Spec (#1)] Gained 1.500 mana from {OtherID: 2, Tag: 1} (4000.000 --> 4000.000) of 4000 total."
+        local text, omitted = apl.translate({
+            valueVariables = { { name = "Low Mana", value = const("1400") } },
+            priorityList = { cast(100, cmp("OpLt", { currentMana = {} }, { variableRef = { name = "Low Mana" } })) },
+        }, ctx({ executePhase = "execute_phase", variables = { ["Low Mana"] = "low_mana" } }, nil, nil, log))
+        assert.are.equal("actions=strike,if=(mana.lo<settings.low_mana&mana.pct_lo<settings.low_mana*100/4000)", text)
+        assert.are.same({}, omitted)
+        -- the share's arithmetic: setting 2000 at the kit's pool, mana 1900 (47.5%) is under it
+        local settings = { low_mana = 2000 }
+        local lo, max = 1900, 4000
+        assert.is_true(lo < settings.low_mana and 100 * (lo / max) < settings.low_mana * 100 / max)
+    end)
+
+    -- X3 (D6, L1885): an "at most N" read of a pool M.CEILING names reads the ceiling; "at least N" keeps the floor
+    describe("at-most resource reads (rule 29, M.CEILING)", function()
+        local saved
+        before_each(function()
+            saved = apl.CEILING
+            apl.CEILING = { rage = true, energy = true, mana = true }
+        end)
+        after_each(function()
+            apl.CEILING = saved
+        end)
+        local rage, energy = { currentRage = {} }, { currentEnergy = {} }
+        local log =
+            "[-1.00] [Spec (#1)] Gained 1.500 mana from {OtherID: 2, Tag: 1} (4000.000 --> 4000.000) of 4000 total."
+
+        it("reads hi under `<`/`<=` (either side), lo under `>`/`>=`; a `not` flips the side", function()
+            local text, omitted = apl.translate({
+                priorityList = {
+                    cast(100, cmp("OpLe", rage, const("40"))),
+                    cast(100, cmp("OpGe", const("40"), rage)), -- the number first
+                    cast(100, cmp("OpGe", rage, const("40"))),
+                    cast(100, cmp("OpLt", const("40"), rage)),
+                    cast(100, NOT(cmp("OpLe", rage, const("40")))), -- not at most: at least, the floor
+                    cast(100, NOT(cmp("OpGt", rage, const("40")))), -- not over: at most, the ceiling
+                    cast(100, NOT(NOT(cmp("OpLt", energy, const("25"))))),
+                    cast(100, cmp("OpEq", energy, const("25"))), -- neither side: the floor
+                    cast(100, cmp("OpLt", { currentManaPercent = {} }, const("30%"))),
+                    cast(100, cmp("OpGt", { currentManaPercent = {} }, const("30%"))),
+                    -- math around the pool is no direct read: the floor (shortcut in the translator)
+                    cast(100, cmp("OpLt", { math = { op = "OpAdd", lhs = rage, rhs = const("10") } }, const("40"))),
+                },
+            }, ctx())
+            assert.are.equal(
+                table.concat({
+                    "actions=strike,focus=1,if=rage.hi<=40",
+                    "actions+=/strike,focus=1,if=40>=rage.hi",
+                    "actions+=/strike,focus=1,if=rage.lo>=40",
+                    "actions+=/strike,focus=1,if=40<rage.lo",
+                    "actions+=/strike,focus=1,if=!(rage.lo<=40)",
+                    "actions+=/strike,focus=1,if=!(rage.hi>40)",
+                    "actions+=/strike,focus=1,if=!(!(energy.hi<25))",
+                    "actions+=/strike,focus=1,if=energy.lo=25",
+                    "actions+=/strike,focus=1,if=mana.pct_hi<30",
+                    "actions+=/strike,focus=1,if=mana.pct_lo>30",
+                    "actions+=/strike,focus=1,if=(rage.lo+10)<40",
+                }, "\n"),
+                text
+            )
+            assert.are.same({}, omitted)
+        end)
+
+        it("folds our mana under a number on the ceiling, a `not` of it on the floor (rule 22)", function()
+            local mana = { currentMana = {} }
+            local text = apl.translate({
+                priorityList = {
+                    cast(100, cmp("OpLt", mana, const("1800"))),
+                    cast(200, NOT(cmp("OpLt", mana, const("1800")))),
+                    cast(300, cmp("OpLt", mana, { variableRef = { name = "Low Mana" } })),
+                },
+                valueVariables = { { name = "Low Mana", value = const("1400") } },
+            }, ctx(
+                { executePhase = "execute_phase", variables = { ["Low Mana"] = "low_mana" } },
+                nil,
+                nil,
+                log
+            ))
+            assert.are.equal(
+                table.concat({
+                    "actions=strike,if=(mana.hi<1800&mana.pct_hi<45)",
+                    "actions+=/big_hit,if=!(mana.lo<1800&mana.pct_lo<45)",
+                    "actions+=/roar,use_off_gcd=1,if=(mana.hi<settings.low_mana&mana.pct_hi<settings.low_mana*100/4000)",
+                }, "\n"),
+                text
+            )
+        end)
+
+        it("leaves a pool M.CEILING does not name on the floor", function()
+            apl.CEILING = { rage = true }
+            local text = apl.translate({
+                priorityList = {
+                    cast(100, cmp("OpLe", rage, const("40"))),
+                    cast(200, cmp("OpLe", energy, const("40"))),
+                    cast(300, cmp("OpLt", { currentManaPercent = {} }, const("30%"))),
+                },
+            }, ctx())
+            assert.are.equal(
+                table.concat({
+                    "actions=strike,focus=1,if=rage.hi<=40",
+                    "actions+=/big_hit,if=energy.lo<=40",
+                    "actions+=/roar,use_off_gcd=1,if=mana.pct_lo<30",
+                }, "\n"),
+                text
+            )
+        end)
+
+        it("splits a variable read plain and under a `not` into two texts", function()
+            local text = apl.translate({
+                valueVariables = { { name = "Low", value = cmp("OpLt", rage, const("30")) } },
+                priorityList = {
+                    cast(100, { variableRef = { name = "Low" } }),
+                    cast(200, NOT({ variableRef = { name = "Low" } })),
+                },
+            }, ctx())
+            assert.are.equal(
+                table.concat({ "actions=strike,focus=1,if=rage.hi<30", "actions+=/big_hit,if=!(rage.lo<30)" }, "\n"),
+                text
+            )
+        end)
+    end)
+
     it("reads auraIsKnown as registered on Self or the target; another unit's or player's is false", function()
         local function known(id, unit)
             return { auraIsKnown = { sourceUnit = unit and { type = unit } or nil, auraId = { spellId = id } } }
@@ -1901,7 +2068,7 @@ describe("the wowsims APL translator", function()
 
     it("takes the character's ability set: a shared racial is mapped and off the GCD", function()
         local set = require("Forever.helpers.engine").abilitySet("WARRIOR")
-        set.sharedSettings = nil -- rule 25's shared lines: their own test
+        set.sharedSettings, set.kicks = nil, nil -- rules 25 and 28's shared lines: their own tests
         local c = apl.context(set, {})
         for id, key in pairs({
             [20572] = "blood_fury",
@@ -2266,7 +2433,8 @@ describe("the wowsims APL translator", function()
     end)
 
     -- Rule 13's racials: wowsims's autocast uses every racial major cooldown the class can have (sim/core/racials.go),
-    -- not only the sampled race's; a defensive one only for a tank.
+    -- not only the sampled race's; a defensive one waits for low health, a tank's or not (x4-racials: wowsims's is a
+    -- tank's alone).
     it("expands every racial the class can have that wowsims's autocast would use, at the racial's place", function()
         local kit = {
             abilities = {
@@ -2310,10 +2478,17 @@ describe("the wowsims APL translator", function()
         local function low(x)
             return x .. ",if=health.known&health.pct<=settings." .. x .. "_health&time>=5"
         end
+        -- x4-racials: a non-tank's defensive racial (wowsims autocasts one for a tank alone) is one line a pack, its
+        -- health term alone (no autocast entry's condition), first of rule 25's shared health lines
+        local function hp(x)
+            return x .. ",if=health.known&health.pct<=settings." .. x .. "_health"
+        end
         -- every class racial in racials.go's order, where the sampled one was used; Stoneform and Shatter Curse
-        -- (defensive only) are a tank's
+        -- (defensive) at low health for every class that can be a Dwarf or an Orc: a tank's in the autocast block
         assert.are.equal(
             want(
+                hp("stoneform"),
+                hp("shatter_curse"),
                 "trinket,use_off_gcd=1",
                 "eureka,use_off_gcd=1",
                 "elunes_light,use_off_gcd=1",
@@ -2339,6 +2514,8 @@ describe("the wowsims APL translator", function()
         -- only the class's races (capabilities_auto_gen.ts CLASS_RACES): a Hunter is never a Gnome
         assert.are.equal(
             want(
+                hp("stoneform"),
+                hp("shatter_curse"),
                 "trinket,use_off_gcd=1",
                 "elunes_light,use_off_gcd=1",
                 "blood_fury,use_off_gcd=1",
@@ -2347,9 +2524,11 @@ describe("the wowsims APL translator", function()
             ),
             lines("ClassHunter", orc)
         )
-        -- a sample with no racial (a Human's): the racials lead (registered first, all ready at the pull)
+        -- a sample with no racial (a Human's): the racials lead (registered first, all ready at the pull); a Mage can
+        -- be an Orc, never a Dwarf: Shatter Curse alone (x4-racials)
         assert.are.equal(
             want(
+                hp("shatter_curse"),
                 "eureka,use_off_gcd=1",
                 "blood_fury,use_off_gcd=1",
                 "berserking,use_off_gcd=1",
@@ -2358,13 +2537,37 @@ describe("the wowsims APL translator", function()
             ),
             lines("ClassMage", log("ItemID: 555", "SpellID: 300"))
         )
+        -- a Druid is never a Dwarf or an Orc: no defensive racial
+        assert.are.equal(
+            want("elunes_light,use_off_gcd=1", "trinket,use_off_gcd=1", "roar,use_off_gcd=1"),
+            lines("ClassDruid", log("ItemID: 555", "SpellID: 300"))
+        )
+        -- x4-racials (owner: every pack): a list with no autocast entry still gets them, once a pack however many
+        -- autocast entries, after wowsims's own Defensives lines (here none) and before the shared health lines
+        assert.are.equal(
+            table.concat(
+                { "actions=" .. hp("stoneform"), "actions+=/" .. hp("shatter_curse"), "actions+=/roar,use_off_gcd=1" },
+                "\n"
+            ),
+            (apl.translate({ priorityList = { cast(300) } }, apl.context(kit, {}, orc, { class = "ClassWarrior" })))
+        )
+        assert.are.equal(
+            "actions=roar,use_off_gcd=1",
+            (apl.translate({ priorityList = { cast(300) } }, apl.context(kit, {}, orc, { class = "ClassDruid" })))
+        )
+        local twoAuto =
+            apl.translate({ priorityList = { auto, auto } }, apl.context(kit, {}, orc, { class = "ClassMage" }))
+        local _, n = twoAuto:gsub("shatter_curse,", "")
+        assert.are.equal(1, n)
         -- a racial the APL casts itself is not wowsims's to autocast: its own line stands, not repeated, no note
         local text, omitted = apl.translate({
             priorityList = { cast(20572), cast(1259813), auto },
         }, apl.context(kit, {}, orc, { class = "ClassWarrior" }))
         assert.are.equal(
             table.concat({
-                "actions=blood_fury,use_off_gcd=1",
+                "actions=" .. hp("stoneform"), -- x4-racials: a non-tank's defensive racials too
+                "actions+=/" .. hp("shatter_curse"),
+                "actions+=/blood_fury,use_off_gcd=1",
                 "actions+=/eureka,use_off_gcd=1",
                 "actions+=/trinket,use_off_gcd=1,if=time>=5",
                 "actions+=/elunes_light,use_off_gcd=1,if=time>=5",
@@ -2392,7 +2595,48 @@ describe("the wowsims APL translator", function()
         local core = {}
         assert(loadfile("src/Hekili/Engine/Sim/AplThresholds.lua"))("Hekili", core)
         assert.is_true(core.HealthGuarded(want(low("stoneform")):match(",if=(.*)$")))
-        assert.are.equal("", lines("ClassPaladin", log()))
+        -- a non-tank Paladin gets the same line and setting (x4-racials: was none), its deviation worded for a non-tank
+        assert.are.equal("actions=" .. hp("stoneform"), lines("ClassPaladin", log()))
+        _, _, read, header =
+            apl.translate({ priorityList = { auto } }, apl.context(kit, {}, log(), { class = "ClassPaladin" }))
+        assert.are.same({ { "stoneform_health", 50, "player health threshold, percent" } }, read)
+        assert.are.same({
+            "# Deviation: stoneform: wowsims autocasts a defensive racial only for a tank (on cooldown); here in every "
+                .. "pack, at or below settings.stoneform_health, under health.known",
+        }, header)
+        assert.is_true(core.HealthGuarded(hp("stoneform"):match(",if=(.*)$")))
+        -- L1839 (c): a defensive racial with no low-health default raises (its line would not wait for low health),
+        -- a tank's or not
+        local stoneform = apl.RACIALS[1]
+        assert.are.equal(20594, stoneform.id)
+        for _, tank in ipairs({ false, true }) do
+            stoneform.health = nil
+            local okNoHealth, errNoHealth = pcall(lines, "ClassPaladin", log(), tank)
+            stoneform.health = 50
+            assert.is_false(okNoHealth)
+            assert.matches("rule 13: defensive racial 20594 has no health", errNoHealth)
+            -- L1839 (c): the line's threshold goes through M.healthSetting, one threshold an action
+            local twice = apl.context(kit, {}, log(), { class = "ClassPaladin" }, nil, tank)
+            twice.healthSettings = { stoneform_health = 40 }
+            local okTwice, errTwice = pcall(apl.translate, { priorityList = { auto } }, twice)
+            assert.is_false(okTwice)
+            assert.matches("rule 23: stoneform reads two health thresholds %(40 and 50%)", errTwice)
+        end
+        -- a non-tank's line takes the recipe guard too, inside the health term (X4: Retribution's Divine Shield wait)
+        assert.are.equal(
+            "actions=stoneform,if=health.known&health.pct<=settings.stoneform_health&(!action.roar.known|!buff.roar.up)",
+            (
+                apl.translate(
+                    { priorityList = { auto } },
+                    apl.context(
+                        kit,
+                        { guard = { stoneform = "!action.roar.known|!buff.roar.up" } },
+                        log(),
+                        { class = "ClassPaladin" }
+                    )
+                )
+            )
+        )
         -- a recipe guard (rule 7, keyed by the racial's action) is one more term inside the health term, which stays
         -- outermost (owner 2026-11-24, L1808: Protection Paladin's Stoneform waits while Divine Shield is up)
         local shielded = apl.translate(
@@ -3713,7 +3957,7 @@ describe("the wowsims APL translator's auto-attack clocks", function()
             levelingFirst = { "call_pet,if=!pet_out&!pet.dead&!talent.lone_wolf.enabled", "revive_pet,if=pet.dead" },
         }
         local set = require("Forever.helpers.engine").abilitySet(r.class)
-        set.sharedSettings = nil -- rule 25's shared lines: their own test
+        set.sharedSettings, set.kicks = nil, nil -- rules 25 and 28's shared lines: their own tests
         local rotation = { valueVariables = player.rotation.valueVariables, priorityList = {} }
         for _, name in ipairs({ "Windup close", "Just shot", "Weave fits" }) do
             rotation.priorityList[#rotation.priorityList + 1] = {
@@ -3730,7 +3974,10 @@ describe("the wowsims APL translator's auto-attack clocks", function()
         local text = apl.translate(rotation, apl.context(set, lines, nil, player))
         assert.are.equal(
             table.concat({
-                "actions=arcane_shot,if=(ranged_remains<=0|ranged_remains>=(ranged_speed-(ranged_speed-ranged_remains)))",
+                -- x4-racials: a Hunter's defensive racials lead every pack (rule 13; their own test)
+                "actions=stoneform,if=health.known&health.pct<=settings.stoneform_health",
+                "actions+=/shatter_curse,if=health.known&health.pct<=settings.shatter_curse_health",
+                "actions+=/arcane_shot,if=(ranged_remains<=0|ranged_remains>=(ranged_speed-(ranged_speed-ranged_remains)))",
                 -- 0.7 re-pin (e5a9cd2a2d, acc6bcb5f8's weave): "Weave fits" no longer carries the walk and swing addends; the
                 -- variable keeps its ranged clock term alone
                 "actions+=/arcane_shot,if=ranged_remains>ranged_speed-0",
@@ -3752,7 +3999,9 @@ end)
 -- into protojson with the CLI's `siml parse -json` (its `siml` step; a recipe `apl` path is CN1's); the translator then
 -- reads the request's rotation as it reads a JSON APL. The fixtures are upstream/master 4b0030a44b's
 -- ui/specs/paladin/{retribution,protection}/apls/default.apl.siml through a CLI built at that commit (the pin's CLI
--- cannot parse them). SIML writes no `rank` fields; the translator ignores ranks (rule 5), so the pack is the same.
+-- cannot parse them); Retribution's is a4bb3482df's (wowsims_siml_paladin_retribution_a4bb.apl.json, re-pin RP-PAL,
+-- through the CLI built at that pin: its request's build, builds/unsealed_wrath.siml, carries the same list). SIML writes no `rank` fields; the translator ignores ranks
+-- (rule 5), so the pack is the same.
 describe("the wowsims APL translator on a .siml-parsed APL", function()
     local json = require("dkjson")
     local function slurp(path)
@@ -3770,7 +4019,9 @@ describe("the wowsims APL translator on a .siml-parsed APL", function()
             local player = req.raid.parties[1].players[1]
             local tank = apl.isTank(req) -- as dry.lua translates it: a tank gets rule 13 lines (Protection guards one)
             local want = { apl.translate(player.rotation, apl.context(set, r, log, player, req.encounter, tank)) }
-            local siml = json.decode(slurp("tests/Forever/fixtures/wowsims_siml_" .. spec .. ".apl.json"))
+            -- Retribution at the new pin reads its a4bb fixture (the 4b0030a44b one stays wowsims_siml_spec's old-pin case)
+            local fixture = spec == "paladin_retribution" and spec .. "_a4bb" or spec
+            local siml = json.decode(slurp("tests/Forever/fixtures/wowsims_siml_" .. fixture .. ".apl.json"))
             assert.are.equal("TypeAPL", siml.type)
             local got = { apl.translate(siml, apl.context(set, r, log, player, req.encounter, tank)) }
             assert.are.same(want, got)
@@ -3813,7 +4064,7 @@ describe("the wowsims APL translator on the Warlocks' assigned-curse check", fun
         }
         local r = dofile("tools/wowsims/specs/warlock_demonology.lua")
         local set = require("Forever.helpers.engine").abilitySet(r.class)
-        set.sharedSettings = nil -- rule 25's shared lines: their own test
+        set.sharedSettings, set.kicks = nil, nil -- rules 25 and 28's shared lines: their own tests
         local player = { warlock = { options = { classOptions = {} } } } -- the zero value, Elements
         r.extra, r.guard, r.levelingFirst = nil, nil, nil -- isolate the synthetic curse group from the shipped PvE prefix
         r.select.castWarlockAssignedCurse.is = nil -- the shipped recipes name it now (CN3, the 0.7 re-pin): drop it for the "before"
@@ -3962,6 +4213,19 @@ describe("the wowsims APL translator's second-lane reads (CN14, CN16, the travel
         local text3, omitted3 = one(AND(dragon, inRange)) -- protojson's zero: MobTypeUnknown
         assert.are.equal("", text3)
         assert.are.same({ "default #1: never" }, omitted3)
+    end)
+
+    -- RP-0 (owner 2026-11-28, L2035): Feral/Guardian's bleed-immune branches at the 1.0.0 pin keep upstream's logic
+    it("targetIsBleedImmune is the spec setting bleed_immune, noted; another target's is unsupported", function()
+        local text, omitted, _, header = one(AND(NOT({ targetIsBleedImmune = {} }), inRange))
+        assert.are.equal("actions=strike,if=(!settings.bleed_immune&action.strike.in_range)", text)
+        assert.are.same({}, omitted)
+        assert.are.same({
+            "# Deviation: default #1: targetIsBleedImmune is the spec setting bleed_immune (default off: /hek set"
+                .. " spec bleed_immune); the client gives no immunity.",
+        }, header)
+        local _, omitted2 = one({ targetIsBleedImmune = { targetUnit = { type = "Player" } } })
+        assert.are.same({ "default #1: targetIsBleedImmune of Player" }, omitted2)
     end)
 
     -- CN14 (lane-warlock-report.md): Affliction's Siphon Life `not spellIsChanneling(Wrack)`
@@ -4710,7 +4974,11 @@ describe("the wowsims APL translator's sequence lines (recipe sequences = true)"
                 mage_fire = { "evocation strict read_ley_line_evocation" },
                 mage_frostfire = { "evocation strict read_ley_line_evocation" },
                 priest_shadow = { "default strict inner_focus_mind_flay" },
-                warrior_arms = { "default strict battle_stance_overpower", "default strict battle_stance_rend" },
+                warrior_arms = { -- a4bb3482df (RP-WAR): Recklessness's Berserker Stance swap joins the two
+                    "default strict berserker_stance_recklessness",
+                    "default strict battle_stance_overpower",
+                    "default strict battle_stance_rend",
+                },
                 warrior_fury = {
                     "default strict battle_stance_rend",
                     "overpower_weaving strict battle_stance_overpower",
@@ -4772,12 +5040,12 @@ describe("the wowsims APL translator's sequence lines (recipe sequences = true)"
                 assert.is_falsy(text:find("prev.1.", 1, true), spec)
                 assert.is_falsy(text:find("# Window:", 1, true), spec)
             end
-            assert.are.equal(18, strict)
+            assert.are.equal(19, strict) -- §10.1's 18 and Arms's berserker_stance_recklessness (a4bb3482df)
         end
     )
 
     -- The engine reads the lines as written: Arms with `sequences` set parses without a warning, compiles with no window
-    -- error, and declares its two strict sequences with the two options on and allow_skip off.
+    -- error, and declares its three strict sequences with the two options on and allow_skip off.
     it("the engine parses and compiles the Arms recipe's strict_sequence lines", function()
         local ex = assert(loadfile("tools/wowsims/export.lua"))()
         local headless = require("Game.harness.headless")
@@ -4816,6 +5084,7 @@ describe("the wowsims APL translator's sequence lines (recipe sequences = true)"
                 { decl.name, decl.strict, decl.start_on_first, decl.hold_off_gcd, decl.allow_skip, #decl.steps }
         end
         assert.are.same({
+            { "berserker_stance_recklessness", true, true, true, false, 2 },
             { "battle_stance_overpower", true, true, true, false, 2 },
             { "battle_stance_rend", true, true, true, false, 2 },
         }, got)
@@ -4857,8 +5126,8 @@ describe("the wowsims APL translator's sequence lines (recipe sequences = true)"
     end
 
     -- I1: the Arms lines go through make_pack as a pack (load, encode, decode) unchanged, and the decoded lists, as a
-    -- built-in pack loads them (Packs.lua), declare the same two strict sequences
-    it("builds the Arms recipe's strict_sequence lines into a pack that declares both sequences", function()
+    -- built-in pack loads them (Packs.lua), declare the same three strict sequences
+    it("builds the Arms recipe's strict_sequence lines into a pack that declares its three sequences", function()
         local mp = assert(loadfile("tools/make_pack.lua"))("lib")
         local headless = require("Game.harness.headless")
         local ww = require("Forever.helpers.warrior_world")
@@ -4897,6 +5166,7 @@ describe("the wowsims APL translator's sequence lines (recipe sequences = true)"
                 { decl.name, decl.strict, decl.start_on_first, decl.hold_off_gcd, decl.allow_skip, #decl.steps }
         end
         assert.are.same({
+            { "berserker_stance_recklessness", true, true, true, false, 2 },
             { "battle_stance_overpower", true, true, true, false, 2 },
             { "battle_stance_rend", true, true, true, false, 2 },
         }, got)

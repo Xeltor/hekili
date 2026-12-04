@@ -8,7 +8,7 @@
 -- (lib.loading). All state lives on lib, as plain data; scripts are one-line dispatchers through lib, so a newer minor
 -- replaces behaviour by replacing functions. Nothing is built before PLAYER_LOGIN. The addon name and the private
 -- table from `...` are never used (an embedded copy would receive its host's).
-local MAJOR, MINOR = "LibHiddenValues-1.0", 10
+local MAJOR, MINOR = "LibHiddenValues-1.0", 12
 local lib, oldMinor = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
     return
@@ -41,6 +41,7 @@ lib.ERR = {
     COOLDOWN_INVALID = "cooldown-invalid",
     WHAT_INVALID = "what-invalid",
     MAX_INVALID = "max-invalid",
+    READ_INVALID = "read-invalid",
 }
 
 -- Messages for error codes, handle states and capability reasons, per locale; enUS only for now.
@@ -53,9 +54,9 @@ lib.MESSAGES = {
         ["unit-invalid"] = "The unit must be a unit token.",
         ["edges-invalid"] = "The edges must be a list of numbers (whole numbers for aura stacks).",
         ["edges-out-of-range"] = "An edge is out of range: percent above 0.05 and at most 100; aura stacks from 1 "
-            .. "to max; aura seconds above 0.01.",
+            .. "to max; aura and cast seconds above 0.01 (cast: finite).",
         ["edges-required"] = "The spec needs edges, a step, points or a precision (aura stacks: edges or max; "
-            .. "aura seconds: edges).",
+            .. "aura and cast seconds: edges).",
         ["step-invalid"] = "The step must be a positive number.",
         ["power-required"] = "A power watch needs its power type (an Enum.PowerType number).",
         ["power-invalid"] = "The power type must be an Enum.PowerType number.",
@@ -66,13 +67,15 @@ lib.MESSAGES = {
         ["spell-invalid"] = "The spell must be a spell ID (a whole number above 0).",
         ["spell-or-cooldown"] = "An aura watch names exactly one of spell or cooldown.",
         ["cooldown-invalid"] = "The cooldown must be a Cooldown Manager cooldownID (a whole number above 0).",
-        ["what-invalid"] = 'The aura\'s what must be "up", "stacks" or "left".',
+        ["what-invalid"] = 'The what must be "up", "stacks" or "left" (an aura) or "interruptible" (a bool).',
         ["max-invalid"] = "The max must be a whole number of stacks, 1 or more.",
+        ["read-invalid"] = 'A bool watch names exactly one of read (a function) or what = "interruptible".',
         ["max-unknown"] = "The maximum is not known (never read as a plain number).",
         live = "Live: a band is known.",
         priming = "Priming: the band is not known yet.",
         pending = "Pending: the self-test has not passed yet.",
-        gone = "Gone: the unit is not there or is dead (an aura: its Cooldown Manager item cannot be read).",
+        gone = "Gone: the unit is not there or is dead (an aura: its Cooldown Manager item cannot be read; a bool: its "
+            .. "read gives no value, such as no cast; a cast: the unit casts nothing).",
         paused = "Paused by its owner.",
         suspended = "Suspended: no bar was free for it, or the client refused the curves it needs.",
         unavailable = "Unavailable.",
@@ -463,12 +466,20 @@ end
 -- one frame is called 2 frames after it. An aura handle (the Cooldown Manager's own delay aside): `up` one frame later;
 -- stacks once the bar settled (SETTLE frames after the client's first push, plus one); seconds refreshed as they fall
 -- through an edge prime the bar again first (HOLD + SETTLE, plus the fall's frame, the push and a secret firing a frame
--- late). Measured in the fake (aura_timing_spec): 2, 4 and 10 (11 a frame late).
+-- late). Measured in the fake (aura_timing_spec): 2, 4 and 10 (11 a frame late). A bool handle: SETTLE + 3 (a new
+-- value waits for a firing or SETTLE + 1 frames from the frame after its event; measured 3 in the fake with a secret
+-- firing a frame late, 7 for back-to-back casts with the same answer: bool_spec). A cast handle: HOLD + SETTLE + 3 from
+-- a cast's start or pushback (its bars prime; measured 10 in the fake, firings up to 2 frames late: cast_spec); a
+-- crossing as an edges handle.
 function H:Latency()
     local mode = self.src and self.src.mode
     local n = mode and lib.SETTLE + 3 or self.single and 1 or 2
     if self.kind == "aura" then
         n = self.what == "up" and 2 or self.what == "stacks" and lib.SETTLE + 1 or lib.HOLD + lib.SETTLE + 3
+    elseif self.kind == "bool" then
+        n = lib.SETTLE + 3
+    elseif self.kind == "cast" then
+        n = lib.HOLD + lib.SETTLE + 3 -- a new cast or a pushback primes the bars (a crossing: 1 or 2, plus a late firing)
     end
     return lib.frameSec * n
 end

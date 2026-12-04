@@ -266,6 +266,245 @@ describe("the band source on the real library (Game/State/Sources/Bands.lua)", f
         assert.are.same({ 0, 0.01, 0, 0.01 }, { I.bandLo[-1], I.bandHi[-1], I.bandLo[0], I.bandHi[0] })
     end)
 
+    -- INT-1 phase 2: the vendored library's bool kind (minor 11) feeds the target cast's interruptibility: a cast the
+    -- client says can be interrupted reads 1 once its bar fires, a shielded one 0, unknown (-1) before either; the end
+    -- event ends the cast (Hekili's own cast-present check)
+    it("the real library's bool kind: a target cast reads interruptible 1, a shielded one 0, unknown before", function()
+        boot()
+        live()
+        assert.is_true((LHV:IsAvailable("bool", "target")))
+        local function start(notInt, bar)
+            Fake.cast("target", notInt)
+            sync()
+            ctl.Fire("UNIT_SPELLCAST_START", "target", fake.SECRET, fake.SECRET, bar)
+            local first = select(4, VS.TargetCastFacts())
+            frames(12)
+            return first, (select(4, VS.TargetCastFacts()))
+        end
+        local function stop(bar)
+            Fake.cast("target", nil)
+            sync()
+            ctl.Fire("UNIT_SPELLCAST_STOP", "target", fake.SECRET, fake.SECRET, bar)
+            frames(2)
+            assert.is_nil(VS.TargetCastFacts())
+        end
+        assert.are.same({ nil, 1 }, { start(false, 77) }) -- not folded at the event, then the library's yes
+        stop(77)
+        assert.are.same({ nil, 0 }, { start(true, 78) })
+        stop(78)
+        assert.are.same({}, Fake.errors)
+    end)
+
+    -- (L2113 m1) a swap onto a target already casting something shielded: the old target's yes never reaches the new
+    -- cast (the library primes at the target change and reads the new cast's answer)
+    it("the real library's bool kind: a swap onto a mid-cast shielded target never reads interruptible", function()
+        boot()
+        live()
+        Fake.cast("target", false, nil, 5)
+        sync()
+        ctl.Fire("UNIT_SPELLCAST_START", "target", fake.SECRET, fake.SECRET, 77)
+        frames(12)
+        assert.are.equal(1, select(4, VS.TargetCastFacts()))
+        W.unit.target = { health = 0.5, cast = { notInterruptible = true, start = libTime() - 1, dur = 3 } }
+        Fake.event("PLAYER_TARGET_CHANGED")
+        ctl.targetCast, ctl.guid.target = { bar = 55 }, "Creature-2"
+        sync()
+        ctl.Fire("PLAYER_TARGET_CHANGED")
+        local read = {}
+        for i = 1, 15 do
+            frames(1)
+            read[i] = select(4, VS.TargetCastFacts()) or "none"
+            assert.are_not.equal(1, read[i], table.concat(read, " "))
+        end
+        local ch, bar, _, int = VS.TargetCastFacts()
+        assert.are.same({ false, 55, 0 }, { ch, bar, int })
+        assert.are.same({}, Fake.errors)
+    end)
+
+    -- (INT-2, L2110) the vendored library's cast kind (minor 12) gives the facade's target cast end: start + 2 s (the
+    -- guess) until a crossing, then t + hi (the crossed edge); a pushback primes again (the old end a floor), then the
+    -- later end
+    describe("the real library's cast kind", function()
+        -- the facade's target cast end in seconds (nil: no cast)
+        local function ends()
+            local e = select(5, Facade.UnitCastingInfo("target"))
+            return e and e / 1000
+        end
+        -- a cast of `len` s on the target, interruptible, with both clients' START; returns its start (record: boot's)
+        local function start(len, record)
+            boot(record)
+            live()
+            assert.is_true((LHV:IsAvailable("cast", "target")))
+            Fake.cast("target", false, nil, len)
+            local s = sync()
+            ctl.Fire("UNIT_SPELLCAST_START", "target", fake.SECRET, fake.SECRET, 77)
+            return s
+        end
+
+        it("a 3 s cast: the guess, then the end about t + 1.5 from the 1.5 s crossing on", function()
+            local s = start(3)
+            frames(30)
+            assert.are.near(s + 2, ends(), 0.05) -- [1.5, 3): its floor now + 1.5 meets the guess
+            frames(66) -- 1.6 s in: past the 1.5 s crossing
+            assert.are.near(s + 3, ends(), 0.05)
+            -- (INT-2 m3) the snapshot names the cast watch: state, edge, the last dir and the logged end's bounds from now
+            local lo, hi = VS.Snapshot()
+                :match("band target cast state=live reason=nil edge=0.25 dir=%-1 end=([%d.]+)%-([%d.]+)")
+            assert.are.near(1.4, tonumber(lo), 0.05)
+            assert.are.near(1.4, tonumber(hi), 0.05)
+            frames(60) -- 2.6 s in
+            assert.are.near(s + 3, ends(), 0.05)
+            assert.are.same({}, Fake.errors)
+        end)
+
+        -- (L2115) an interrupt on a 1.5 s GCD adds the edge 1.75 (its GCD + the timing): a 2.5 s cast's first band
+        -- [1.75, 3) crosses it at 0.75 s, giving the end there (no edge: the floor now + 1.5 short of it until 1 s)
+        it("an interrupt's GCD + the timing is an edge: a 2.5 s cast's end from the 1.75 s crossing on", function()
+            boot()
+            def.providers.interruptGcd = 1.5
+            live()
+            Fake.cast("target", false, nil, 2.5)
+            local s = sync()
+            ctl.Fire("UNIT_SPELLCAST_START", "target", fake.SECRET, fake.SECRET, 77)
+            frames(30)
+            assert.are.near(s + 2.25, ends(), 0.05) -- 0.5 s in, [1.75, 3): its floor now + 1.75 past the guess
+            frames(21) -- 0.85 s in: past the 1.75 s crossing
+            assert.are.near(s + 2.5, ends(), 0.05)
+            assert.are.same({}, Fake.errors)
+        end)
+
+        -- (L2115) the prime under a kick's larger threshold: a 5 s cast's time left each frame from its start. Until the
+        -- library's first read (10 frames here) the guess (start + 2 s) holds, then the band [3, inf). The default
+        -- timing (Pummel due under 1.75 s left) keeps 0.1 s of margin at 60 fps. At 0.5 (due under 2 s) the guess is
+        -- due from the start and the first read takes it back: the belief's end only; the engine holds that due time
+        -- while the priming flag is up (INT-3 review I1, the 30 fps case below and interrupt_lines_spec).
+        for _, c in ipairs({ { 0.25, false }, { 0.5, true } }) do
+            local tm, early = c[1], c[2]
+            it("Pummel's threshold through the prime of a 5 s cast, timing " .. tm, function()
+                boot()
+                def.providers.interruptGcd, def.providers.interruptTiming = 1.5, tm
+                live()
+                Fake.cast("target", false, nil, 5)
+                local s = sync()
+                ctl.Fire("UNIT_SPELLCAST_START", "target", fake.SECRET, fake.SECRET, 77)
+                for i = 1, 30 do
+                    frames(1)
+                    local left, guess = ends() - ctl.now, i < 10
+                    assert.are.near(guess and s + 2 or ctl.now + 3, ends(), 0.02, "frame " .. i)
+                    assert.are.equal(guess and early, left <= 1.5 + tm, "frame " .. i .. ": " .. left)
+                end
+                assert.are.same({}, Fake.errors)
+            end)
+        end
+
+        -- (INT-3 review I1, owner 2026-12-01 option b) at 30 fps the prime (10 frames) takes 0.33 s, so the guess puts
+        -- Pummel (due under 1.75 s left) due from 0.25 s in, inside the prime. The facade's trailing priming flag (its
+        -- 11th return, after the client's castBarID) is up on every frame whose end is still the guess and down from
+        -- the first read: the engine holds a due time that rests on the guess while it is up (Engine/Sim/State.lua).
+        it("at 30 fps the priming flag is up on every frame the end is the guess, down from the first read", function()
+            Fake.restore()
+            local f = assert(io.open(FAKE, "rb"))
+            local src, n = f:read("*a"):gsub("1 / 60", "1 / 30") -- the FakeClient's frame (its clock and OnUpdate)
+            f:close()
+            assert.are.equal(2, n)
+            Fake = assert(loadstring(src, "@" .. FAKE))()
+            W = Fake.world
+            W.unit.target = { health = 0.637 }
+            libTime = rawget(_G, "GetTime")
+            api, ctl = fake.new()
+            ctl.LibStub = LibStub
+            LHV = LibStub(MAJOR)
+            boot()
+            def.providers.interruptGcd = 1.5
+            live()
+            Fake.cast("target", false, nil, 5)
+            local s = sync()
+            ctl.Fire("UNIT_SPELLCAST_START", "target", fake.SECRET, fake.SECRET, 77)
+            local read, dueOnGuess, last = false, 0, s
+            for i = 1, 20 do
+                frames(1)
+                assert.are.near(1 / 30, ctl.now - last, 1e-6) -- the patched frame
+                last = ctl.now
+                local guess = math.abs(ends() - (s + 2)) < 1e-6
+                read = read or not guess
+                if guess and ends() - ctl.now <= 1.75 then
+                    dueOnGuess = dueOnGuess + 1
+                end
+                assert.are.equal(not read, select(11, Facade.UnitCastingInfo("target")) == true, "frame " .. i)
+            end
+            assert.is_true(read)
+            assert.is_true(dueOnGuess > 0) -- the case the flag is for
+            assert.are.same({}, Fake.errors)
+        end)
+
+        it("a 1.5 s cast: the end about s + 1.5 from the 1 s crossing on", function()
+            local s = start(1.5)
+            frames(20)
+            assert.are.near(s + 2, ends(), 1e-6)
+            frames(20) -- 0.67 s in: past the 1 s crossing
+            assert.are.near(s + 1.5, ends(), 0.05)
+        end)
+
+        -- (INT-2 I2) a pushback moves the end later: while the bars prime the known end stays a floor, never the guess
+        it("a pushback: the known end holds as a floor while the bars prime, then the later end", function()
+            local s = start(3)
+            frames(126) -- 2.1 s in: past the 1 s crossing
+            assert.are.near(s + 3, ends(), 0.05)
+            Fake.delay("target", 1)
+            for i = 1, 12 do
+                frames(1)
+                assert.is_true(ends() >= s + 3 - 0.05, "frame " .. i .. ": " .. ends() - s)
+                -- (INT-3 s20 m4) a re-prime after a band keeps its floor: the priming flag (11th) stays false
+                assert.is_false(select(11, Facade.UnitCastingInfo("target")), "frame " .. i)
+            end
+            frames(30) -- 2.7 s in, 1.3 s left: past the new 1.5 s crossing
+            assert.are.near(s + 4, ends(), 0.05)
+            assert.are.same({}, Fake.errors)
+        end)
+
+        -- (INT-2 I1) above the top edge the floor is the poll time + 3: the end never comes nearer than the band; the
+        -- 3 s crossing gives the end
+        it("a 5 s cast: the end never within 0.25 s of now before its last 0.25 s", function()
+            local s = start(5)
+            for i = 1, 280 do -- to 4.67 s in
+                frames(1)
+                assert.is_true(ends() - libTime() > 0.25, "frame " .. i .. ": " .. ends() - libTime())
+                if i == 130 then -- 2.17 s in: past the 3 s crossing, the end t + hi
+                    assert.are.near(s + 5, ends(), 0.05)
+                end
+            end
+            assert.are.near(s + 5, ends(), 0.05)
+            assert.are.same({}, Fake.errors)
+        end)
+
+        -- (INT-2 I1) the moving floor logs a Left at each poll in the top band: still no allocation as the clock moves
+        it("allocates nothing over 1000 drains in the top band, the clock moving", function()
+            start(8, false)
+            frames(30)
+            local t = sync()
+            local e0 = ends()
+            local bytes = alloc.bytes(function()
+                t = t + 0.001
+                ctl.now = t
+                VS.Drain(t)
+                assert(ends())
+            end, 1000)
+            assert.are.equal(0, bytes)
+            assert.are.near(t + 3, ends(), 0.25) -- the floor moved with the polls (now + 3, polls 0.2 s apart)
+            assert.is_true(ends() > e0 + 0.75)
+        end)
+
+        it("allocates nothing over 1000 drains with the cast band live", function()
+            start(3, false)
+            frames(100)
+            local bytes = alloc.bytes(function()
+                VS.Drain(sync())
+                assert(ends())
+            end, 1000)
+            assert.are.equal(0, bytes)
+        end)
+    end)
+
     it("a target change: one unknown, nothing while it primes, then the new band stamped at the prime's end", function()
         boot()
         live()

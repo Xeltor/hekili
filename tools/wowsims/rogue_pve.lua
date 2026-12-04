@@ -9,6 +9,7 @@ local function addPvE(recipe)
     local canGarrote = "rogue_garrote&debuff.garrote.down"
     local ghostlyGarrote = fighting .. "&rogue_durable&buff.ghostly_strike_next.up&" .. canGarrote
     local dagger = "main_hand.dagger&rogue_behind"
+    local backstabReady = "action.backstab.known&!action.backstab.disabled&" .. dagger
     local shank = fighting .. "&off_hand.size>0&rogue_shank_room"
     local points = "combo_points.current"
     local openerRoom = "(" .. points .. "<4|" .. points .. "=4&!talent.initiative.enabled)"
@@ -54,7 +55,7 @@ local function addPvE(recipe)
 
     -- Hide the setting's branches while their chosen ability cannot be used with the current kit.
     recipe.settingGuards = {
-        use_backstab = "action.backstab.known&!action.backstab.disabled&" .. dagger,
+        use_backstab = backstabReady,
         use_expose_armor = "action.expose_armor.known&!action.expose_armor.disabled",
     }
 
@@ -88,9 +89,11 @@ local function addPvE(recipe)
     for _, key in ipairs({ "death_mark", "rupture", "eviscerate", "ghostly_strike", "hemorrhage", "sinister_strike" }) do
         recipe.guard[key] = "rogue_sustained&!rogue_hold_opening_stealth"
     end
-    -- The translated four-point Eviscerate assumes that a trained Mutilate will build two points next.
+    -- For early Eviscerate, keep the translated thresholds and require usable weapons for the selected builder.
     recipe.guard.eviscerate = recipe.guard.eviscerate
-        .. "&(combo_points.current!=4|rogue_mutilate|target.time_to_die<=6)"
+        .. "&(combo_points.current>=5|rogue_mutilate|target.time_to_die<=6|settings.use_backstab&"
+        .. backstabReady
+        .. ")"
     recipe.guard.shank = "rogue_sustained&off_hand.size>0&!rogue_hold_opening_stealth"
     recipe.guard.mutilate = "rogue_sustained&rogue_mutilate&!rogue_hold_opening_stealth"
     recipe.guard.garrote = "rogue_sustained&!rogue_hold_opening_stealth"
@@ -98,6 +101,9 @@ local function addPvE(recipe)
     recipe.guard.backstab = "rogue_sustained&!rogue_hold_opening_stealth"
     recipe.guard.maintain_expose = "rogue_sustained&!rogue_hold_opening_stealth"
     recipe.guard.stealth = "rogue_planned_pull&rogue_stealth_context&!rogue_prepare_stealth"
+    local racialMitigation = "rogue_alive&!stealthed.all&!rogue_incapacitated"
+    recipe.guard.stoneform = racialMitigation
+    recipe.guard.shatter_curse = racialMitigation
     -- Prepull cooldowns are useful for planned encounters. Don't use them on a selected idle dungeon mob.
     recipe.guard["precombat #1"] = { expect = "blade_flurry", cond = "rogue_planned_pull&!rogue_field" }
     recipe.guard["precombat #2"] = { expect = "premeditation", cond = "rogue_planned_pull&!rogue_field" }

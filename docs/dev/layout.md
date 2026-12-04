@@ -179,7 +179,8 @@ Arms party: fights=10 agreement 0.942 (4293 ticks); react median 0 p90 0 never 0
 (`rage.current>=40`), so its flicker/min is the on-next-swing strike's jitter gate (central fix 21: L60 agreement 0.934,
 flicker 1.71/min, oracle 0.56; L24 0.908, 3.31/min, oracle 2.16), and Protection (wowsims.com) 20 fights at level 60
 (`loop_warrior_protection_spec.lua`, `helpers/protection_gate.lua`; gap CI, 2026-10-31: agreement 0.925, flicker
-0.74/min, oracle 0.42; about 3 min a file, under the gate's slowest).
+0.74/min, oracle 0.42; about 3 min a file, under the gate's slowest). Fury 2H (wowsims.com) runs 20 fights at level 60 in
+`loop_warrior_fury2h_spec.lua` (fury_gate's two-hander content, `ww.Fury2H`; RP-WAR at a4bb3482df).
 
 The flicker columns (the flicker ledger, `tests/Game/harness/flicker.lua`; what counts and the cause classes: the
 headless loop design §5.1). `flicker X/min (oracle Y)` stays where it was: the first icon's A->B->A within 3 ticks,
@@ -520,23 +521,21 @@ Frostfire solo: fights=20 agreement 0.919 (18040 ticks); react median 0 p90 0 ne
 ```
 
 `tests/Forever/loop_priest_spec.lua` runs 3 fights of each Priest pack in `make check` (seeds 1-3, `#slow`) and 20 in
-`make test-priest` (`#priest`, `loop_priest_shadow_spec.lua`, `loop_priest_smite_spec.lua`), gated by `pack_gate.solo`
-and asserting that some focus line ran (Shadow Word: Pain, Devouring Plague and Holy Fire upkeep at tier 2, Inner Focus
-at tier 1: ruling P5). The packs are Shadow (wowsims.com) on Shadow and Smite (wowsims.com) on Discipline (the Smite
-build's dominant tree; Holy unsupported), Task 14 of the wowsims packs plan, from wowsims/forever's two Priest builds
-(`ui/specs/priest/dps/builds/testing.build.json`, `smite_testing.build.json`); their replay and leveling gates
+`make test-priest` (`#priest`, `loop_priest_shadow_spec.lua`), gated by `pack_gate.solo`
+and asserting that some focus line ran (Shadow Word: Pain and Devouring Plague upkeep at tier 2, Inner Focus
+at tier 1: ruling P5). The pack is Shadow (wowsims.com) on Shadow (Discipline and Holy are unsupported: upstream deleted
+its Smite build, owner 2026-11-28, and the Smite pack went at the 1.0.0 re-pin), Task 14 of the wowsims packs plan, from
+wowsims/forever's Priest default (`ui/specs/priest/dps/defaults.siml` at a4bb3482df); its replay and leveling gates
 `tests/Forever/wowsims_priest_spec.lua`. The worlds (`tests/Forever/helpers/priest_world.lua`) cast at 20 yd with cast
 bars and channels (Mind Flay, Penance, the wand's Shoot as one shot a wand speed long); Shadow starts in Shadowform; the
-pools and regen are the logs' (Shadow 4711, Smite 6151; Shadow's regen without Dark Inspiration, its Spirit x 1.15 an
+pools and regen are the logs' (Shadow 4711; Shadow's regen without Dark Inspiration, its Spirit x 1.15 an
 aura on the pull, each landed Mind Blast and each full Mind Flay: mana-regen Task 8, every line within its floor).
-Flicker floors (pack_gate `FLICKER`): Shadow 0.1 (0.03 / 0.02 / 0.02 over seeds 1-20 / 21-40 / 41-60, oracle 0), Smite
-0.1 (0.03 / 0.02 / 0.03, oracle 0), retracted 0 each. The lines (the mana regen plan's gate on 0ce56d64f):
+Flicker floors (pack_gate `FLICKER`): Shadow 0.1 (0.03 / 0.02 / 0.02 over seeds 1-20 / 21-40 / 41-60, oracle 0),
+retracted 0. The lines (the mana regen plan's gate on 0ce56d64f):
 
 ```
 Shadow solo: fights=3 agreement 0.993 (2706 ticks); react median 0 p90 0 never 0.000; refused per 100 [casting 6.7 (oracle 6.3, unmatched 0.0)], episodes 1.44/min; dps A/B 0.987; ... [seeds 1-3]
-Smite solo: fights=3 agreement 0.958 (2706 ticks); react median 0 p90 0 never 0.007; refused per 100 [casting 27.1 (oracle 27.3, unmatched 0.8)], episodes 14.75/min; dps A/B 1.025; ... [seeds 1-3]
 Shadow solo: fights=20 agreement 0.999 (18040 ticks); react median 0 p90 0 never 0.003; ready while short 0; held while ready 396; refused per 100 [casting 7.1 (oracle 7.1, unmatched 0.0)], episodes 1.46/min; dps A/B 0.999; ...
-Smite solo: fights=20 agreement 0.936 (18040 ticks); react median 0 p90 1 never 0.017; ready while short 0; held while ready 0; refused per 100 [casting 27.7 (oracle 27.7, unmatched 1.2)], episodes 15.57/min; dps A/B 1.003; ...
 ```
 
 `tests/Forever/loop_warlock_<pack>_spec.lua` runs 3 fights of its Warlock pack in `make check` (seeds 1-3, `#slow`) and
@@ -570,13 +569,11 @@ Priest checkpoints (a level 60 Priest; the `Hekili_Priest` mklink first):
 - Pr1: Devouring Plague's cooldown 24 s and Shadow Word: Death's 18 s (wowsims's newer data; the DB2 at 70338 says 60 s
   and 15 s): the action bar's cooldown after a cast.
 - Pr2: the wand's Shoot: what the client shows for auto-repeat Shoot (a channel, UnitChannelInfo, a success per shot);
-  Smite's Shoot line at 10% mana and the next spell after it.
+  the next spell after it.
 - Pr3: Shadowform read plain in and out of combat (GetShapeshiftForm); Mind Blast 175 mana in form.
 - Pr4: Mind Flay's and Penance's channel info and tick timing; the next icon during a Mind Flay channel (ready at the
   GCD's end inside the channel, as the replay shows, or at the channel's end?).
 - Pr5: Inner Focus then Mind Flay: does Mind Flay show right after Inner Focus (`prev.1.inner_focus`, PV1)?
-- Pr6: Holy Fire and Smite below 20% mana: wowsims casts rank 5 of each (shared gap "cast a specific rank"); the pack
-  shows the top rank.
 
 Core checkpoints (R1 measured: rage at the swing; G7, O1, O2, M1, PH1, E1 and the rest) are in
 `docs/dev/ingame-ledger.md`.
@@ -606,7 +603,7 @@ the author's guide, the user's binding rules and the translator's rules: `docs/d
   checkout needed, so `packs-check` runs it) -> `make packs` (the RegisterPack blocks). `make wowsims-learn
   CLASS=<TOKEN>` writes the class's learn levels (`tests/Forever/wowsims/learn_<class>.lua`, from wowdb).
 - **The pin.** Per spec: `M.SPEC_PIN` in `tools/wowsims/export.lua` (`M.pin(spec)`) names the wowsims/forever
-  commit each spec's recipe, request and log come from (OLD e4ef929e54 or NEW ab0f00e4fc while the re-pin moves
+  commit each spec's recipe, request and log come from (OLD ab0f00e4fc or NEW a4bb3482df while the re-pin moves
   them; `tests/Forever/wowsims_pin_spec.lua`); the export refuses a checkout at another commit. To move a spec: the
   flip procedure in `docs/dev/wowsims-packs.md` ("Moving the pin"), then `make wowsims-packs && make packs` and
   re-measure its floors and LIVE60 (each move named in the floor's comment).
@@ -672,7 +669,6 @@ beside the number (DEVELOPMENT.md).
 | Frostfire (wowsims.com) | 0.96 | 0.42, 9 |
 | Frost (wowsims.com) | 0.93 | 0.23, 3 |
 | Shadow (wowsims.com) | 1.00 | 1.50, 36 |
-| Smite (wowsims.com) | 0.93 | 0.70, 11 |
 | Affliction (wowsims.com) | 0.93 | 0.00, 0 |
 | SM Ruin (wowsims.com) | 0.85 | 0.00, 0 |
 | Demonology (wowsims.com) | 0.94 | 0.00, 0 |
@@ -721,8 +717,7 @@ Recorded deviations (each one's reason in the named file):
   Incinerate (40) Destruction, and below Searing Pain (18) Demonology, fall through to Life Tap; before the Demonic
   Brand talent both Demonology packs lead with Searing Pain.
 - Priest (`priest_*.lua`, `Priest.lua`, `priest_world.lua`): Devouring Plague 24 s and Shadow Word: Death 18 s from
-  wowsims's data and log over the DB2's 60 s and 15 s (ruling M9's precedent); Smite's down-ranked Holy Fire and Smite
-  (rank 5 below 20% mana) at the top rank (rule 5 ignores `rank`: shared gap, owner ruling); Mind Flay's interruptIf
+  wowsims's data and log over the DB2's 60 s and 15 s (ruling M9's precedent); Mind Flay's interruptIf
   is its line's `interrupt_if` (its third tick is the channel's end); the wand's Shoot one shot a wand speed long; Shadow's ready times sit
   1.5 s early after each Mind Flay (the next icon ready at the GCD's end inside the channel).
 

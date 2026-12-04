@@ -6,9 +6,9 @@
 -- and its -50% on the Shadow spells' costs, Inner Focus and Holy Purpose as charged cost modifiers, Mental Agility's and
 -- Devouring Contagion's cheaper spells, Divine Fury's faster Smite and Holy Fire, Improved Mind Blast's cooldown,
 -- Improved Shadow Word: Pain's duration, the DoTs on the target from our casts, Dark Sacrifice's mana, and the school
--- lockouts (Hekili_Shared's locked_out_<school>). The priorities are the wowsims.com packs ("Shadow (wowsims.com)" on
--- Shadow, "Smite (wowsims.com)" on Discipline: wowsims/forever's ui/specs/priest/dps/builds/testing.build.json and
--- smite_testing.build.json, translated; the generated blocks at the end).
+-- lockouts (Hekili_Shared's locked_out_<school>). The priority is the wowsims.com pack "Shadow (wowsims.com)" on Shadow
+-- (wowsims/forever's ui/specs/priest/dps/defaults.siml, translated; the generated block at the end). Discipline has no
+-- priority (upstream deleted its Smite build, owner 2026-11-28): unsupported, like Holy.
 -- Research: docs/research/2026-10-15-forever-priest/research.md.
 -- From wowsims/forever's spell data, absent from the Forever DB2 at 70338 (ruling P6; in-game checks): the talents'
 -- per-rank values where the DB2 holds only the top rank's row (Mental Agility, Devouring Contagion, Divine Fury,
@@ -41,18 +41,10 @@ local floor = math.floor
 
 -- The class kit and one spec a talent tree (ids the core's: Discipline 100051, Holy 100052, unsupported: a healing
 -- tree; Shadow 100053; the client's one pseudo-spec only keys the legacy profile the core migrates). Icons: the DB2
--- talent tabs'. Each package is the spec's wowsims.com pack (Smite's on Discipline: its build's dominant tree).
+-- talent tabs'. Shadow's package is its wowsims.com pack; Discipline and Holy are unsupported (no priorities).
 local spec = Hekili:NewClass("PRIEST", {
     specs = {
-        {
-            key = "discipline",
-            name = L["Discipline"],
-            tree = 1,
-            icon = 135987,
-            role = "attack",
-            ranged = true,
-            package = "Smite (wowsims.com)",
-        },
+        { key = "discipline", name = L["Discipline"], tree = 1, icon = 135987, role = "healer", unsupported = true },
         { key = "holy", name = L["Holy"], tree = 2, icon = 237542, role = "healer", unsupported = true },
         {
             key = "shadow",
@@ -62,6 +54,7 @@ local spec = Hekili:NewClass("PRIEST", {
             role = "attack",
             ranged = true,
             package = "Shadow (wowsims.com)",
+            settingsPage = true,
         },
     },
 })
@@ -147,7 +140,7 @@ end
 
 -- The same, less Mental Agility's percent (DB2 14520 effect 0: aura 108 misc 14; its mask names Power Word: Shield,
 -- Smite, Inner Fire, Shadow Word: Pain, Devouring Plague, Power Infusion, Holy Fire, Holy Nova, Vampiric Embrace,
--- Shadowform and Shadowguard; wowsims's Smite log: 252 = 280 x 0.9 at 3/3).
+-- Shadowform and Shadowguard; wowsims's Smite log, gone with the Smite pack: 252 = 280 x 0.9 at 3/3).
 local function agile(values, ids)
     return function()
         local c = values[knownRank(ids)] or values[1]
@@ -221,10 +214,10 @@ local MEDITATION = { 0.17, 0.33, 0.5 }
 
 -- The five-second rule (C3): the regen per second the declared starting point the out-of-combat read and the in-combat
 -- calibration replace, per spec as wowsims's logs measure it at 60 (Forever's Spirit regen is `6.25 + Spirit/8` a
--- second for every class, wowsims mana.go:75-76). Shadow (testing.build.json, priest_shadow.log): 2.688 a 0.1 s tick
--- pre-pull while casting, so mp5 26.88 (Meditation's 50% share of the spirit part); Dark Inspiration's "Spirit *= 1.15:
+-- second for every class, wowsims mana.go:75-76). Shadow (testing.build.json, priest_shadow.log): 2.706 a 0.1 s tick
+-- pre-pull while casting at a4bb3482df (2.688 at ab0f00e4fc), so mp5 27.06; Dark Inspiration's "Spirit *= 1.15:
 -- +28.000" puts Spirit at 186.67 without it, so S = 6.25 + 186.67/8 = 29.58 and the spirit part's other half 14.79
--- (the log's 2.863 a tick from 0.01 s is under Dark Inspiration). Smite (Discipline): 35.73 casting, 20.12 the rest.
+-- (the log's 2.881 a tick from 0.01 s is under Dark Inspiration). Discipline's seed is the dropped Smite build's (35.73 casting, 20.12 the rest).
 -- UNMEASURED in game.
 -- state.spec: the functions run in the state's environment (the file's `spec` is the class).
 -- Dark Inspiration (aura 1326168, wowsims spells_auto_gen.go: Spirit +15%, 10 s; on Mind Blast and a full Mind Flay,
@@ -275,7 +268,7 @@ spec:RegisterResource(
                 return state.spec.shadow and 14.79 or 20.12
             end,
             mp5 = function()
-                return state.spec.shadow and 26.88 or 35.73
+                return state.spec.shadow and 27.06 or 35.73
             end,
             share = function() -- Meditation's rank (the belief reads it after its talent walk), never the spec
                 return MEDITATION[talent.meditation.rank] or 0
@@ -359,7 +352,7 @@ spec:RegisterCostMod({
 spec:RegisterCostMod({ aura = "holy_purpose", pct = -1, charges = 1, spells = { 15237 } })
 
 -- The wand's speed: the ranged hand's (UnitRangedDamage's first return, the belief's out-of-combat stat read), else
--- the Smite build's Brilliant Wand (ItemSparse 249385, ItemDelay 1200) before a plain read.
+-- the dropped Smite build's Brilliant Wand (ItemSparse 249385, ItemDelay 1200) before a plain read.
 local WAND_SPEED = 1.2
 local function wand(s)
     return s > 0 and s or WAND_SPEED
@@ -437,7 +430,7 @@ spec:RegisterAuras({
     power_word_fortitude = { id = 1243, copy = FORTITUDE_BUFF, duration = 3600, max_stack = 1 }, -- the Prayer's ranks too (the CDM links them)
     -- L451: wowsims ab0f00e4fc talents_discipline.go applyDivineAegis: a crit heal
     divine_aegis = { id = 431624, copy = { 431622 }, duration = 12, max_stack = 1, reapplies = true },
-    holy_purpose = { id = 1284536, duration = 10, max_stack = 1, reapplies = true }, -- not Searing Light 14909 (the CDM links it): the pack translator would read it as that talent, changing the Smite priority
+    holy_purpose = { id = 1284536, duration = 10, max_stack = 1, reapplies = true }, -- not Searing Light 14909 (the CDM links it): the pack translator would read it as that talent, changing a translated priority
     dark_sacrifice = { id = 1277324, copy = rest(DARK_SACRIFICE), duration = 15, tick_time = 3, max_stack = 1 },
     -- The target's (unreadable in combat), modelled from our casts.
     shadow_word_pain = {
@@ -877,8 +870,8 @@ spec:RegisterAbilities({
     },
 
     -- The wand (5019, off the GCD, free): wowsims's Shoot is a channel that blocks the rotation until its one shot, a
-    -- wand speed later (its core/wand.go; the Smite log's target aura 5019 from the cast to the shot). UNMEASURED: what
-    -- the client shows for an auto-repeat Shoot (a channel, a success per shot).
+    -- wand speed later (its core/wand.go; the former Smite log's target aura 5019 from the cast to the shot).
+    -- UNMEASURED: what the client shows for an auto-repeat Shoot (a channel, a success per shot).
     shoot = {
         id = 5019,
         texture = 132317, -- Ability_ShootWand
@@ -940,6 +933,18 @@ local function utility(ids, costs, o)
         a.known = function()
             return state.race[o.race] == true and knownRank(ids) > 0
         end
+    end
+    return a
+end
+
+-- Silence as Shadow's kick (D7: in with the real kicks; DB2 15487 silences 5 s, no interrupt effect of its own): on
+-- the Interrupts toggle, only while the target casts (`debuff`) at the engine's interrupt timing (`readyTime`).
+local function silence()
+    local a = utility({ 15487 }, { 225 }, { cooldown = 45, agile = true, combat = true, toggle = "interrupts" })
+    a.debuff, a.readyTime, a.usable = "casting", state.timeToInterrupt, unlocked("shadow")
+    a.handler = function()
+        applyDebuff("target", "silence")
+        interrupt()
     end
     return a
 end
@@ -1014,7 +1019,7 @@ spec:RegisterAbilities({
     fear_ward = utility({ 6346 }, { 100 }, { cooldown = 180, agile = true }),
     feedback = utility(FEEDBACK, { 55, 100, 140, 190, 230 }, { cooldown = 180, agile = true, buff = "feedback" }),
     chastise = utility(CHASTISE, { 50, 100, 135, 180, 225 }, { cooldown = 120, agile = true, combat = true }),
-    silence = utility({ 15487 }, { 225 }, { cooldown = 45, agile = true, combat = true }),
+    silence = silence(),
     touch_of_weakness = utility(
         TOUCH_OF_WEAKNESS,
         { 25, 45, 75, 105, 145, 195 },
@@ -1105,8 +1110,9 @@ spec:RegisterTalents({
 -- `extra` line reads it. Off by default: the pack is wowsims's without that line.
 spec:RegisterSetting("prefer_starshards", false, {
     type = "toggle",
-    name = L["Prefer Starshards"],
-    desc = L["Shadow only, and only when you know Starshards (the Night Elf racial). When enabled, the priority shows Starshards before Mind Flay whenever Mind Blast is 4 seconds or more from ready. Off: the priority never shows Starshards."],
+    name = L["Prefer {spell:10797}"],
+    spell = "starshards",
+    desc = L["Shadow only, and only when you know {spell:10797} (the Night Elf racial). When enabled, the priority shows {spell:10797} before {spell:15407} whenever {spell:8092} is 4 seconds or more from ready. Off: the priority never shows {spell:10797}."],
     width = "full",
 }, "shadow")
 
@@ -1120,27 +1126,30 @@ prayer.hidden = function()
     return state.race.dwarf ~= true
 end
 spec:RegisterSetting("desperate_prayer_health", 40, prayer)
+-- (X4) Stoneform's threshold: every pack's low-health line (translator rule 13, Protection Warrior's 50%), every spec,
+-- shown to a Dwarf alone (L1839 (b))
+local stoneform = spec:HealthOption("stoneform")
+stoneform.hidden = prayer.hidden
+spec:RegisterSetting("stoneform_health", 50, stoneform)
 
 -- The priorities, written by `make packs` (tools/make_pack.lua) from APLs/packs.lua and APLs/*.simc; edit those and
 -- run it, never this block (tests/Forever/priest_spec.lua checks it matches). Each pack's .simc is generated from its
 -- wowsims recipe (`make wowsims-packs`, tools/wowsims/specs/priest_*.lua).
 spec:RegisterPack(
     "Shadow (wowsims.com)",
-    20261123001,
-    [[Hekili:9IvuZnQnq4Fl5fx7EPa2o9QBMqNPDA70056n3uYZGLbHrNbeJKiEYm3WV9UsqaHaITtUR5Hm2A1(TR(0QD)g7V0)bFViKa7)XvoRE)YLRw74S03t8ub23RafEaTh(qokd(VxckIESA78J0JCsg3kKMTqURNsPOijs7kjPI7Z93nkO8cCOV3N(37)dVhULRaZ3lHefHR9aZdNii3wTvKGR22SMDmLHFeZQ2gHJrLPIQT)6N(q1wy5QTTausSLrKBxWiyUWoQGBltWiUTa(ojFVL6RwFMtZxCnecgkNNc5De8zQmKeE1wuuen)7GpCa)e3QA7VJeOBhjvM)p3)aasIquWV12EprKuUtM92gBDbGjKXODoXoo4BId3S2cyrgnMKcSmkuqO5CRcggCEhs4wtv7lrSORjXUxTRmo2sBrRYIz1E1B1d50J5v)9a8ENRDgjpkyxkIlAT7wqpIzbhPSOaEcbNQIvcgLksQHAwZxkcf35YXcjdcWA6wq92AbgchCZwGzaXguWqpHzNhYMEncW1RWf0C81LCCanooyFyK7YZlcAUpb4W2ckOYvET43HWiHO(6cQlYmVyLRb3R9yre7qahfYiXKqS0H5zOCKvk9o3voooZuFdYGa5k3SAHUZ40YCmpiLSprm8OmVP8rFxnhS5WMSy4mejNFNRZS5x1RuR(MVaSwV)VeH1ofAwBG4xCx6SOdKi8J0sMIJsr7lXnGmF(lAFwtqgyvpiF5eyesPPqkoI9wu2Sq(xpASKHpGEbcuz)Bf1T5)bMBZ3gIBhMXXSdWM7tE67rAGiWz8P3seoJMtcdyLMV413vg6ZuwG85WOpEh(cSJSVoMgwYDxPEpo1fIX7sdAymigqv9HyK(Xg5weg1V1bjphAjQcLr5yD47FkfigGglIltQUE3mCmasN1UYRUmQPWQ9wxZs799nlgCAItrpPEz8C1Kwc3uibH)rRL6gGAVRMA7lMkg5cmJvwicGOfNsPS5R)H1FFyccqinOjhT1pxs)ScHtW7CSCwUWDDpUkdQbv3DdCPzIQVhmfNdMm03Ks4cUsqvTQe4JFujWcNJ2LIJ8)TNNUdJ7nhB67bn2HtcbbAIo5KLPM66lGCAIqAop9YI4etJLbCTra1khLeqBcOnU9YI9W50YWEZfe2UPWxEKhmbxg8FCcsUB6TEGgzYUeK3p1nvVj96aDIj(sq)PZKw0N13leppk7TRf40t0ohXaV9zAs1aF1MQj54nNlhRKdmk7(wekCAE9muk82P1nFLz1F(mz1oTesVw6CMU1kVq5LzJ5P8sxXHYrZ2Rt54arikVn7vQ1JyA1gMTx6m67PMqkB6lr3SL4q0hriI(zTVrd0NQNxNIa12MQR2a5mQDFUTR00d0Mwlviy(ySnETYA0jIxL4NtP(rLhMLV9OhP(HE9bUmzrVOUi1qFZxb6YIac71PlASdHmytPQrPDQxz3a4v5SVSsXR9xK4LekP9lAm1e1t(JG8sQI6v8QsluPiHcQJ(l8bskPA78)S53Trz2))(]]
-)
-spec:RegisterPack(
-    "Smite (wowsims.com)",
-    20261123001,
-    [[Hekili:LAvxpUPoq0Fl9LTB0ncij7TFeTSs9Q2R6UQD1QY(mGdEi4gITLTzJYl8BVJH8bqGUjTksroJpZ5mm2Njeoj85WakXaHpo1B67Mmz6mpVjHbMTsimqsswrwIl4K143bRzgOm(6nInA2ATtIy9ilOT5cc1s0IcwU5EE4IE5ulHKWGN(X9Fj455uMoHjZzCK3mgLc1zb6K(1zEzSjddUlMBQqbVaQYykKskYnLXF6PVvgJHlJ3NFbZ1QP2vQyG24sLAxBjs1UAlKidgLXx6uf05NAbF0yuhfHRZX6NIRfwDz6YycLk4VfxSc2QDkJ)mXqM3t9C93V)zKKmJrQN76UKzYkwyFeC7aDeYjw2KfEPEEWnPjFyMd2nvIuwo2uijgMGRDKkatEbX4lfBaveJNwOXDgxOHirAA0YeQ)KYh2HFhQncfnsNXGC6ywQFgqYnzoR4In8R29dzI5wFnySDauMUPfvd7aX)JVlE6ibf2yIKkYwqDEm3nREiUoI2i4q7hRZtHgPpa5iSiPWCsB785)id9iHotimNY8AcNyPkkxCR)eVwfLiFBuktbJtfjfA)Pw8x)gkSOin15WUofYRAXYuVr)90CxV0WfVqQs)yUYcLuORs3c(fic4WA0lDN)SrTBaeQyt91hjHXBwo7RMUyqwBsHe4eEcyZOoOZUiokGq32snR59Kg8uVtWu(qya60S2LoZIYzAJUA2x94dC5JvZcrnxKd0W)BVdeTKDTgHbjkKDfJGZUE1Bpd5ScnynnGKD9mxMId44ScoRJGnUZABahkGgwQlt7t9IwzV5cK9Ot7Yv(exQv8)9mfVYf3uZo(xlxVRdxhb)QUUkZBJh19WcdQml2ldOaV)pxG7olb(Wax5omdOLMN5SalXFCWk)3mbOz3V9MTRAS7pG5SEirt56B8rfhdzWRMvm4b)0Qd(jdzvRt2GFco8x19nnzOBDT)x9kIqQifMmbA7)kSILZW3Q4)39sdvBh(Rd]]
+    20261203000,
+    [[Hekili:9IvBVrQnq4Fl5lP72lL9T009IcvQvTvnv9oDQB(mSgWS4UagzBYQv6e)27ydlymqw2KC9oPOf7zEEgpE84hzNfop5SjajWoFE58L3Ty58vZNp3zJ4yg2ztgYFpAh8Juuc83nrOa6HITtoqpWjjClFAYuPvhJPOajsE5KyXJPoE9ckpd77S5l)ZJ)(MNUNRaZztejiax6bM7paj3xSveHl2wn2Sqkd)mMvSnahIYJffB)LV83fBHHl2wdqozMKr(SmgbZfZcY4ZQSNBbWep9gawgkLhdXAa8BQKgcVylkiGM(DWp2JpYTk2(Bib6(EOFYNE8jaKiHiJF)Sz7iIOCpzepZW0PaMquIU1ZB1TRxgeg(rliZXOHKyiZI8feAk3kJHbN9qc7imkibXfyg31pcX2HVjNJDPHHU78dSxu8xD85d2ZktQ7YrSGBiH2x5LhgAPnOvE21L(1A09P0dP9JycjnW1lgIK65TZOhWm3duwGlpIGJvCbbCSiQeQRR(iZx8GnhleK0DaSMU5wAwnWaDqnqgMbBhUzm0rmBCiB6vpaZf0umSzKmoeRnVhOkhrzr79KXbTM7daoyMBgvoYRf)ge6lvaLCP(yjAczHLWYh2EbxAzKQ84uctVqsoguh1AxdX27Yr(msiPe4jjOuKvm9b7LWr)RvFbHPRCKv3nv3zCCEkM7gt2fj6UENuvUQBv1QFcyKfdNGiP8hSNF9KRAvAxwPLbZwA)xdWARcTzRG4NTxmFAdib4NP5mvImgTlhxbYKjV48xxrsNz1j5RNbdFkngcXEMVgL1tL)RvAmNH3JEHeOA(VvPU1)pK5w)TjX5JIJDl)ekV4IBKx2zFckUUPEq3ymBpG7anJvDWsOPeFxwUz7bDRsq)lL5kpw07j9UNeBs63es9Z52lvNlhAJX48Pr6Opi6KYAdrp3dyeBbyu7(mK0uOvSIkJYYs6BVkHwraASaUmOAUZGHdbqAMTPmRjIQkWQ391MPEF)2PDwnHXOJQtiNQQ0c4QckG(NTwOpbudE1qMpDiosHRXz5zcxGTWykLnz1pS67HR1beIDRIXz6RlPFQ2YFyU18ftTx1kxLqeQUSx1XfJBYRRITLBaGxj8HKruBQSxYrPjUGKlxpmeeM(4SbK0Wb3me4jp(WL6aRbd(4ZknM4uKxmoW5xD2ObMCYkXpLJRcrhbG7iDYmuDK)FtLmV(y)KJDuJarndONrqGO0ZEl7qIz6l2prPPmLlJXbe5ijC1aewRI5YyYu8JKIBh5(HM6MlJ0UYIK0(JxaTnIEUCM7iyss(DdLwlfqPZsBHusN)PHCUweLU)9iWscY6HQKAj4shOZi8sc6hhzovxYvlkQ668oij78clgJMS3U0cPOS3nXfYC8I5JnjRKL1B69Tiy78j2rOy7TNxx)ENwhQBUPiUY7IClF3IMBJKqm2BwAe7PCZSh7qUPR)t54y7C2rsOYBZgGATmgw7Nz3MMjD2O0RiVJsIUzhUUO3JSq91A7jnqFOwGn6ZuMnutUoIlvwp2UxAQZQdRfQBNnpA2CB5jrM6jIxLu0ZPfvfhdvlxRMRvxHltK6lQsvXU5XaDrQqc71PsTVfHKSbfOivY2QSRd8QyUuvx97sDjQkJ68qAVKenTxfBORNp7dP9skYAv6RwuOCrefKc(N49KysX2j)r1lgQM25)o]]
 )
 
 -- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps
 -- them. Hand-written, never changed.
 spec:RegisterPackIDs({
     ["Shadow (wowsims.com)"] = "priest-shadow-wowsims",
-    ["Smite (wowsims.com)"] = "priest-smite-wowsims",
 })
+
+-- The Smite pack, dropped with Discipline's priority (upstream deleted its build): a saved choice of it falls back to
+-- the spec's default (none: Discipline is unsupported).
+spec:RetirePacks({ "Smite (wowsims.com)" })
 
 -- Spirit Tap (15270, 5 ranks: 20-100% chance; wowsims talents_shadow.go applySpiritTap): its buff after a kill that
 -- yields XP. The belief opens it at our kill (the "kill" reaction: the client's grey line, UnitIsTrivial)

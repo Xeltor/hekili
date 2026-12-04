@@ -22,8 +22,9 @@ local HEALTH = {
     ["target.health.percent"] = "target.health",
     ["target.health_pct"] = "target.health",
 }
--- `lo`, `pct_lo`: the band's floor, what the shipped priorities and press gates read (the bare token reads it too)
-local RES_KIND = { [""] = "points", current = "points", actual = "points", deficit = "deficit", pct = "pct", percent = "pct", lo = "points", pct_lo = "pct" }
+-- `lo`, `pct_lo`: the band's floor, what the shipped priorities and press gates read (the bare token reads it too);
+-- `hi`, `pct_hi`: the ceiling, what an "at most N" read reads (X3, translator rule 29), decided at the same points
+local RES_KIND = { [""] = "points", current = "points", actual = "points", deficit = "deficit", pct = "pct", percent = "pct", lo = "points", pct_lo = "pct", hi = "points", pct_hi = "pct" }
 
 local function add(out, key, kind, n)
     out[#out + 1] = { key = key, kind = kind, n = n }
@@ -195,17 +196,35 @@ end
 
 local TERM = "health.known&"
 
-local function guarded(s)
-    if s:sub(1, #TERM) == TERM then
-        local rest = s:sub(#TERM + 1)
+-- Whether `term` (a term and its `&`) guards all of `s`: first, the rest one group or free of a top-level `|`; or a
+-- group holding the term alone or guarded so, the rest `&...` free of a top-level `|` (the Feral/Guardian import's
+-- `(target.casting)&!buff.<form>.up`, tools/make_pack.lua).
+local function guarded(s, term)
+    term = term or TERM
+    if s:sub(1, #term) == term then
+        local rest = s:sub(#term + 1)
         return rest ~= "" and (closing(rest, 1) == #rest and rest:sub(1, 1) == "(" or not topOr(rest))
     end
     if s:sub(1, 1) == "(" then
         local j = closing(s, 1)
         local tail = j and s:sub(j + 1) or ""
-        return j ~= nil and guarded(s:sub(2, j - 1)) and (tail == "" or tail:sub(1, 1) == "&" and not topOr(tail))
+        local inner = j and s:sub(2, j - 1)
+        return j ~= nil
+            and (inner == term:sub(1, -2) or guarded(inner, term))
+            and (tail == "" or tail:sub(1, 1) == "&" and not topOr(tail))
     end
     return false
+end
+
+--- (INT-1, CPU) Whether condition `s` needs an interruptible target cast: `target.casting` is all of it, or guards all
+--- of it as above (translator rule 28's kick lines), so its line cannot pass without one (Scripts.lua's NeedsCast,
+--- read by Core.lua's display skip). Load only.
+function ns.CastGuarded(s)
+    if type(s) ~= "string" then
+        return false
+    end
+    s = s:gsub("%s", "")
+    return s == "target.casting" or guarded(s, "target.casting&")
 end
 
 --- (def-2 review, CPU) Whether condition `s` needs the player's health read: `health.known` guards all of it (the

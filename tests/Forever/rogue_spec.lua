@@ -304,6 +304,38 @@ describe("Forever Rogue", function()
         end
     end)
 
+    -- Bonescythe Armor 4-piece (set 524, 28812 Head Rush; wowsims a4bb3482df sim/rogue/item_sets.go): a Backstab, Sinister
+    -- Strike or Hemorrhage crit restores 5 energy. A crit is a chance, so the belief's `now` only may gain it (owner L1397,
+    -- CHANCE) and the sim's `handler` books nothing.
+    it("lets Bonescythe's 4-piece crit energy be a chance gain on Backstab, Sinister Strike and Hemorrhage", function()
+        for _, key in ipairs({ "backstab", "sinister_strike", "hemorrhage" }) do
+            for _, pieces in ipairs({ 0, 4 }) do
+                for _, field in ipairs({ "now", "handler" }) do
+                    local env = ld.env(w)
+                    env.talent = rank(0)
+                    env.may = {}
+                    if field == "now" then -- the belief's verb (Families/Now.lua); the sim's state has none
+                        function env.mayGain(n, resource)
+                            table.insert(env.may, { n, resource })
+                        end
+                    end
+                    env.set_bonus = setmetatable({}, {
+                        __index = function(_, k)
+                            return k == "bonescythe_4pc" and (pieces >= 4 and 1 or 0) or 0
+                        end,
+                    })
+                    ld.run(w.abilities[key][field], env)
+                    local at = key .. " " .. field .. " " .. pieces
+                    assert.are.same({ { 1, "combo_points" } }, env.gained, at)
+                    local want = (field == "now" and pieces >= 4) and { { 5, "energy" } } or {}
+                    assert.are.same(want, env.may, at)
+                end
+            end
+        end
+        -- the set's nine pieces (wowsims a4bb3482df assets/database/db.json, setId 524)
+        assert.are.same({ { "bonescythe", 22476, 22477, 22478, 22479, 22480, 22481, 22482, 22483, 23060 } }, w.gear)
+    end)
+
     it("applies Elusiveness, Endurance and Camouflage to the cooldowns they name", function()
         local function cd(key, k, n)
             local env = ld.env(w)
@@ -484,9 +516,12 @@ describe("Forever Rogue", function()
                 assert.are.same({}, run("slice_and_dice", 5, field, rank(4)).gained, field) -- 5 x 16%
                 assert.are.equal(16, run("rupture", 5, field).durations.rupture, field)
             end
-            -- the sim spends the points; the belief's poll reads them (no `now` spend)
-            assert.are.same({ { 3, "combo_points" } }, run("eviscerate", 3, "handler").spent)
-            assert.are.same({}, run("eviscerate", 3, "now").spent)
+            -- the sim spends the points; the belief's `now` declares the same spend for its spend fact (Families/Now.lua:
+            -- a read showing them fallen proves the landing; its poll still reads them), each refunded finisher
+            for _, key in ipairs({ "eviscerate", "expose_armor", "rupture", "death_mark" }) do
+                assert.are.same({ { 3, "combo_points" } }, run(key, 3, "handler").spent, key)
+                assert.are.same({ { 3, "combo_points" } }, run(key, 3, "now").spent, key)
+            end
         end
     )
 
@@ -657,7 +692,7 @@ describe("Forever Rogue priorities", function()
 
     it("names only registered abilities, auras, talents and settings", function()
         local w = ld.load(nil, FILE, "ROGUE")
-        local merged = require("Forever.helpers.engine").abilitySet("ROGUE", "Human")
+        local merged = require("Forever.helpers.engine").abilitySet("ROGUE")
         local kinds = {
             buff = merged.auras,
             debuff = merged.auras,
@@ -734,6 +769,15 @@ describe("Forever Rogue sustained rotation settings", function()
         assert.are.equal("sinister_strike", pick({ settings = settings }))
         settings.behind = false
         assert.are.equal("sinister_strike", pick({ daggers = true, settings = settings }))
+    end)
+
+    it("uses early Eviscerate only with the selected builder's required weapons", function()
+        local mutilate = { 1310707 }
+        assert.are.equal("eviscerate", pick({ points = 3, daggers = true, spells = mutilate, settings = {} }))
+        assert.are.equal("sinister_strike", pick({ points = 3, spells = mutilate, settings = {} }))
+        local backstab = { use_backstab = true, behind = true }
+        assert.are.equal("eviscerate", pick({ points = 4, daggers = true, settings = backstab }))
+        assert.are.equal("sinister_strike", pick({ points = 4, settings = backstab }))
     end)
 
     it("reserves points for Expose Armor only when it is learned", function()
@@ -968,6 +1012,195 @@ describe("Forever Rogue combo points on the current target (L90)", function()
         assert.are.equal(0, at(3, false))
         assert.are.equal(0, at(3, require("Game.State.helpers.fake_api").SECRET))
         assert.are.same({}, H.errors)
+    end)
+end)
+
+-- SPEND-HI (L2127, owner belief-range-is-a-range): Eviscerate declares its points' spend in `now` (the spend fact,
+-- Families/Now.lua, RP-ROG part 2). Energy secret in combat as live: a dodge with the points kept is refunded 80% of
+-- its cost at its success, so while the fact holds the row the truth must stay inside the belief's range: hi holds the
+-- refund, lo does not pass it; landed (points fallen), no lift is left.
+describe("Forever Rogue finisher held by the spend fact (SPEND-HI)", function()
+    local POINTS, ENERGY = 4, 3
+    local SECRET = require("Game.State.helpers.fake_api").SECRET
+    local H, VS, I, t
+
+    before_each(function()
+        local C = require("Forever.helpers.rogue_world").Combat
+        H = headless.new({ character = C.character(), pack = C.PACK })
+        assert.are.same({}, H.loadErrors)
+        VS, I = H.ns.VirtualState, H.ns.VirtualStateInternal
+        H.ctl.inRange.target, H.ctl.level.target, H.ctl.power[ENERGY] = true, 60, 100
+        H.ctl.power[POINTS], H.ctl.comboPoints.target = 3, 3
+        H.Fire("PLAYER_TARGET_CHANGED")
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        t = H.ctl.now + 1
+        H.Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+        assert.is_true(headless.cycle(H, t)) -- plain reads before the cast: energy 100, 3 points
+        H.ctl.power[ENERGY] = SECRET
+    end)
+
+    local function eviscerate(act, after)
+        t = t + 1
+        H.ctl.now = t
+        H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. t, VS.KnownID(2098))
+        if act then
+            H.Fire("UNIT_COMBAT", "target", act, "", 0, 1)
+        end
+        H.ctl.power[POINTS], H.ctl.comboPoints.target = after, after
+        H.Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+        assert.is_true(headless.cycle(H, t + 0.1))
+        local r = VS.Power(ENERGY, t + 0.1) -- a shared record: copied before the next cycle
+        local p, inside = { lo = r.lo, est = r.est, hi = r.hi }, I.avoidsRun
+        assert.is_true(headless.cycle(H, t + 0.5))
+        assert.are.same({}, H.errors)
+        return p, inside, I.avoidsRun
+    end
+
+    -- Eviscerate (20 of 100, 10 a second): avoided, the truth at +0.1 s is 80 + 16 + 1 = 97; landed, 81
+    it("dodged with its points kept: during the hold hi holds the refunded truth, lo and est do not take it", function()
+        local p, inside, after = eviscerate("DODGE", 3)
+        assert.are.same({ 0, 1 }, { inside, after })
+        assert.is_true(
+            p.hi >= 97 - 1e-6 and p.lo <= 97,
+            ("lo %.2f est %.2f hi %.2f, truth 97"):format(p.lo, p.est, p.hi)
+        )
+        assert.is_true(math.abs(p.est - 81) < 0.2, ("est %.2f: no refund yet"):format(p.est))
+    end)
+    it("dodged in its frame with its points fallen: landed, hi as with no row (no lift left)", function()
+        local p, inside, after = eviscerate("DODGE", 0)
+        assert.are.same({ 0, 0 }, { inside, after })
+        assert.is_true(p.hi < 81.2 and p.lo <= 81, ("lo %.2f hi %.2f, truth 81 (no row: 81.10)"):format(p.lo, p.hi))
+    end)
+end)
+
+-- SPEND-LO (L2153, owner belief-range-is-a-range): the floor's mirror. Assassination's Relentless Strikes 5/5 at 5
+-- points books 25 energy in a finisher's `now`, a gain only its landing gives; an avoided Rupture (25) gives back only
+-- 20. While the spend fact holds the row, lo must not carry the 5 the avoid takes back over its refund; landed, it does.
+-- The loops cannot show it (Combat and Subtlety have no Relentless Strikes, Assassination finishes at 3-4 points).
+describe("Forever Rogue gaining finisher held by the spend fact (SPEND-LO)", function()
+    local POINTS, ENERGY = 4, 3
+    local SECRET = require("Game.State.helpers.fake_api").SECRET
+    local H, VS, I, t
+
+    before_each(function()
+        local C = require("Forever.helpers.rogue_world").Assassination
+        H = headless.new({ character = C.character(), pack = C.PACK })
+        assert.are.same({}, H.loadErrors)
+        VS, I = H.ns.VirtualState, H.ns.VirtualStateInternal
+        H.ctl.inRange.target, H.ctl.level.target, H.ctl.power[ENERGY] = true, 60, 60
+        H.ctl.power[POINTS], H.ctl.comboPoints.target = 5, 5
+        H.Fire("PLAYER_TARGET_CHANGED")
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        t = H.ctl.now + 1
+        H.Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+        assert.is_true(headless.cycle(H, t)) -- plain reads before the cast: energy 60, 5 points
+        H.ctl.power[ENERGY] = SECRET
+    end)
+
+    -- Rupture at t (energy secret), its row `act`, the points `after`; the range at +0.1 s (inside the hold) and the
+    -- estimate at +0.5 s (decided)
+    local function rupture(act, after)
+        t = t + 1
+        H.ctl.now = t
+        H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. t, VS.KnownID(1943))
+        if act then
+            H.Fire("UNIT_COMBAT", "target", act, "", 0, 1)
+        end
+        H.ctl.power[POINTS], H.ctl.comboPoints.target = after, after
+        H.Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+        assert.is_true(headless.cycle(H, t + 0.1))
+        local r = VS.Power(ENERGY, t + 0.1) -- a shared record: copied before the next cycle
+        local p, inside = { lo = r.lo, est = r.est, hi = r.hi }, I.avoidsRun
+        assert.is_true(headless.cycle(H, t + 0.5))
+        p.decided = VS.Power(ENERGY, t + 0.5).est
+        assert.are.same({}, H.errors)
+        return p, inside, I.avoidsRun
+    end
+
+    -- energy 70 at the cast (60 read a second before, 10 a second): avoided, the truth at +0.1 s is 70 - 25 + 20 + 1 = 66
+    -- (+0.5 s: 70); landed, 71 (+0.5 s: 75)
+    it("dodged with its points kept: during the hold lo holds the refunded truth, without the gain", function()
+        local p, inside, after = rupture("DODGE", 5)
+        assert.are.same({ 0, 1 }, { inside, after })
+        assert.is_true(
+            p.lo <= 66 and p.lo > 64.5 and p.hi >= 66,
+            ("lo %.2f est %.2f hi %.2f, truth 66"):format(p.lo, p.est, p.hi)
+        )
+        assert.is_true(math.abs(p.decided - 70) < 0.2, ("decided est %.2f, truth 70"):format(p.decided))
+    end)
+    it("landed (points fallen with a dodge row): lo keeps its gain", function()
+        local p, inside, after = rupture("DODGE", 0)
+        assert.are.same({ 0, 0 }, { inside, after })
+        assert.is_true(p.lo > 69.5 and p.lo <= 71, ("lo %.2f est %.2f hi %.2f, truth 71"):format(p.lo, p.est, p.hi))
+        assert.is_true(math.abs(p.decided - 75) < 0.2, ("decided est %.2f, truth 75"):format(p.decided))
+    end)
+end)
+
+-- MAY-HI (L1852 (a), owner 2026-11-28: "lift hi by a chance gain's amount, top only, floor never; same rule as critMay"):
+-- Assassination's Relentless Strikes 5/5 at 3 points is a 60% chance of 25 energy (Rogue.lua relentless: `mayGain`).
+-- The belief's top takes the 25, est and lo none; the held row's top holds both outcomes without a second lift, and an
+-- avoid (no landing, no proc) takes the lift back out.
+describe("Forever Rogue finisher's chance gain lifts the top (MAY-HI)", function()
+    local POINTS, ENERGY = 4, 3
+    local SECRET = require("Game.State.helpers.fake_api").SECRET
+    local H, VS, I, t
+
+    before_each(function()
+        local C = require("Forever.helpers.rogue_world").Assassination
+        H = headless.new({ character = C.character(), pack = C.PACK })
+        assert.are.same({}, H.loadErrors)
+        VS, I = H.ns.VirtualState, H.ns.VirtualStateInternal
+        H.ctl.inRange.target, H.ctl.level.target, H.ctl.power[ENERGY] = true, 60, 60
+        H.ctl.power[POINTS], H.ctl.comboPoints.target = 3, 3
+        H.Fire("PLAYER_TARGET_CHANGED")
+        H.ctl.combat = true
+        H.Fire("PLAYER_REGEN_DISABLED")
+        t = H.ctl.now + 1
+        H.Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+        assert.is_true(headless.cycle(H, t)) -- plain reads before the cast: energy 60, 3 points
+        H.ctl.power[ENERGY] = SECRET
+    end)
+
+    -- Rupture at t (energy secret), its row `act`, the points `after`; the range at +0.1 s and at +0.5 s
+    local function rupture(act, after)
+        t = t + 1
+        H.ctl.now = t
+        H.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. t, VS.KnownID(1943))
+        if act then
+            H.Fire("UNIT_COMBAT", "target", act, "", 0, 1)
+        end
+        H.ctl.power[POINTS], H.ctl.comboPoints.target = after, after
+        H.Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+        assert.is_true(headless.cycle(H, t + 0.1))
+        local r = VS.Power(ENERGY, t + 0.1) -- a shared record: copied before the next cycle
+        local p = { lo = r.lo, est = r.est, hi = r.hi }
+        assert.is_true(headless.cycle(H, t + 0.5))
+        r = VS.Power(ENERGY, t + 0.5)
+        local q = { lo = r.lo, est = r.est, hi = r.hi }
+        assert.are.same({}, H.errors)
+        return p, q, I.avoidsRun
+    end
+    local function show(p)
+        return ("lo %.2f est %.2f hi %.2f"):format(p.lo, p.est, p.hi)
+    end
+
+    -- energy 70 at the cast (60 read a second before, 10 a second): landed, the truth at +0.1 s is 71 with the proc,
+    -- 46 without it (+0.5 s: 75 / 50)
+    it("landed: the top holds the proc's truth, est and lo book none", function()
+        local p, q, avoids = rupture(nil, 0)
+        assert.are.equal(0, avoids)
+        assert.is_true(p.hi >= 71 and p.lo <= 46 and math.abs(p.est - 46) < 0.2, show(p) .. ", truth 46 or 71")
+        assert.is_true(q.hi >= 75 and q.lo <= 50 and math.abs(q.est - 50) < 0.2, show(q) .. ", truth 50 or 75")
+    end)
+    -- avoided (points kept), the truth at +0.1 s is 70 - 25 + 20 + 1 = 66 (+0.5 s: 70): held, hi holds it and the
+    -- landed proc's 71; decided, the lift is gone (no landing, no proc)
+    it("dodged with its points kept: held, the top holds either outcome; decided, the lift is out", function()
+        local p, q, avoids = rupture("DODGE", 3)
+        assert.are.equal(1, avoids)
+        assert.is_true(p.hi >= 71 and p.lo <= 66, show(p) .. ", truth 66 or 71")
+        assert.is_true(q.hi >= 70 and q.hi < 72 and math.abs(q.est - 70) < 0.2, show(q) .. ", truth 70, no proc")
     end)
 end)
 

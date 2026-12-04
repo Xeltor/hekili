@@ -1149,14 +1149,28 @@ end
 state.interrupt = interrupt
 
 
--- Use this for readyTime in an interrupt action; will interrupt casts at end of cast and channels ASAP.
-local function timeToInterrupt()
-    local casting = state.debuff.casting
-    if casting.down or casting.v2 == 1 then return 3600 end
-    if casting.v3 == 1 then return 0 end
-    return max( 0, casting.remains - ( Hekili.Engine.settings.toggles.interrupts.castRemainingThreshold or 0.25 ) )
+-- Use this for readyTime in an interrupt action; will interrupt casts at end of cast and channels ASAP. A cast is due
+-- once its time left is under the Interrupt Timing, plus the player's standard GCD (state.gcdStandard) when this_action
+-- (the interrupt) triggers a GCD (state.gcdOf > 0): a rotation press then cannot lock the kick out of the cast's last
+-- GCD (L2115, owner 2026-12-01: the standard GCD, not the kick's own). No ability or a wait: the timing alone.
+-- (INT-3 review I1, owner 2026-12-01) While the facade's priming flag is up (its target cast's 11th return: the end is
+-- the guess while the hidden-value library's watch primes) a due time on it is held to PRIME_HOLD s after the cast's
+-- start, so an update inside the prime never reads ready, then flips back at the first read; past it, or with no
+-- flag (the library off or unavailable), the guess as before.
+do
+    local PRIME_HOLD = 0.5
+    function state.timeToInterrupt()
+        local casting = state.debuff.casting
+        if casting.down or casting.v2 == 1 then return 3600 end
+        if casting.v3 == 1 then return 0 end
+        local act = state.this_action
+        local lead = act ~= "wait" and class.abilities[ act ] and state.gcdOf( act ) > 0 and state.gcdStandard() or 0
+        local due = max( 0, casting.remains - lead - ( Hekili.Engine.settings.toggles.interrupts.castRemainingThreshold or 0.25 ) )
+        local hold = casting.applied + PRIME_HOLD - state.query_time
+        if due < hold and select( 11, Facade.UnitCastingInfo( "target" ) ) == true then return hold end
+        return due
+    end
 end
-state.timeToInterrupt = timeToInterrupt
 
 
 -- Pet stuff.
@@ -1447,6 +1461,7 @@ do
         wipe( r.values )
         wipe( r.times_lo )
         wipe( r.values_lo )
+        wipe( r.times_hi )
         wipe( r.values_hi )
 
         -- Each slice carries the three streams (border batch 2): the estimate `v`, the floor `l` and the ceiling `h`,
@@ -2168,12 +2183,13 @@ do
             end
         end
 
+        -- a caller's times: its own and its variables' (L2094: a call whose only timed read is a pure variable)
         if stack and #stack > 0 then
             for i, caller in ipairs( stack ) do
                 local callScript = caller.script
                 callScript = callScript and scripts:GetScript( callScript )
 
-                if callScript and callScript.Recheck then addRechecks( callScript ) end
+                if callScript and ( callScript.Recheck or callScript.Variables ) then addRechecks( callScript ) end
             end
         end
 
@@ -2182,7 +2198,7 @@ do
                 local callScript = caller.script
                 callScript = callScript and scripts:GetScript( callScript )
 
-                if callScript and callScript.Recheck then addRechecks( callScript ) end
+                if callScript and ( callScript.Recheck or callScript.Variables ) then addRechecks( callScript ) end
             end
         end
 
@@ -3445,7 +3461,8 @@ do
                 return ( t.minR >= tonumber( minR ) and hi ~= nil and t.maxR <= tonumber( maxR ) )
 
             elseif k == "adds" then t[k] = state.active_enemies - 1
-            elseif k == "casting" then return state.debuff.casting.up and not state.debuff.casting.v2
+            -- an interruptible cast: v2 is the number 1 (not interruptible, unknown included: L1805) or 0 (L1807)
+            elseif k == "casting" then return state.debuff.casting.up and state.debuff.casting.v2 == 0
             elseif k == "class" then
                 if not t.exists then t[k] = "virtual"
                 elseif not t.is_player then t[k] = "npc"
@@ -3907,18 +3924,30 @@ local function gcdFor( ability, kind )
     return max( 1.5 * state.haste * ns.costMods.GcdMult( ability ), GCD_FLOOR )
 end
 
+-- The GCD ability `key` triggers (gcd.execute's: its gcdTime first; a wait or no ability the class's kind; 0 off).
+local function gcdOf( key )
+    local ability = key and class.abilities[ key ]
+
+    -- We can specify this for any ability, if we want.
+    if ability and ability.gcdTime then return ability.gcdTime end
+
+    -- Forever E10: an ability's own kind in every power type; a 1 s ability declares gcd = "totem" (checkpoint G1)
+    local gcd = key ~= "wait" and ability and ability.gcd or classKind()
+    if gcd == "off" then return 0 end
+    return gcdFor( ability, gcd )
+end
+state.gcdOf = gcdOf
+
+-- The player's standard GCD: the one a rotation ability triggers for the spec and form (the class's kind, hasted as
+-- gcdFor applies it, the GCD modifiers without a spell scope).
+function state.gcdStandard()
+    return gcdFor( nil, classKind() )
+end
+
 local mt_gcd = {
     __index = function( t, k )
         if k == "execute" then
-            local ability = state.this_action and class.abilities[ state.this_action ]
-
-            -- We can specify this for any ability, if we want.
-            if ability and ability.gcdTime then return ability.gcdTime end
-
-            -- Forever E10: an ability's own kind in every power type; a 1 s ability declares gcd = "totem" (checkpoint G1)
-            local gcd = state.this_action ~= "wait" and ability and ability.gcd or classKind()
-            if gcd == "off" then return 0 end
-            return gcdFor( ability, gcd )
+            return gcdOf( state.this_action )
 
         elseif k == "remains" then
             return state.cooldown.global_cooldown.remains
@@ -4036,14 +4065,17 @@ function state:AddResourceMetaFunction( name, f )
     resource_meta_functions[ name ] = f
 end
 
--- The seconds until the pool reaches `amount`, on the estimate's stream, or on the floor's with `lo` (border batch 2:
--- the press gates' wait; each stream keeps its own cache of reach times, keyed by amount).
+-- The seconds until the pool reaches `amount`, on the estimate's stream, or on the floor's with `lo` true (border
+-- batch 2: the press gates' wait), or the ceiling's with `lo` "hi" (X3: an at-most read's end); each stream keeps its
+-- own cache of reach times, keyed by amount.
 function state:TimeToResource( t, amount, lo )
     -- Handle invalid or overflow cases.
     if not amount or amount > t.max then return 3600 end
     local field, times, current
-    -- a pool without a floor stream (health) has no times_lo: it answers on the estimate
-    if lo and t.times_lo then field, times, current = "l", t.times_lo, t.lo else field, times, current = "v", t.times, t.current end
+    -- a pool without a band's streams (health) has no times_lo/times_hi: it answers on the estimate
+    if lo == "hi" and t.times_hi then field, times, current = "h", t.times_hi, t.hi
+    elseif lo and t.times_lo then field, times, current = "l", t.times_lo, t.lo
+    else field, times, current = "v", t.times, t.current end
     if current >= amount then return 0 end
 
     local regen = t.regen
@@ -4160,8 +4192,9 @@ local mt_resource = {
             end
         end
 
+        -- max 0 (a pool the belief has no slot for): 0, since the client raises on x/0
         if k == "pct" or k == "percent" then
-            return 100 * ( t.current / t.max )
+            return t.max > 0 and 100 * ( t.current / t.max ) or 0
 
         elseif k == "deficit_pct" or k == "deficit_percent" then
             return 100 - t.pct
@@ -4180,7 +4213,10 @@ local mt_resource = {
             return streamValue( t, "h", t.actual_hi, t.values_hi )
 
         elseif k == "pct_lo" then
-            return 100 * ( t.lo / t.max )
+            return t.max > 0 and 100 * ( t.lo / t.max ) or 0
+
+        elseif k == "pct_hi" then
+            return t.max > 0 and 100 * ( t.hi / t.max ) or 0
 
         elseif k == "deficit" or k == "base_deficit" then
             return t.max - t.current
@@ -7946,7 +7982,10 @@ function state:TimeToReady( action, pool )
     if spend and resource then spend = ns.SpendPoints( spend, self[ resource ], ability ) end
 
     if not pool then
+        local pa = self.this_action
+        self.this_action = action -- an explicit action's readyTime reads its own GCD declaration (timeToInterrupt, L2115)
         z = ability.readyTime
+        self.this_action = pa
         if z and z > wait then
             wait = z
         end

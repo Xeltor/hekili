@@ -273,6 +273,20 @@ describe("the headless loop's CPU metric", function()
         assert.is_truthy(loop.refusedLine(r):find("cost 0.0 (oracle 5.5, unmatched 0.0)", 1, true))
     end)
 
+    it("scales the CPU bar by HEKILI_CPU_SCALE (a positive number), else 1", function()
+        local gate = require("Forever.helpers.pack_gate")
+        assert.are.equal(1, gate.cpuScale(nil))
+        assert.are.equal(1.4, gate.cpuScale("1.4"))
+        assert.are.equal(2, gate.cpuScale("5")) -- capped (L2121 m2)
+        assert.is_truthy(gate.cpuBarLine():find("cpu bar " .. ("%.3f"):format(gate.CPU_RATIO), 1, true))
+        if not rawget(_G, "jit") then
+            assert.are.equal(1, gate.CPU_SCALE) -- PUC never scales
+        end
+        for _, bad in ipairs({ "", "abc", "0", "-2", "nan", "inf" }) do
+            assert.are.equal(1, gate.cpuScale(bad), bad)
+        end
+    end)
+
     it("gates the ratio in pack_gate's health check, the ms figure reported only", function()
         local gate = require("Forever.helpers.pack_gate")
         local h = { errors = 0, raises = 0, selfCheck = 0, misses = {}, secrets = {} }
@@ -1081,5 +1095,25 @@ describe("the headless loop's aura placement (loop.auraPlacement)", function()
             loop.auraPlacement(viewer, 60),
             loop.auraPlacement(viewer, 61),
         })
+    end)
+end)
+
+-- L2066: each harness random stream draws from its own seed offset (W.jrng shared W.prng's 49979687)
+describe("the harness's random streams", function()
+    it("each seed one stream: no two rng.new(seed + N) share an offset", function()
+        local seen, dup = {}, {}
+        for _, f in ipairs({ "world", "loop", "scenarios" }) do
+            local h = assert(io.open("tests/Game/harness/" .. f .. ".lua", "rb"))
+            local src = h:read("*a")
+            h:close()
+            for n in src:gmatch("rng%.new%(seed%s*%+%s*(%d+)%)") do
+                if seen[n] then
+                    dup[#dup + 1] = n .. " (" .. seen[n] .. ", " .. f .. ")"
+                end
+                seen[n] = f
+            end
+        end
+        assert.is_not_nil(seen["49979687"], "the scan reads the world's prng")
+        assert.are.same({}, dup)
     end)
 end)

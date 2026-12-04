@@ -20,8 +20,8 @@ local function line(class, pack, head)
 end
 
 -- The first recommendation of character `ch` running `text` as the pack's default list, on a mana pool of `max`;
--- each call sets the believed mana (and energy, when given) and returns it.
-local function engine(ch, pack, text, max, distance)
+-- each call sets the believed mana (and energy, when given) and returns it. `own`: the priority's own settings.
+local function engine(ch, pack, text, max, distance, own)
     ch.power = ch.power.type == MANA and { type = MANA, token = "MANA", max = max } or ch.power
     local H = headless.new({ character = ch, pack = pack })
     assert.are.same({}, H.loadErrors)
@@ -35,6 +35,13 @@ local function engine(ch, pack, text, max, distance)
         l.enabled = true
     end
     H.Hekili.DB.profile.packs[pack].lists = { precombat = {}, default = lines }
+    if own then
+        local sp = H.Hekili.DB.profile.specs[H.Hekili.State.spec.id]
+        local ps = rawget(sp, "packSettings") or {}
+        sp.packSettings = ps
+        ps[H.ns.PackID(sp.package)] = own
+        H.Hekili:SettingsChanged()
+    end
     H.Hekili:LoadScripts()
     H.Hekili.DB.profile.toggles.cooldowns.value = true -- Dark Sacrifice is a cooldowns-toggle ability
     H.Fire("PLAYER_REGEN_DISABLED")
@@ -59,10 +66,10 @@ end
 describe("a wowsims pack's absolute mana threshold on a small pool (rule 22)", function()
     -- Warlock: the cooldowns list's Life Tap, Shadow Bolt after it (any line below a quiet Life Tap)
     for _, p in ipairs({
-        { "Affliction", 6311, 1800 }, -- the kit's pool: tests/Forever/wowsims/warlock_affliction.log
-        { "Destruction", 5323, 2600 }, -- warlock_destruction.log
-        { "Demonology", 6121, 2600 }, -- warlock_demonology.log
-        { "ShadowBrand", 6294, 2600 }, -- warlock_shadow_brand.log
+        { "Affliction", 6070, 1800 }, -- the kit's pool: tests/Forever/wowsims/warlock_affliction.log
+        { "Destruction", 5578, 2600 }, -- warlock_destruction.log
+        { "Demonology", 6466, 2600 }, -- warlock_demonology.log
+        { "ShadowBrand", 6259, 2600 }, -- warlock_shadow_brand.log
     }) do
         local name, kit, n = p[1], p[2], p[3]
         local function at(max)
@@ -84,11 +91,11 @@ describe("a wowsims pack's absolute mana threshold on a small pool (rule 22)", f
     end
 
     -- Feral: Innervate in Cat Form at low energy, in melee (re-pin ab0f00e4fc: the one default list's line)
-    local function innervate(max)
+    local function innervate(max, own)
         local C = dlw.Feral
         local text = line("Druid", "Feral (wowsims.com)", "actions+=/innervate")
-        assert.is_truthy(text:find("mana.lo<1400", 1, true), text)
-        return engine(C.character(), "Feral (wowsims.com)", text, max, 3)
+        assert.is_truthy(text:find("mana.lo<settings.low_mana", 1, true), text)
+        return engine(C.character(), "Feral (wowsims.com)", text, max, 3, own)
     end
 
     it("Feral: no Innervate at full mana on a 1132 pool (level 20)", function()
@@ -96,9 +103,15 @@ describe("a wowsims pack's absolute mana threshold on a small pool (rule 22)", f
         assert.are.same({ "none", "innervate" }, { d(1132, 20) or "none", d(300, 20) })
     end)
 
-    it("Feral: the kit's pool (2584) still innervates under 1400, not over", function()
-        local d = innervate(2584) -- tests/Forever/wowsims/druid_feral.log
+    it("Feral: the kit's pool (3349) still innervates under 1400, not over", function()
+        local d = innervate(3349) -- tests/Forever/wowsims/druid_feral.log (a4bb3482df)
         assert.are.same({ "innervate", "none" }, { d(1399, 20), d(1401, 20) or "none" })
+    end)
+
+    -- the threshold is a setting (low_mana): its share follows it, so a raised one still fires at the kit's pool
+    it("Feral: Low Mana raised to 2000 innervates at 1900 on the kit's pool, not at 2001", function()
+        local d = innervate(3349, { low_mana = 2000 })
+        assert.are.same({ "innervate", "none" }, { d(1900, 20), d(2001, 20) or "none" })
     end)
 
     -- Shadow Priest: Dark Sacrifice's `<=` line, Shadow Word: Pain after it
@@ -116,8 +129,10 @@ describe("a wowsims pack's absolute mana threshold on a small pool (rule 22)", f
         assert.are.same({ "shadow_word_pain", "dark_sacrifice" }, { d(1132), d(300) })
     end)
 
-    it("Shadow Priest: the kit's pool (4846) still sacrifices at 2000 and under, not over", function()
-        local d = sacrifice(4846) -- tests/Forever/wowsims/priest_shadow.log
+    it("Shadow Priest: the kit's pool (5596) still sacrifices at 2000 and under, not over", function()
+        -- tests/Forever/wowsims/priest_shadow.log (a4bb3482df: 5596, was 4846; the pack's `mana.pct_lo<=36` is 2014 here,
+        -- so the absolute 2000 still binds first)
+        local d = sacrifice(5596)
         assert.are.same({ "dark_sacrifice", "dark_sacrifice", "shadow_word_pain" }, { d(1999), d(2000), d(2001) })
     end)
 end)

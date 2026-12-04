@@ -163,7 +163,7 @@ describe("Guardian threat and Rage priorities", function()
         assert.are.equal("maul", (feral.tank(o)), "one plate might just be the selected mob")
     end)
     it("saves a five-stack Lacerate when another global would let it fall on a single target", function()
-        local stacks, remaining = 5, 2.7
+        local stacks, remaining, bleedImmune = 5, 2.7, false
         local o = {
             known = { 5487, 1328616, 407995, 779 },
             level = 44,
@@ -171,10 +171,13 @@ describe("Guardian threat and Rage priorities", function()
             rage = 50,
             setup = function(H)
                 aura(H, "target", false, 1328616, stacks, remaining)
+                assert.is_true(H.ns.SetSpecSetting(H.Hekili.State.spec.id, "bleed_immune", bleedImmune))
             end,
         }
         assert.are.equal("lacerate", (feral.tank(o)))
-        remaining = 10
+        bleedImmune = true
+        assert.are.equal("primal_bite", (feral.tank(o)))
+        bleedImmune, remaining = false, 10
         assert.are.equal("primal_bite", (feral.tank(o)))
         stacks, remaining = 4, 2.7
         assert.are.equal("primal_bite", (feral.tank(o)))

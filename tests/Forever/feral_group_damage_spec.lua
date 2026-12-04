@@ -163,6 +163,12 @@ describe("Cat damage in a dungeon group", function()
         assert.are.equal("rip", (cat(o)))
         o.points, o.energy = 0, 50
         assert.are.equal("rake", (cat(o)))
+        o.setup = function(H)
+            assert.is_true(H.ns.SetSpecSetting(H.Hekili.State.spec.id, "bleed_immune", true))
+        end
+        assert.are.equal("claw", (cat(o)))
+        o.points, o.energy = 5, 100
+        assert.are.equal("ferocious_bite", (cat(o)))
     end)
 
     it("spends on Bite when Rip is unavailable or the target is known to resist bleeds", function()

@@ -4,11 +4,21 @@
 -- fight_remains. A re-pin that changes a count is adjudicated (fable-ttd-unclear-decision.md), not absorbed.
 local PACKS = {
     -- pack file = { target.time_to_die, fight_remains } occurrences in its emitted (non-comment) lines
-    -- Balance: Innervate's 380 s claim and its X2 known term (`fight_remains_known` counts as a fight term), R20a retired
-    ["Hekili_Druid/APLs/Balance (wowsims.com).simc"] = { 0, 3 },
-    ["Hekili_Druid/APLs/Feral (wowsims.com).simc"] = { 8, 5 }, -- Three swap lines read target TTD. Claw shares the midfight Bite variable.
+    -- Balance: Innervate's 380 s claim and its X2 known term (`fight_remains_known` counts as a fight term), R20a retired;
+    -- re-pin a4bb3482df (RP-DRU f6c8e9f23; the translator's classes, adjudication pending with the controller): the
+    -- three DoT refresh lines (Moonfire at <=2.5 s, Moonfire and Insect Swarm at >8 s) apply a target aura: T;
+    -- Hurricane's `active_enemies>=3&fight_remains<14` (no target aura): F, and it never fires while the fight's length is
+    -- unknown (fight_remains reads 3600 with several enemies and no time-to-die estimate)
+    ["Hekili_Druid/APLs/Balance (wowsims.com).simc"] = { 3, 4 },
+    -- lane FMT: its 3 swap lines read target.time_to_die; re-pin a4bb3482df (RP-DRU dc388431f, b1f74bce3; the
+    -- translator's classes, adjudication pending): Rake's line reads the target's
+    -- (`target.time_to_die>settings.rake_min_fight_left`, as wowsims's timeUntilTargetDies; T stays 8), the short-fight term `(time+fight_remains)` is inlined 12 times (was 8: the new
+    -- Howling and Ferocity builder terms carry it) and Innervate's mana cooldown line reads `fight_remains_known&
+    -- fight_remains>=settings.mana_cooldown_min_fight_left` (was `fight_remains>=15`): F, fight-length
+    ["Hekili_Druid/APLs/Feral (wowsims.com).simc"] = { 8, 14 },
     -- the Rogues' F: Slice and Dice, and the L4 Gnome Eureka hold (cooldown alignment) on 21 lines a pack (SET-D: two
     -- of them the Use Backstab lines, Backstab and keeping Hemorrhage up). The weapon fallback keeps the Eureka hold,
+    -- and Eviscerate can spend at three points when the target will die within six seconds.. The weapon fallback keeps the Eureka hold,
     -- and the four-point Eviscerate guard checks whether the target will die within six seconds.
     ["Hekili_Rogue/APLs/Assassination (wowsims.com).simc"] = { 3, 24 },
     ["Hekili_Rogue/APLs/Combat (wowsims.com).simc"] = { 3, 24 },
@@ -19,8 +29,11 @@ local PACKS = {
     ["Hekili_Warlock/APLs/SM Ruin (wowsims.com).simc"] = { 1, 1 },
     ["Hekili_Warlock/APLs/Shadow Brand (wowsims.com).simc"] = { 9, 2 },
     -- the Warriors' F: 5 each from gear-1's Blackhand's Breadth lines (cd_trinkets; an item line is fight-length, L1902 point 3)
-    ["Hekili_Warrior/APLs/Arms (wowsims.com).simc"] = { 0, 20 },
+    -- Arms 20 -> 22 at a4bb3482df (RP-WAR): the new berserker_stance_recklessness strict sequence repeats Recklessness's
+    -- own cooldown-alignment claim (a cooldown of ours: fight-length, L1902); Fury 2H as Fury (the same lines)
+    ["Hekili_Warrior/APLs/Arms (wowsims.com).simc"] = { 0, 22 },
     ["Hekili_Warrior/APLs/Fury (wowsims.com).simc"] = { 0, 22 },
+    ["Hekili_Warrior/APLs/Fury 2H (wowsims.com).simc"] = { 0, 22 },
 }
 
 local function count(s, term)
@@ -35,7 +48,7 @@ local function count(s, term)
 end
 
 describe("the generated packs' remaining-time terms (owner rule L1902)", function()
-    it("read target.time_to_die on target-bound lines, fight_remains elsewhere: 57 / 145", function()
+    it("read target.time_to_die on target-bound lines, fight_remains elsewhere: 60 / 179", function()
         local got, want, t, f = {}, {}, 0, 0
         local p = assert(io.popen("ls src/Hekili_*/APLs/*"))
         for path in p:read("*a"):gmatch("[^\n]+") do
@@ -60,7 +73,7 @@ describe("the generated packs' remaining-time terms (owner rule L1902)", functio
             want[k] = v
         end
         assert.are.same(want, got)
-        assert.are.same({ 57, 145 }, { t, f })
+        assert.are.same({ 60, 179 }, { t, f })
     end)
 end)
 
@@ -97,6 +110,9 @@ describe("the generated packs' long time-to-die claims left unguarded (X2, rule 
             "Arms blackhands_breadth fight_remains>310",
             "Arms blackhands_breadth fight_remains>320",
             "Arms elunes_light fight_remains>195",
+            "Fury 2H blackhands_breadth fight_remains>310",
+            "Fury 2H blackhands_breadth fight_remains>320",
+            "Fury 2H elunes_light fight_remains>195",
             "Fury blackhands_breadth fight_remains>310",
             "Fury blackhands_breadth fight_remains>320",
             "Fury elunes_light fight_remains>195",

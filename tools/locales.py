@@ -349,12 +349,17 @@ def render(app, locale, grouped, translations):
     return "\n".join(lines) + "\n"
 
 
-# Codes a translation keeps from its English: format specifiers, colours, textures, atlases, line breaks.
+# Codes a translation keeps from its English: format specifiers, colours, textures, atlases, line breaks, the kit's
+# {kind:argument} tokens, every registered kind ({spell:id}, {item:id}, ...: the client's own name and icon; a translation
+# never types the name instead).
 CODES = [
     ("format code", re.compile(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifgxXcq%]")),
     ("colour", re.compile(r"\|c[0-9A-Fa-f]{8}|\|r")),
     ("texture", re.compile(r"\|T[^|]*\|t|\|A[^|]*\|a")),
     ("line break", re.compile(r"\n")),
+    ("string token", re.compile(r"\{[A-Za-z]+:[^}]*\}")),
+    # the client's plural code |4singular:plural; (GlobalStrings SECONDS): kept, in the language's own words
+    ("plural code", re.compile(r"\|4[^:;|]+:[^;|]+;")),
 ]
 
 
@@ -365,9 +370,14 @@ def length_warning(key, value):
     return None
 
 
-def code_problems(key, value):
+def code_problems(key, value, pack=False):
+    """What a translation drops or changes of its English's codes. A built-in priority's label (`pack`) may hold
+    {spell:id} tokens its key does not (the client's name of the spell the label names): those are checked for parity
+    across the languages instead (label_token_problems)."""
     out = []
     for what, rx in CODES:
+        if pack and what == "string token":
+            continue
         want = [re.sub(r"%\d+\$", "%", m) for m in rx.findall(key)]
         got = [re.sub(r"%\d+\$", "%", m) for m in rx.findall(value)]
         if what == "format code":
@@ -377,6 +387,9 @@ def code_problems(key, value):
                 want, got = sorted(want), sorted(got)
                 if sorted(pos) != list(range(1, len(pos) + 1)):
                     got = got + ["(positions %s are not 1..%d once each)" % (pos, len(pos))]
+        elif what == "plural code":
+            # the count only: each language writes its own forms; a |4 not followed by singular:plural; is malformed
+            want, got = len(want), len(got) if len(got) == value.count("|4") else "a malformed one"
         else:
             want, got = sorted(want), sorted(got)
         if want != got:
@@ -387,6 +400,101 @@ def code_problems(key, value):
         if want != got:
             out.append("%s differs: %r has %d, translation has %d" % (what, key[:60], len(want), len(got)))
     return out
+
+
+# German (owner 11-30, memory follow-client-language-patterns): a token gives the client's base-form name, so a token
+# after an article or a declined adjective reads "der Wilder Biss". The client puts an inserted name after a noun
+# ("Wenn Ihr den Gegenstand %s plündert", LOOT_NO_DROP), after a colon ("Ihr habt einen neuen Zauber erlernt: %s.",
+# ERR_LEARN_SPELL_S), as a clause's subject ("solange '%s' abklingt") or in a compound ("wenn von %s-Zauber getroffen").
+# Textual, not a parser: an article after a comma (and a preposition) is a relative pronoun ("Die Zeit, die {spell:N}
+# braucht": the name is the subject) and passes. shortcut: an adjective-led name ("Wilder Biss") after a verb also
+# needs a declined ending and is not seen (after a preposition: GERMAN_PREPOSITION, below); add a rule if review finds such lines.
+GERMAN_TOKEN = re.compile(r"\{[A-Za-z]+:[^}]*\}(?!-)")
+GERMAN_ARTICLE = re.compile(
+    r"(?:^|(?<=[\s(„\"']))((?:[Dd](?:er|ie|as|en|em|es)|[KkMmDdSs]?[Ee]in(?:e|en|em|er|es)?|"
+    r"[Ii]hr(?:e|en|em|er|es)?|[Uu]nser(?:e|en|em|er|es)?|[Ee]u(?:er|re|ren|rem|rer|res)|"
+    r"[Jj]ed(?:e|en|em|er|es)|[Dd]ies(?:e|en|em|er|es)|[Jj]en(?:e|en|em|er|es)|"
+    r"[Zz]um|[Zz]ur|[Ii]m|[Vv]om|[Bb]eim|[Aa]m|[Ii]ns|[Aa]ns)(?:\s+[a-zäöüß]+){0,2})\s+$"
+)
+# A declined adjective with no article: lowercase mid-sentence, or capitalised at the start ("Zugewiesenes {spell:N}").
+# Its own list, not GERMAN_PREPOSITION's: "unter"/"in"/"an"/"auf" would catch "Die Energie, unter der {spell:N}"
+# (a relative pronoun).
+GERMAN_ADJECTIVE_PREPOSITIONS = "mit|ohne|für|aus|von|vor|nach|bei|zu|gegen|durch|um|statt|wegen|seit|bis"
+GERMAN_ADJECTIVE = re.compile(
+    r"(?:^|[.:;!?]\s+|\b(?:" + GERMAN_ADJECTIVE_PREPOSITIONS + r")\s+)([A-ZÄÖÜ]?[a-zäöüß]+(?:e|en|em|er|es))\s+$"
+)
+GERMAN_NOT_ADJECTIVE = {
+    "aber", "oder", "außer", "weiter", "wieder", "über", "unter", "hinter", "immer", "ohne", "gegen", "wegen", "neben",
+    "zwischen", "stattdessen", "außerdem", "trotzdem", "nachdem", "indem", "später", "solange", "lange", "gerade",
+    "denen", "deren", "dessen", "Zauber",
+}  # fmt: skip
+
+
+# The client's German spell names (the Forever client's, tests/Forever/fixtures/spell_client_names.lua): an
+# adjective-led name ("Entfesselter Zorn") straight after a preposition needs a noun first ("mit dem Talent {spell:N}").
+GERMAN_PREPOSITION = re.compile(
+    r"\b(?:mit|ohne|für|aus|von|vor|nach|bei|zu|gegen|durch|um|in|an|auf|unter|über|während)\s+$", re.IGNORECASE
+)
+GERMAN_NAME_FIXTURE = os.path.join(ROOT, "tests", "Forever", "fixtures", "spell_client_names.lua")
+GERMAN_NOT_LEAD = {"der", "die", "das", "des", "dem", "den", "von", "vom", "zu", "zur", "im", "am", "und"}
+_german_names = None
+
+
+def german_names():
+    """{spell id: the client's deDE name} from the fixture (empty without it)."""
+    global _german_names
+    if _german_names is None:
+        _german_names = {}
+        if os.path.exists(GERMAN_NAME_FIXTURE):
+            with open(GERMAN_NAME_FIXTURE, encoding="utf-8") as f:
+                for m in re.finditer(r"\[(\d+)\] = \{[^}]*?deDE = \"([^\"]*)\"", f.read()):
+                    _german_names[int(m.group(1))] = m.group(2)
+    return _german_names
+
+
+def adjective_led(name):
+    """A name of two or more words whose first word ends like a declined adjective and whose second is no article or
+    preposition ("Entfesselter Zorn", not "Zeichen der Wildnis"). shortcut: a noun that ends in e/er/en and is followed
+    by another noun is read as an adjective; the fixture's names show none."""
+    words = name.split()
+    return len(words) > 1 and re.search(r"(?:e|en|em|er|es)$", words[0]) is not None and words[1].lower() not in GERMAN_NOT_LEAD
+
+
+def german_problems(value, names=None):
+    """A token right after a German article or declined adjective (the name would need a declined ending), or right
+    after a preposition when the client's name (`names`, by spell id) starts with a declined adjective."""
+    names = german_names() if names is None else names
+    out = []
+    for t in GERMAN_TOKEN.finditer(value):
+        before = value[: t.start()]
+        m = GERMAN_ARTICLE.search(before)
+        if m and not re.search(r",\s+(?:[a-zäöüß]+\s+)?$", before[: m.start(1)]):
+            out.append("%r before %s" % (m.group(1), t.group()))
+            continue
+        m = GERMAN_ADJECTIVE.search(before)
+        if m and m.group(1) not in GERMAN_NOT_ADJECTIVE:
+            out.append("%r before %s" % (m.group(1), t.group()))
+            continue
+        spell = re.match(r"\{spell:(\d+)\}", t.group())
+        name = names.get(int(spell.group(1))) if spell else None
+        m = GERMAN_PREPOSITION.search(before)
+        if m and name and adjective_led(name):
+            out.append("%r before %s (%s)" % (m.group().strip(), t.group(), name))
+    return out
+
+
+# French (SET-S F2): a token's name starts with a vowel or a consonant, so an elided word straight before it ("d'{spell:N}")
+# is wrong for some names; use the full word ("du talent {spell:N}").
+FRENCH_ELISION = re.compile(r"\b(?:[dljnsmtc]|qu|jusqu|lorsqu|puisqu)['\u2019]$", re.IGNORECASE)
+
+
+def french_problems(value):
+    """An elided word (d', l', qu'...) straight before a token."""
+    return [
+        "%r before %s" % (value[max(0, t.start() - 8) : t.start()].split()[-1], t.group())
+        for t in re.finditer(r"\{[A-Za-z]+:[^}]*\}", value)
+        if FRENCH_ELISION.search(value[: t.start()])
+    ]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -401,7 +509,9 @@ LINT_SKIP = re.compile(
     r"^src/Hekili/Engine/Snapshot\.lua$|^src/Hekili/Game/State/Snapshot\.lua$"
 )
 VERBATIM = "-- l10n: verbatim"
-NOT_TEXT = re.compile(r"\|c[0-9A-Fa-f]{8}|\|r|\|T[^|]*\|t|\|A[^|]*\|a|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifgxXcq%]")
+NOT_TEXT = re.compile(
+    r"\|c[0-9A-Fa-f]{8}|\|r|\|T[^|]*\|t|\|A[^|]*\|a|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifgxXcq%]|\{[A-Za-z]+:[^}]*\}"
+)
 
 
 def lua_files():
@@ -575,6 +685,19 @@ def adopt(keys, own, core, pack_only):
     return out
 
 
+def label_token_problems(name, packs, by_locale):
+    """A priority label's tokens must be the same in every language that translates it (by_locale: locale -> {key: value})."""
+    out = []
+    for pack in packs:
+        seen = {}
+        for locale, tr in sorted(by_locale.items()):
+            if pack in tr:
+                seen.setdefault(tuple(sorted(re.findall(r"\{[A-Za-z]+:[^}]*\}", tr[pack]))), []).append(locale)
+        if len(seen) > 1:
+            out.append("%s/Locales: the label %r holds different tokens by language: %s" % (name, pack, sorted(seen.items())))
+    return out
+
+
 def label_problems(name, packs, translations, locale):
     """A translated priority label that reads as another priority of the addon (its key or its label)."""
     out = []
@@ -638,6 +761,7 @@ def main(argv):
             continue  # an addon with no text has no Locales/
         keys = [k for ks in grouped.values() for k in ks]
         sync(os.path.join(locales_dir(name), "enUS.lua"), render_enus(name, grouped), check, stale)
+        by_locale = {}
         for locale in sorted(set(languages(name)) | set(core_langs)):
             path = os.path.join(locales_dir(name), locale + ".lua")
             translations = read_translations(path)
@@ -654,14 +778,28 @@ def main(argv):
                 translations = adopt(keys, translations, core_tr.get(locale, {}), pack_only)
                 held.setdefault(locale, set()).update(translations)
             for key, value in translations.items():
-                problems += ["%s/Locales/%s.lua: %s" % (name, locale, p) for p in code_problems(key, value)]
+                problems += ["%s/Locales/%s.lua: %s" % (name, locale, p) for p in code_problems(key, value, key in packs)]
+                if locale == "deDE":
+                    problems += [
+                        "%s/Locales/deDE.lua: %s in %r: the name would need a declined ending; put it after a noun "
+                        '("die Fähigkeit {spell:N}"), a colon or in a list' % (name, p, value[:60])
+                        for p in german_problems(value)
+                    ]
+                if locale == "frFR":
+                    problems += [
+                        "%s/Locales/frFR.lua: %s in %r: the name may start with a vowel or a consonant; use the full word "
+                        '("du talent {spell:N}")' % (name, p, value[:60])
+                        for p in french_problems(value)
+                    ]
                 w = length_warning(key, value)
                 if w:
                     warnings.append("warning: %s/Locales/%s.lua: %s" % (name, locale, w))
             problems += label_problems(name, packs, translations, locale)
+            by_locale[locale] = translations
             sync(path, render(name, locale, grouped, translations), check, stale)
             done = sum(1 for k in keys if k in translations)
             print("%s %s: %d of %d translated" % (name, locale, done, len(keys)))
+        problems += label_token_problems(name, packs, by_locale)
     problems += lint()
     for w in warnings:
         print(w)

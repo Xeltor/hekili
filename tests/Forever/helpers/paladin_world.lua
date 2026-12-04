@@ -210,11 +210,31 @@ local PACKS = {
             "exorcism",
             "retribution_aura",
         },
-        talents = { [1310735] = 1, [20375] = 1, [1310899] = 2 }, -- Reverence 2/2: its export's (paladin_retribution.log)
+        talents = { [1310735] = 1, [20375] = 1 }, -- no Reverence since a4bb3482df (builds/unsealed_wrath.siml; was 2/2)
         weapon = { 150, 230, 3.6 },
-        -- the true regen parts: wowsims's e4ef929e54 logs at 60 (the class file declares the same, per spec); they hold
-        -- Reverence's 30% (17.00 outside, 5.10 casting; was 13.65 / 8.25 before the gear lost the Soulforge pieces)
-        fsr = { 11.9, 5.1, share = 0.3 },
+        -- the true regen parts: wowsims's a4bb3482df log at 60 (the class file declares the same, per spec): 32.52
+        -- outside (3.252 a 0.1 s tick, the whole gain) = 18.12 spirit + 14.40 casting, the buffs' mp5 (L2173: was 32.52
+        -- spirit, 46.92 outside)
+        fsr = { 18.12, 14.4 },
+        uptime = { "consecrated_ground" },
+    },
+    -- (RP-PAL) Retribution Seal of Fury: Retribution's world (the same build at a4bb3482df) that also knows Seal of Fury,
+    -- twisted with Seal of Righteousness (upstream's uw_sor_sof list)
+    RetributionSoF = {
+        kit = {
+            "seal_of_fury",
+            "seal_of_righteousness",
+            "seal_of_the_crusader",
+            "judgement",
+            "hammer_of_wrath",
+            "holy_strike",
+            "consecration",
+            "exorcism",
+            "retribution_aura",
+        },
+        talents = { [1310735] = 1, [20375] = 1 },
+        weapon = { 150, 230, 3.6 },
+        fsr = { 18.12, 14.4 }, -- Retribution's: its log's 32.52 outside, 14.40 casting
         uptime = { "consecrated_ground" },
     },
     -- Seal of Fury, Holy Shield and Swift Judgement, a one-hander and a shield; the mob's swings at us blocked.
@@ -241,10 +261,10 @@ local PACKS = {
         fsr = { 16.5, 0 }, -- the e4ef929e54 log: 16.50 outside, none casting (was 17.38)
         uptime = { "consecrated_ground" },
     },
-    -- Holy Shock: Seal of Righteousness, Holy Shock under Divine Favor; wowsims/forever's builds/holy_shock.siml talents
-    -- (05025210221021--0523330110130033, 23 Holy to 28 Retribution: the selector's build), the log's pool (4667), its
-    -- regen parts (2.513 a 0.1 s tick outside the rule, 0.754 inside, the e4ef929e54 log; was 2.625 / 0.788) and its main hand's swing (2.2 s; the amounts
-    -- UNMEASURED).
+    -- Holy Shock: Seal of Command, Holy Shock under Divine Favor; wowsims/forever's builds/holy_shock.siml talents at
+    -- a4bb3482df (05025210221001--0523330110130035, 21 Holy to 30 Retribution: the selector's build), the log's pool
+    -- (4097), its regen parts (3.252 a 0.1 s tick outside the rule, 1.984 inside, the a4bb3482df log; was 2.513 / 0.754)
+    -- and its main hand's swing (3.6 s, a two-hander since a4bb, was 2.2; the amounts UNMEASURED).
     HolyShock = {
         kit = {
             "seal_of_command",
@@ -268,7 +288,6 @@ local PACKS = {
             [1237268] = 2, -- Holy Conduit
             [1310904] = 2, -- Divine Precision
             [426065] = 1, -- Infusion of Light
-            [1310905] = 2, -- Consecrated Ground
             [1311606] = 1, -- Holy Shock
             [20101] = 5, -- Benediction
             [25956] = 2, -- Improved Judgement
@@ -280,11 +299,13 @@ local PACKS = {
             [1311087] = 1, -- Sacred Arbiter
             [20111] = 3, -- Two-Handed Weapon Specialization
             [20049] = 3, -- Vengeance
-            [1311084] = 3, -- Champion of the Light
+            [1311084] = 5, -- Champion of the Light
         },
-        weapon = { 100, 160, 2.2 },
-        fsr = { 17.59, 7.54, share = 0.3 }, -- Reverence 2/2 (its talents above): the parts hold its 30%
-        max = 4667,
+        weapon = { 150, 230, 3.6 },
+        -- Reverence 2/2 (its talents above): the parts hold its 30%; 32.52 outside = 12.68 + 19.84 casting, the spirit
+        -- regen S = 12.68 / 0.7 = 18.11, Retribution's (L2173: was 32.52, 52.36 outside)
+        fsr = { 12.68, 19.84, share = 0.3 },
+        max = 4097,
         uptime = { "consecrated_ground" },
     },
 }
@@ -318,7 +339,7 @@ end
 local function content(name, pack)
     local P = PACKS[name]
     local C = { PACK = pack or name, IDS = {} }
-    C.SPEC = ({ Retribution = 100023, Protection = 100022, HolyShock = 100023 })[name]
+    C.SPEC = ({ Retribution = 100023, Protection = 100022, HolyShock = 100023, RetributionSoF = 100023 })[name]
 
     function C.character()
         local w = class()
@@ -500,6 +521,7 @@ end
 M.Retribution, M.Protection =
     content("Retribution", "Retribution (wowsims.com)"), content("Protection", "Protection (wowsims.com)")
 M.HolyShock = content("HolyShock", "Holy Shock (wowsims.com)")
+M.RetributionSoF = content("RetributionSoF", "Retribution Seal of Fury (wowsims.com)")
 
 -- This world's sole mob is tanked by the Paladin. The observer supplies its changing
 -- combat state and target-of-target, while the client can also report our threat on it.

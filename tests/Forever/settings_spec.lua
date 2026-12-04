@@ -104,7 +104,7 @@ describe("Engine.Configure (headless Arms boot)", function()
         -- the settings store's migration moved it under the spec's priority; the default stays unset
         assert.is_true(p.specs[100011].packSettings["warrior-arms-wowsims"].wowsims_recklessness)
         assert.is_true(H.Hekili.State.settings.wowsims_recklessness)
-        assert.is_false(H.Hekili.State.settings.wowsims_stance_dance) -- a default the spec registered
+        assert.is_true(H.Hekili.State.settings.wowsims_stance_dance) -- a default the spec registered (on since a4bb3482df)
         assert.are.equal(p.iconStore, saved.profiles.Default.iconStore)
         local icon = H.env.LibStub("LibDBIcon-1.0", true)
         local button = icon and icon:GetMinimapButton("Hekili")
@@ -173,28 +173,28 @@ describe("the settings store at the boot", function()
         end
         assert.is_nil(rawget(sp, "packSettings"))
         -- and every reader answers the registered default
-        assert.is_false(H.Hekili.State.settings.wowsims_stance_dance)
-        assert.is_false(H.Hekili.Engine.effective.wowsims_stance_dance)
+        assert.is_true(H.Hekili.State.settings.wowsims_stance_dance)
+        assert.is_true(H.Hekili.Engine.effective.wowsims_stance_dance)
         assert.are.equal(30, H.Hekili.State.settings.healthstone_health) -- a common (shared content) setting
     end)
 
     it("reads a value saved for the selected priority; another priority keeps its own", function()
         local H, id = boot()
         local hk = H.Hekili
-        assert.is_true(H.ns.SetSpecSetting(id, "wowsims_stance_dance", true))
+        assert.is_true(H.ns.SetSpecSetting(id, "wowsims_stance_dance", false))
         assert.are.same(
-            { ["warrior-arms-wowsims"] = { wowsims_stance_dance = true } },
+            { ["warrior-arms-wowsims"] = { wowsims_stance_dance = false } },
             hk.DB.profile.specs[id].packSettings
         )
-        assert.is_true(hk.State.settings.wowsims_stance_dance)
+        assert.is_false(hk.State.settings.wowsims_stance_dance)
         -- the priority switch (another priority of the spec, activated): its own values, the default here
         hk.DB.profile.packs.Other = { spec = id, lists = {}, builtIn = false }
         hk:ActivatePack(id, "Other")
-        assert.is_false(hk.State.settings.wowsims_stance_dance)
-        hk:ActivatePack(id, ww.PACK)
         assert.is_true(hk.State.settings.wowsims_stance_dance)
-        assert.is_true(H.ns.SetSpecSetting(id, "wowsims_stance_dance", nil)) -- Reset
+        hk:ActivatePack(id, ww.PACK)
         assert.is_false(hk.State.settings.wowsims_stance_dance)
+        assert.is_true(H.ns.SetSpecSetting(id, "wowsims_stance_dance", nil)) -- Reset
+        assert.is_true(hk.State.settings.wowsims_stance_dance)
         assert.is_nil(hk.DB.profile.specs[id].packSettings["warrior-arms-wowsims"].wowsims_stance_dance)
     end)
 
@@ -216,7 +216,7 @@ describe("the settings store at the boot", function()
                         [100011] = {
                             settings = {
                                 wowsims_recklessness = true, -- chosen (default off)
-                                wowsims_stance_dance = false, -- seeded
+                                wowsims_stance_dance = true, -- seeded (the default since a4bb3482df)
                                 healthstone_health = 30, -- seeded (common)
                                 healing_potion_health = 40, -- chosen (common)
                             },
@@ -231,7 +231,7 @@ describe("the settings store at the boot", function()
         assert.are.same({ ["warrior-arms-wowsims"] = { wowsims_recklessness = true } }, sp.packSettings)
         assert.are.equal(2, sp.settingsStore)
         local s = H.Hekili.State.settings
-        assert.are.same({ true, false, 30, 40 }, {
+        assert.are.same({ true, true, 30, 40 }, {
             s.wowsims_recklessness,
             s.wowsims_stance_dance,
             s.healthstone_health,
@@ -239,16 +239,26 @@ describe("the settings store at the boot", function()
         })
     end)
 
+    it("keeps an old profile's saved Stance Dance false as chosen under the new default true", function()
+        local saved = {
+            profiles = { Default = { specs = { [100011] = { settings = { wowsims_stance_dance = false } } } } },
+        }
+        local H, id = boot(saved)
+        local sp = H.Hekili.DB.profile.specs[id]
+        assert.is_false(sp.packSettings["warrior-arms-wowsims"].wowsims_stance_dance)
+        assert.is_false(H.Hekili.State.settings.wowsims_stance_dance)
+    end)
+
     it("follows a profile switch", function()
         local H, id = boot()
         local hk = H.Hekili
-        H.ns.SetSpecSetting(id, "wowsims_stance_dance", true)
+        H.ns.SetSpecSetting(id, "wowsims_stance_dance", false)
         hk.DB:SetProfile("Other")
         H.RunTimers(H.ctl.now + 10)
-        assert.is_false(hk.State.settings.wowsims_stance_dance)
+        assert.is_true(hk.State.settings.wowsims_stance_dance)
         hk.DB:SetProfile("Default")
         H.RunTimers(H.ctl.now + 20)
-        assert.is_true(hk.State.settings.wowsims_stance_dance)
+        assert.is_false(hk.State.settings.wowsims_stance_dance)
     end)
 end)
 
@@ -436,10 +446,11 @@ describe("a choice setting", function()
     end)
 end)
 
--- (owner 2026-11-29) Warrior's defensive thresholds show only where a priority reads them (Protection's lines), common
--- there: Shield Wall, Stoneform and Shatter Curse (baseline, racials) and Last Stand (a Protection talent)
+-- (owner 2026-11-29) Warrior's defensive thresholds show only where a priority reads them, common there: Shield Wall
+-- (baseline) and Last Stand (a Protection talent) on Protection; Stoneform and Shatter Curse (racials) on every spec
+-- (x4-racials: every pack's line)
 describe("the Warrior's health thresholds", function()
-    it("are common, on Protection only (the only priority that reads them)", function()
+    it("are common, where a priority reads them", function()
         local H = headless.new({ character = ww.character(), pack = ww.PACK })
         assert.are.same({}, H.loadErrors)
         local out = {}
@@ -456,12 +467,12 @@ describe("the Warrior's health thresholds", function()
         end
         assert.are.same({
             "arms shield_wall_health none",
-            "arms stoneform_health none",
-            "arms shatter_curse_health none",
+            "arms stoneform_health common", -- x4-racials: every Warrior pack's racial lines read them
+            "arms shatter_curse_health common",
             "arms last_stand_health none",
             "fury shield_wall_health none",
-            "fury stoneform_health none",
-            "fury shatter_curse_health none",
+            "fury stoneform_health common",
+            "fury shatter_curse_health common",
             "fury last_stand_health none",
             "protection shield_wall_health common",
             "protection stoneform_health common",
@@ -488,6 +499,41 @@ describe("/hekili set spec", function()
         end
         return H, H.Hekili.State.settings
     end
+
+    -- (SET-G final review m1) a choice's entry may name a spell by token; the chat line shows the client's plain name
+    it("prints a choice's entry as plain text, never its {spell:id} token", function()
+        local H = boot()
+        local spec = H.Hekili.Class.specs[H.Hekili.State.spec.id]
+        spec:RegisterSetting("probe_pick", "a", {
+            type = "select",
+            name = "Pick",
+            values = { a = "None", b = "{spell:6343}" },
+            sorting = { "a", "b" },
+        })
+        H.Hekili:SpecializationChanged()
+        H.said = {}
+        H.Hekili:CmdLine("set spec probe_pick b")
+        local out = table.concat(H.said, "\n")
+        assert.is_truthy(out:find("probe_pick", 1, true))
+        assert.is_nil(out:find("{spell:", 1, true), out)
+        assert.is_truthy(out:find(H.Hekili:ResolveTokens("{spell:6343}", "plain"), 1, true), out)
+    end)
+
+    -- (SET-G final review m2) the old page resolves a token of any kind, not only a numeric argument
+    it("shows a non-numeric token as its plain text on the old options page", function()
+        local H = boot()
+        H.Hekili:RegisterToken("tag", function(arg)
+            return "<" .. arg .. ">"
+        end)
+        local spec = H.Hekili.Class.specs[H.Hekili.State.spec.id]
+        spec:RegisterSetting("probe_tag", true, { type = "toggle", name = "Use {tag:abc}", desc = "Keeps {tag:xyz}" })
+        H.Hekili:SpecializationChanged()
+        H.Hekili:EmbedSpecOptions()
+        H.Hekili:EmbedPackOptions()
+        local key = H.Hekili.State.spec.key
+        local o = H.Hekili.Options.args.packs.plugins.specializations[key].args.core.plugins.settings.probe_tag
+        assert.are.same({ "Use <abc>", "Keeps <xyz>" }, { o.name, o.desc })
+    end)
 
     it("toggles the value in force: an unset setting whose default is on goes off", function()
         local H, s = boot()
@@ -544,7 +590,7 @@ describe("/hekili set spec", function()
 end)
 
 -- (1.0.0 settings, lane A) The registry fields beside AceConfig's (owner-approved, L2071): `advanced`, `defaults`,
--- `unit`, `showIf`, and `section` as the card. Taken out of the AceConfig option, kept on the entry, checked at load.
+-- `unit`, and `section` as the card. Taken out of the AceConfig option, kept on the entry, checked at load.
 describe("a setting's registry fields", function()
     local function spec()
         local H = headless.new({ character = ww.character(), pack = ww.PACK })
@@ -564,7 +610,6 @@ describe("a setting's registry fields", function()
             unit = "seconds",
             item = 5509,
             defaults = { ["warrior-arms-wowsims"] = 20, Other = 30 },
-            showIf = { key = "base", value = true },
             section = { name = "Card", desc = "Text." },
         }
         s:RegisterSetting("depth", 10, o)
@@ -576,7 +621,6 @@ describe("a setting's registry fields", function()
             "seconds",
             5509,
             { ["warrior-arms-wowsims"] = 20, Other = 30 },
-            { key = "base", value = true },
         }, {
             e.name,
             e.default,
@@ -584,10 +628,9 @@ describe("a setting's registry fields", function()
             e.unit,
             e.item,
             e.defaults,
-            e.showIf,
         })
         assert.are.equal("Card", e.section.name)
-        for _, k in ipairs({ "advanced", "unit", "item", "defaults", "showIf", "section" }) do
+        for _, k in ipairs({ "advanced", "unit", "item", "defaults", "section" }) do
             assert.is_nil(o[k], k)
         end
         -- the selected priority supplies the default
@@ -605,7 +648,10 @@ describe("a setting's registry fields", function()
         end
         refused("t1", { a = 1 }, { type = "toggle", name = "T" }, "the default is a table")
         refused("t2", false, { type = "toggle", name = "T", advanced = "yes" }, "advanced is not a boolean")
-        refused("t3", 1, { type = "range", name = "T", unit = "" }, "unit is not a non-empty string")
+        refused("t3", 1, { type = "range", name = "T", unit = "" }, 'unit "" is not a unit kind')
+        -- (owner 11-30) a kind, never a translated word: the page says it in the player's language
+        refused("t3u", 1, { type = "range", name = "T", unit = "Sekunden" }, 'unit "Sekunden" is not a unit kind')
+        refused("t3d", false, { type = "toggle", name = "T", disabled = true }, "`disabled` is not honoured")
         refused("t3b", 1, { type = "range", name = "T", item = "5509" }, "item is not an item id")
         refused("t3s", 1, { type = "range", name = "T", spell = 53 }, "spell is not an ability key")
         refused("t3c", 1, { type = "range", name = "T", spells = { a = "x" } }, "spells is not a choice's table")
@@ -624,13 +670,5 @@ describe("a setting's registry fields", function()
         refused("t4", 1, { type = "range", name = "T", defaults = 5 }, "defaults is not a table")
         refused("t5", 1, { type = "range", name = "T", defaults = { [1] = 2 } }, "a defaults key is not a priority id")
         refused("t6", 1, { type = "range", name = "T", defaults = { P = true } }, "defaults[P] is not a number")
-        refused("t7", 1, { type = "range", name = "T", showIf = { key = "later" } }, "showIf names no setting")
-        refused("t8", 1, { type = "range", name = "T", showIf = { key = "base", value = 1 } }, "showIf.value is not")
-        refused(
-            "t9",
-            1,
-            { type = "range", name = "T", showIf = { key = "base", value = true, talent = 1 } },
-            "showIf.talent"
-        )
     end)
 end)

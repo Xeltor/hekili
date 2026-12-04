@@ -10,7 +10,7 @@ local WORLDS = {
     { "Forever.helpers.mage_world", "Arcane" },
     { "Forever.helpers.hunter_world", "Survival" },
     { "Forever.helpers.paladin_world", "Retribution" },
-    { "Forever.helpers.priest_world", "Smite" },
+    { "Forever.helpers.priest_world", "Shadow" },
     { "Forever.helpers.shaman_world", "Enhancement" },
     { "Forever.helpers.warlock_world", "Affliction" },
     { "Forever.helpers.druid_loop_world", "Feral" },
@@ -232,9 +232,9 @@ local KNOWN_MISSING = {
             { "scorch", "fire" }
         )
     ),
-    -- seal_up: a RegisterStateExpr of the core's. Judgement is `ladder = false` (the belief never runs it).
+    -- seal_up is a simulation expression used by the Paladin's Judgement.
     ["paladin_world Retribution"] = with({ "judgement.usable reads seal_up" }),
-    ["priest_world Smite"] = with(
+    ["priest_world Shadow"] = with(
         locked(
             { "devouring_plague", "shadow" },
             { "holy_fire", "holy" },
@@ -244,6 +244,7 @@ local KNOWN_MISSING = {
             { "penance", "holy" },
             { "shadow_word_death", "shadow" },
             { "shadow_word_pain", "shadow" },
+            { "silence", "shadow" },
             { "smite", "holy" },
             { "starshards", "arcane" },
             { "vampiric_embrace", "shadow" }

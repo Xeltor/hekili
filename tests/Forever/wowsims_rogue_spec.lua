@@ -87,14 +87,31 @@ local MUTILATE_HANDS = { procs = { ["1241584:14"] = true, ["1241584:15"] = true 
 local PACKS = {
     { "Assassination (wowsims.com)", "rogue_assassination", W.Assassination, 0.99, 5.2, MUTILATE_HANDS },
     { "Combat (wowsims.com)", "rogue_combat", W.Combat, 0.98, 3.0 },
-    { "Subtlety (wowsims.com)", "rogue_subtlety", W.Subtlety, 0.99, 3.6 },
+    { "Subtlety (wowsims.com)", "rogue_subtlety", W.Subtlety, 0.99, 3.6, { notTargeted = true } },
 }
 
 describe("the Rogue wowsims.com packs #slow #wowsims", function()
     for _, p in ipairs(PACKS) do
         local pack, spec, base, FLOOR, LIVE60, knobs, LIVE40 = p[1], p[2], p[3], p[4], p[5], p[6], p[7]
         it(pack .. " follows wowsims's casts", function()
-            ws.gate(pack, W.sustained(content(spec, base, pack, 60)), spec, FLOOR, knobs)
+            local replay = W.sustained(content(spec, base, pack, 60))
+            if base == W.Subtlety then
+                -- The pinned setup wields two daggers and attacks from behind. Unlike the leveling world,
+                -- the replay needs those conditions to reproduce the log's Ghostly Strike into Ambush.
+                local character, beforeLogin = replay.character, replay.beforeLogin
+                replay.character = function()
+                    local c = character()
+                    c.items[16] = { 12590, "Main Hand", "INVTYPE_WEAPON", 2, 15 }
+                    c.items[17] = { 18392, "Off Hand", "INVTYPE_WEAPON", 2, 15 }
+                    return c
+                end
+                replay.beforeLogin = function(core, H)
+                    beforeLogin(core, H)
+                    H.ctl.exists.targettarget = true
+                    H.ctl.threat.target = 0
+                end
+            end
+            ws.gate(pack, replay, spec, FLOOR, knobs)
         end)
         for _, level in ipairs({ 10, 40, 60 }) do
             it(pack .. " stays live at level " .. level, function()

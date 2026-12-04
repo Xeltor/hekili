@@ -113,8 +113,9 @@ return function(recipe)
             addGuard(key, "feral_attack_in_range")
         end
         addGuard("maul", "feral_maul_allowed")
-        -- Let the field pack and early-learn paths decide between Swipe and Maul.
-        addGuard("swipe_bear", "!feral_bear_fight|settings.bleed_immune")
+        -- Field Swipe requires confirmed melee combat, even if the selected enemy's combat flag is unreadable.
+        -- The field pack and early-learn lines already handle their own Swipe and Maul choices.
+        addGuard("swipe_bear", "!feral_bear_field|settings.bleed_immune&action.lacerate.known&feral_bear_contact")
         addGuard(
             "primal_bite",
             "(action.berserk.known&buff.berserk.up&feral_bear_contact&feral_spell_range)|feral_attack_in_range"

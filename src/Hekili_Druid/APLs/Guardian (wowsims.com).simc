@@ -135,7 +135,7 @@ actions+=/lacerate,other_target=1,if=!settings.bleed_immune&feral_spread_target
 actions+=/faerie_fire,other_target=1,if=feral_spread_target
 actions+=/swipe_bear,if=feral_swipe_pack|feral_bear_contact&((!action.lacerate.known|action.lacerate.disabled)&(!action.primal_bite.known|action.primal_bite.disabled)&(!action.maul.known|action.maul.disabled|buff.maul.up&rage.lo>=action.swipe_bear.cost+action.maul.cost))
 actions+=/lacerate,focus=2,if=(action.lacerate.known&!settings.bleed_immune)&(feral_attack_in_range)&((toggle.movement&target.outside5|target.within5)|feral_group_enemy&feral_spell_range)
-actions+=/swipe_bear,if=(!action.lacerate.known|(settings.bleed_immune&rage.lo>=settings.bleed_immune_swipe_rage))&(!feral_bear_fight|settings.bleed_immune)&(toggle.movement&target.outside5|target.within5)
+actions+=/swipe_bear,if=(!action.lacerate.known|(settings.bleed_immune&rage.lo>=settings.bleed_immune_swipe_rage))&(!feral_bear_field|settings.bleed_immune&action.lacerate.known&feral_bear_contact)&(toggle.movement&target.outside5|target.within5)
 actions+=/maul,use_off_gcd=1,focus=2,if=(!action.primal_bite.known|(action.primal_bite.known&cooldown.primal_bite.remains>1.5)|(action.primal_bite.known&(rage.lo-action.maul.cost)>=action.primal_bite.cost))&((feral_attack_in_range))&(feral_maul_allowed)&((toggle.movement&target.outside5|target.within5)|feral_group_enemy&feral_spell_range)
 actions+=/maul,use_off_gcd=1,focus=2,if=action.primal_bite.disabled&feral_attack_in_range&feral_maul_allowed
 actions+=/auto_attack,use_off_gcd=1,if=buff.form.down&(feral_pull|feral_tank_opener)

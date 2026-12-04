@@ -31,13 +31,15 @@ describe("Wand Shoot recommendations", function()
                 -- Shadow's built-in priority has no wand line. Exercise a player's custom Shoot priority.
                 local hk = H.Hekili
                 local spec = hk.State.spec.id
+                assert.are.equal("shadow", hk.State.spec.key)
                 hk.DB.profile.packs["Test Wand"] = {
                     spec = spec,
                     builtIn = false,
-                    lists = { default = { { enabled = true, action = "shoot" } } },
+                    lists = { default = { { enabled = true, action = "shoot", use_off_gcd = 1 } } },
                 }
-                hk.DB.profile.specs[spec].package = "Test Wand"
-                hk.Scripts:LoadScripts()
+                hk:SwitchPriority(hk.DB.profile.specs[spec], "Test Wand", true)
+                hk:LoadScripts()
+                hk:ReviewPacks()
             end
             local ctl = H.ctl
             ctl.distance.target, ctl.level.target, ctl.classification = 15, 10, "normal"

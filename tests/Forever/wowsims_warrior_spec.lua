@@ -72,7 +72,7 @@ local ARMS_CHAR = setmetatable({
     end,
 }, { __index = ww.Raid })
 
--- The pinned Fury replays use the simulator's sustained priority on both weapon setups.
+-- Select the sustained priority for the simulator baselines.
 local function raidContext(base)
     return setmetatable({
         character = function()
@@ -107,7 +107,7 @@ local FURY2H_REPLAY = { hidden = hideQueue({ [1282733] = true }), procs = {} }
 -- new pack (RP-WAR, R6 first measurement): 0.935 (87 of 93); top misses whirlwind -> reckless_swings 2, whirlwind ->
 -- sunder_armor 2, bloodthirst -> overpower 1
 local FURY2H_FLOOR = 0.93
--- The pack's own worst idle per bracket (R7, R22a, R41 as Fury's; first measurement, traced seed 1): L10 10.4 (23.4-33.8
+-- The sustained priority's worst idle per bracket (R7, R22a, R41 as Fury's; traced seed 1): L10 10.4 (23.4-33.8
 -- s: Rend up and waiting to drop, rage 14-50 to the off-GCD Heroic Strike: nothing useful to cast, Fury's L10 class);
 -- L40 8.8 (107.4-116.2 s: rage 9.7-10.1 under Sunder Armor's cost, rage-starved); L60 8.4 (81.2-89.6 s: rage 5-23 under
 -- Whirlwind's 25 and Bloodthirst's 30, pooling as wowsims does; its own log's longest on-GCD gap is 5.96 s)
@@ -324,14 +324,26 @@ describe("the Warrior wowsims.com packs #slow #wowsims", function()
         )
     end)
     for _, level in ipairs({ 10, 40, 60 }) do
-        it("Fury 2H (wowsims.com) stays live at level " .. level, function()
-            ws.live(
-                "Fury 2H (wowsims.com)",
-                content("warrior_fury_2h", ww.Fury2H, "Fury 2H (wowsims.com)", level, FURY_LIVE_KIT),
-                FURY2H_LIVE[level]
-            )
+        it("Fury 2H (wowsims.com) stays live in sustained combat at level " .. level, function()
+            ws.live("Fury 2H (wowsims.com)", raidContext(fury.content(level, true)), FURY2H_LIVE[level])
         end)
     end
+    it("Fury 2H (wowsims.com) uses Rend on durable outdoor targets with unknown time to die", function()
+        local fixture = require("Forever.helpers.protection_leveling")
+        for _, classification in ipairs({ "normal", "elite" }) do
+            local H = fixture.warrior(24, 21, {
+                pack = "Fury 2H (wowsims.com)",
+                form = 1,
+                classification = classification,
+                noShield = true,
+            })
+            H.Hekili:FireToggle("defensives", "off")
+            H.Hekili.GetTTD = function()
+                return 3600
+            end
+            assert.are.equal(classification == "elite", fixture.read(H) == "rend", classification)
+        end
+    end)
     -- Central fix 18 (in game, level 30 beta: no Mortal Strike or Bloodthirst before 40): the leveling Sunder line
     -- fired at 5 stacks. Below 40, with ours driving on the secret client (target auras raise in combat), the first
     -- icon is never Sunder while the target's true 5 stacks have more than 15 s left (past any wait the queue shows)

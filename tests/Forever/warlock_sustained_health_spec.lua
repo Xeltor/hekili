@@ -8,6 +8,7 @@ describe("Forever Warlock sustained health spending", function()
             group = 10,
             boss = true,
             mana = 10,
+            maxMana = 5323, -- The pinned SM Ruin pool has room for the rune's full restore.
             moving = moving,
             items = rune and { [12662] = 1 },
         })

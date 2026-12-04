@@ -3967,7 +3967,7 @@ local roar = {
     type = "toggle",
     name = L["Maintain {spell:99}"],
     spell = "demoralizing_roar",
-    desc = L["Refresh Demoralizing Roar when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."],
+    desc = L["Refresh {spell:99} when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."],
     width = "full",
 }
 spec:RegisterSetting("maintain_demoralizing_roar", false, roar, "guardian")

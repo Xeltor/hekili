@@ -398,6 +398,7 @@ function M.load(classToken, race)
         TargetMemoryKey = noop,
         TargetMemoryPlate = noop,
         TargetInPlayerCombat = noop,
+        InterruptUnitFacts = noop, -- no target or cast in the synthetic client
         TargetPullInFlight = noop,
         UnitHasObservedDebuff = noop,
         IsInInstance = function()

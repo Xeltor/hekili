@@ -105,6 +105,10 @@ return require("tools.wowsims.warrior_dps")({
         "Stoneform, Shatter Curse and Healthstone wait for low health. They show only while Hekili can read your health in combat; when it cannot, use them by hand.",
     },
     executePhase = "execute_phase",
+    rageCostVariables = {
+        ["Overpower: Can Cast"] = { spell = 11585, base = 5 },
+        ["Rend: Can Cast"] = { spell = 11574, base = 10 },
+    },
     -- the user's ruling (2026-10-21): Berserker Rage only "if talented for the rage gain", precombat and in combat
     requires = { berserker_rage = "improved_berserker_rage" },
     map = { [12723] = "sweeping_strikes" }, -- Sweeping Strikes's effect id (wowdb); the kit's ability is 12292
@@ -214,7 +218,7 @@ return require("tools.wowsims.warrior_dps")({
             translated = true,
             line = "berserker_rage,if="
                 .. melee
-                .. "&buff.gore_drinker.down&(talent.gore_drinker.enabled|talent.improved_berserker_rage.enabled&rage.lo<25)",
+                .. "&buff.gore_drinker.down&(talent.gore_drinker.enabled|talent.improved_berserker_rage.enabled&rage.lo<fury_whirlwind_cost)",
         },
         {
             before = "whirlwind",

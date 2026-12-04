@@ -25,7 +25,7 @@ L["Hekili assumes you are always behind the target. Below 2 ranks of {spell:1696
 L["Bleed-Immune Target"] = "Bersaglio immune ai sanguinamenti"
 L["Hekili treats your target as immune to bleeds: no {spell:1079}, {spell:1822} or {spell:1328617}, and {spell:1328618} or {spell:779} instead. The game does not tell Hekili; turn it on for such a target, or in a macro: /hek set spec bleed_immune on."] = "Hekili considera il tuo bersaglio immune ai sanguinamenti: niente {spell:1079}, {spell:1822} o {spell:1328617}, ma {spell:1328618} o {spell:779} al loro posto. Il gioco non lo comunica a Hekili; attivalo per un bersaglio simile, o in una macro: /hek set spec bleed_immune on."
 L["Maintain {spell:99}"] = "Mantieni {spell:99}"
-L["Refresh Demoralizing Roar when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = "Rinnova Ruggito Demoralizzante quando scade sul bersaglio. Se «Difese» è attivo, usalo anche sui gruppi già in combattimento e sui singoli nemici delle spedizioni che stai tankando."
+L["Refresh {spell:99} when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = "Rinnova {spell:99} quando scade sul bersaglio. Se «Difese» è attivo, usalo anche sui gruppi già in combattimento e sui singoli nemici delle spedizioni che stai tankando."
 L["{spell:5487} (Guardian)"] = "{spell:5487} (Guardiano Ferino)"
 L["These settings come from the Guardian priority. They apply only while you are in {spell:5487}."] = "Queste impostazioni vengono dalla priorità Guardiano Ferino. Valgono solo mentre sei in {spell:5487}."
 L["{spell:1328618} Energy"] = "Energia di {spell:1328618}"

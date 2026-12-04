@@ -250,13 +250,16 @@ local MATRIX = {
         "pass",
         "0.583 0.367",
     },
+    -- The recorded Rip is still pending at the first publish. With five points unchanged, the forecast reads
+    -- the previous (expired) Rip, blocking Bite while Rip itself awaits an application result. The subsequent
+    -- hold expires without a miss verdict, so the recorded bleed and the eventual return to Rip keep their times.
     {
         "5 Rip DODGE no row, cdmOff",
         { act = "DODGE", bleed = "rip", cdmOff = true, span = 13, viewer = "proven" },
         "",
         "-",
         0,
-        "+0.150 slot 1 shows ferocious_bite while rip is down",
+        "+0.150 the first publish past the window shows shred, not rip",
         "12.117 7.633", -- a4bb3482df: Bite to Rip remains 4 with Blood Frenzy (was 3; RP-DRU dc388431f)
     },
     {
@@ -265,7 +268,7 @@ local MATRIX = {
         "",
         "-",
         0,
-        "+0.150 slot 1 shows ferocious_bite while rip is down",
+        "+0.150 the first publish past the window shows shred, not rip",
         "12.117 7.633", -- a4bb3482df: Bite to Rip remains 4 with Blood Frenzy (was 3; RP-DRU dc388431f)
     },
     {

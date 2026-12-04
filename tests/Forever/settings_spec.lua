@@ -135,7 +135,7 @@ describe("Engine.Configure (headless Arms boot)", function()
                 H.ctl.classID = c.classID
             end,
         })
-        assert.is_false(H.Hekili.State.settings.wowsims_stance_dance)
+        assert.is_true(H.Hekili.State.settings.wowsims_stance_dance)
         assert.is_nil(rawget(H.Hekili.DB.profile.specs[100011].settings, "wowsims_stance_dance"))
         assertRecommendations(H)
     end)

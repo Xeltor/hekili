@@ -68,6 +68,9 @@ local interrupt = "("
     .. "&debuff.casting.up&debuff.casting.v2=0&pve_priority_interrupt)|warrior_pvp_interrupt"
 local spearBonus = "(target.creature_type='giant'|target.creature_type='dragonkin')"
 local preserveShield = "(!(warrior_field|warrior_pvp_target)|combat=0|!arms_shield_stance)"
+local battleWeave = "settings.wowsims_stance_dance&!execute_phase"
+    .. "&(!action.berserker_stance.known|buff.berserker_stance.up)"
+    .. "&(!action.battle_stance.known|cooldown.battle_stance.remains<=0)"
 
 return require("tools.wowsims.warrior_dps")({
     class = "WARRIOR",
@@ -123,7 +126,17 @@ return require("tools.wowsims.warrior_dps")({
     -- Rule 15: Thunder Clap, a setting off in game and on in the harness (the user's ruling, 2026-10-21); its only
     -- line is the leveling line below (the slow missing: a need, R41). Fury uses Thunder Clap for pack damage.
     maintenance = { thunder_clap = "maintain_thunder_clap" },
+    condition = {
+        -- Start the same weave windows as wowsims, but check trained costs and the Rage the swap keeps.
+        battle_stance_overpower = battleWeave
+            .. "&action.overpower.known&buff.overpower_ready.up&buff.overpower_ready.remains>gcd.remains"
+            .. "&(!action.overpower.known|(stance_rage_kept>=action.overpower.cost&cooldown.overpower.remains<=0))",
+        battle_stance_rend = battleWeave
+            .. "&action.rend.known&(!action.rend.known|(stance_rage_kept>=action.rend.cost&debuff.rend.remains<=action.rend.gcd))",
+    },
     guard = {
+        -- Field pulls use the health and attack checks in warrior_reckless_safe below.
+        reckless_swings = "!warrior_field&warrior_attack_target",
         -- Bloodrage uses a health threshold only when the client supplies a readable value in combat.
         bloodrage = "arms_bloodrage_safe",
         sunder_armor = "!warrior_pvp_target&!" .. shortPull,

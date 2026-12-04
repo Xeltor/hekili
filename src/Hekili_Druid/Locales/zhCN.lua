@@ -25,7 +25,7 @@ L["Hekili assumes you are always behind the target. Below 2 ranks of {spell:1696
 L["Bleed-Immune Target"] = "免疫流血的目标"
 L["Hekili treats your target as immune to bleeds: no {spell:1079}, {spell:1822} or {spell:1328617}, and {spell:1328618} or {spell:779} instead. The game does not tell Hekili; turn it on for such a target, or in a macro: /hek set spec bleed_immune on."] = "将你的目标视为免疫流血：不使用{spell:1079}、{spell:1822}或{spell:1328617}，改用{spell:1328618}或{spell:779}。游戏不会告知Hekili，遇到此类目标时请手动开启，或在宏中使用：/hek set spec bleed_immune on。"
 L["Maintain {spell:99}"] = "保持{spell:99}"
-L["Refresh Demoralizing Roar when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = "目标身上的挫志咆哮消失后重新施放。启用“防御”时，也会对已进入战斗的敌群以及你在地下城中单独抗住的敌人使用。"
+L["Refresh {spell:99} when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = "目标身上的{spell:99}消失后重新施放。启用“防御”时，也会对已进入战斗的敌群以及你在地下城中单独抗住的敌人使用。"
 L["{spell:5487} (Guardian)"] = "{spell:5487}（守护）"
 L["These settings come from the Guardian priority. They apply only while you are in {spell:5487}."] = "这些设置来自守护优先级，仅在{spell:5487}下生效。"
 L["{spell:1328618} Energy"] = "{spell:1328618}能量"

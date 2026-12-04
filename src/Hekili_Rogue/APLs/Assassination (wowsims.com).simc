@@ -52,8 +52,8 @@ actions+=/instant_poison,use_off_gcd=1,label=Main Hand,if=rogue_can_poison&main_
 actions+=/deadly_poison,use_off_gcd=1,label=Main Hand,if=rogue_can_poison&main_hand.size>0&buff.main_hand_enchant.down&rogue_poison_main=2
 actions+=/deadly_poison,use_off_gcd=1,label=Off Hand,if=rogue_can_poison&off_hand.size>0&buff.off_hand_enchant.down&rogue_poison_off=2
 actions+=/instant_poison,use_off_gcd=1,label=Off Hand,if=rogue_can_poison&off_hand.size>0&buff.off_hand_enchant.down&(rogue_poison_off=1|rogue_poison_off=2&settings.off_hand_poison='auto')
-actions+=/stoneform,if=health.known&health.pct<=settings.stoneform_health
-actions+=/shatter_curse,if=health.known&health.pct<=settings.shatter_curse_health
+actions+=/stoneform,if=health.known&health.pct<=settings.stoneform_health&rogue_alive&!stealthed.all&!rogue_incapacitated
+actions+=/shatter_curse,if=health.known&health.pct<=settings.shatter_curse_health&rogue_alive&!stealthed.all&!rogue_incapacitated
 actions+=/healthstone,use_off_gcd=1,if=health.known&health.pct<=settings.healthstone_health
 actions+=/healing_potion,use_off_gcd=1,if=health.known&health.pct<=settings.healing_potion_health
 actions+=/call_action_list,name=maintain_expose,if=(settings.use_expose_armor&action.expose_armor.known&!action.expose_armor.disabled)&rogue_sustained&!rogue_hold_opening_stealth

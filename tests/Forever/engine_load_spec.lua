@@ -124,6 +124,14 @@ describe("Forever content through the real Engine/Schema/Spec.lua", function()
                     local previous = state.this_action
                     for _, a in ipairs(abilities(env)) do
                         state.this_action = a.key
+                        local previousAction = rawget(state.action, a.key)
+                        local range = rawget(a, "priorityInterruptRange")
+                        if range then
+                            -- The real state.action lookup exposes the registered ability's metadata.
+                            state.action[a.key] = setmetatable({ priorityInterruptRange = range }, {
+                                __index = state.action[a.key],
+                            })
+                        end
                         local keys = {}
                         for k in pairs(a.funcs) do
                             keys[#keys + 1] = k
@@ -144,6 +152,7 @@ describe("Forever content through the real Engine/Schema/Spec.lua", function()
                                 failed[#failed + 1] = a.key .. "." .. k .. ": " .. tostring(err)
                             end
                         end
+                        state.action[a.key] = previousAction
                     end
                     state.this_action = previous
                     table.sort(failed)

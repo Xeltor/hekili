@@ -110,7 +110,8 @@
 --    The recipe's `condition` ({ [action key] = SimC expression }) replaces the APL's condition of each cast line of
 --    that action, in every list (before `requires` and `guard`; also where the APL's folds false, L11; an error when no
 --    line casts it): an owner-approved
---    deviation from wowsims, with its reason in the recipe header.
+--    deviation from wowsims, with its reason in the recipe header. A generated strict sequence's name can replace
+--    its emitted start condition too (rule 14).
 -- 8. Constants: `true`/`false`; a number; a Go duration ("1.5s", "300ms", "2m", "1m30s") in seconds; "N%" as N when
 --    it is a direct operand (a variable followed) of a comparison with a percent read (M.PERCENT: `mana.pct`,
 --    which runs 0-100 where wowsims's runs 0-1), else N/100 as wowsims reads it (inside `math`, or
@@ -712,6 +713,7 @@ function M.context(set, r, log, player, encounter, tank)
         -- declaration unless the recipe names its own (a test's), on every path that builds a context (render, drift)
         variables = r.variables or (r.class and require("tools.wowsims.settings").variables(r.class)) or {},
         settingGuards = r.settingGuards or {}, -- rule 26: when a player's enabled toggle applies to their current kit
+        rageCostVariables = r.rageCostVariables or {}, -- named affordability variables read the spell's actual cost
         choices = r.choices or (r.class and require("tools.wowsims.settings").choices(r.class)) or {},
         prepullSkip = r.prepullSkip or {},
         exclusive = r.exclusive or {},
@@ -2542,6 +2544,14 @@ local function strictLine(c, members, cond)
         unsupported("strictSequence casts nothing")
     end
     local w = keys[1] .. "_" .. keys[#keys]
+    local start = c.condition[w]
+    if start ~= nil then
+        c.conditioned[w] = true
+        if start == false then
+            return nil, "the recipe's condition is false"
+        end
+        cond = start
+    end
     declare(c, w, #keys, "strictSequence")
     local out =
         { "strict_sequence,name=" .. w .. ",start_on_first=1,hold_off_gcd=1" .. (cond and (",if=" .. cond) or "") }
@@ -3671,6 +3681,43 @@ local function choice(c, rotation, ch)
     }
 end
 
+-- A named affordability variable can check the trained spell's price instead of a fixed base Rage cost.
+-- Validate the expected comparison before replacing it and preserve the source rotation table.
+local function rageCostVariable(c, name, rule)
+    local node = c.vars[name]
+    local conditions = node and node["and"] and node["and"].vals or {}
+    local spell = { spellId = { spellId = rule.spell } }
+    if not spellLookup(c, spell.spellId) then
+        error(("rageCostVariables: %s names unknown spell %s"):format(name, tostring(rule.spell)), 0)
+    end
+    local terms = { { spellIsKnown = spell } }
+    local found = 0
+    for _, term in ipairs(conditions) do
+        local cmp = term.cmp
+        local lhs, rhs = cmp and cmp.lhs, cmp and cmp.rhs
+        local source = lhs and lhs.currentRage and lhs.currentRage.sourceUnit
+        if
+            cmp
+            and cmp.op == "OpGe"
+            and lhs
+            and lhs.currentRage
+            and (not source or source.type == "Self")
+            and rhs
+            and rhs.const
+            and tonumber(rhs.const.val) == rule.base
+        then
+            found = found + 1
+            terms[#terms + 1] = { cmp = { op = cmp.op, lhs = lhs, rhs = { spellCurrentCost = spell } } }
+        else
+            terms[#terms + 1] = term
+        end
+    end
+    if found ~= 1 then
+        error(("rageCostVariables: %s needs exactly one Rage minimum of %d"):format(name, rule.base), 0)
+    end
+    return { ["and"] = { vals = terms } }
+end
+
 --- The SimC text of `rotation` (a wowsims APL table) under context `c`, the omitted entries
 --- ({ "<list> #<n>: <why>" }) and the settings an emitted line reads ({ { setting key, default, source } }: the APL's
 --- ON/OFF groups in its order, then the recipe's `settings` by key).
@@ -3689,6 +3736,9 @@ function M.translate(rotation, c)
     c.settingNot = {} -- rule 27: { [variable name] = the term its `not` reads as }
     for _, v in ipairs(rotation.valueVariables or {}) do
         c.vars[v.name] = v.value
+    end
+    for name, rule in pairs(c.rageCostVariables) do
+        c.vars[name] = rageCostVariable(c, name, rule)
     end
     local declared = {}
     for name, key in pairs(c.variables) do

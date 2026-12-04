@@ -25,7 +25,7 @@ L["Hekili assumes you are always behind the target. Below 2 ranks of {spell:1696
 L["Bleed-Immune Target"] = "Cible insensible aux saignements"
 L["Hekili treats your target as immune to bleeds: no {spell:1079}, {spell:1822} or {spell:1328617}, and {spell:1328618} or {spell:779} instead. The game does not tell Hekili; turn it on for such a target, or in a macro: /hek set spec bleed_immune on."] = "Hekili considère ta cible comme insensible aux saignements : ni {spell:1079}, ni {spell:1822}, ni {spell:1328617}, mais {spell:1328618} ou {spell:779} à la place. Le jeu ne l'indique pas à Hekili ; active-le pour une telle cible, ou dans une macro : /hek set spec bleed_immune on."
 L["Maintain {spell:99}"] = "Maintenir {spell:99}"
-L["Refresh Demoralizing Roar when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = "Renouvelez Rugissement démoralisant à son expiration sur la cible. Si « Défensifs » est activé, utilisez-le aussi sur les groupes déjà engagés et sur les ennemis isolés que vous tankez en donjon."
+L["Refresh {spell:99} when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = "Renouvelez {spell:99} à son expiration sur la cible. Si « Défensifs » est activé, utilisez-le aussi sur les groupes déjà engagés et sur les ennemis isolés que vous tankez en donjon."
 L["{spell:5487} (Guardian)"] = "{spell:5487} (Gardien)"
 L["These settings come from the Guardian priority. They apply only while you are in {spell:5487}."] = "Ces réglages viennent de la priorité Gardien. Ils s’appliquent seulement en {spell:5487}."
 L["{spell:1328618} Energy"] = "Énergie de {spell:1328618}"

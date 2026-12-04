@@ -103,6 +103,29 @@ describe("the wowsims APL translator", function()
         assert.are.same({}, omitted)
     end)
 
+    it("substitutes trained costs for named affordability thresholds, preserving other terms", function()
+        local minimum = cmp("OpGe", { currentRage = {} }, const("5"))
+        local rotation = {
+            valueVariables = { { name = "Strike affordable", value = AND(minimum, ready) } },
+            priorityList = { cast(300, { variableRef = { name = "Strike affordable" } }) },
+        }
+        local function translate(base)
+            return apl.translate(
+                rotation,
+                ctx({ rageCostVariables = { ["Strike affordable"] = { spell = 100, base = base } } })
+            )
+        end
+        local text = translate(5)
+        assert.is_truthy(text:find("action.strike.known", 1, true))
+        assert.is_truthy(text:find("rage.lo>=action.strike.cost", 1, true))
+        assert.is_truthy(text:find("cooldown.big_hit.ready", 1, true))
+        assert.is_falsy(text:find("rage.lo>=5", 1, true))
+        assert.are.equal("5", minimum.cmp.rhs.const.val)
+        assert.has_error(function()
+            translate(4)
+        end, "rageCostVariables: Strike affordable needs exactly one Rage minimum of 4")
+    end)
+
     it("puts the recipe's levelingFirst lines before the APL's own and its leveling lines after them", function()
         local text = apl.translate(
             { priorityList = { cast(100) } },
@@ -4742,6 +4765,28 @@ describe("the wowsims APL translator's sequence lines (recipe sequences = true)"
             )
         end
     )
+
+    it("rule 14: a recipe start condition applies only to its named strict sequence", function()
+        local rotation = {
+            priorityList = {
+                { action = { condition = up, strictSequence = { actions = { member(300), member(100) } } } },
+                { action = { condition = NOT(up), strictSequence = { actions = { member(300), member(400) } } } },
+            },
+        }
+        local text = apl.translate(rotation, on({ condition = { roar_strike = "rage.lo>=action.strike.cost" } }))
+        assert.are.equal(
+            lines({
+                "actions=strict_sequence,name=roar_strike,start_on_first=1,hold_off_gcd=1,if="
+                    .. "rage.lo>=action.strike.cost:roar,use_off_gcd=1:strike",
+                "actions+=/strict_sequence,name=roar_dot,start_on_first=1,hold_off_gcd=1,if="
+                    .. "(!action.dot.known|!buff.dot.up):roar,use_off_gcd=1:dot",
+            }),
+            text
+        )
+        assert.has_error(function()
+            apl.translate(rotation, on({ condition = { roar_unknown = "rage.lo>=40" } }))
+        end, "condition: no roar_unknown cast line")
+    end)
 
     -- (Priest Shadow's Starshards extra: the wowsims entry it stands for, #11, sits before the strict sequence, #13)
     it("rule 7: a recipe extra `before` a sequence's member goes before that sequence's line", function()

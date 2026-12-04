@@ -184,7 +184,7 @@ actions+=/create_healthstone,if=warlock_can_prepare&warlock_needs_healthstone&!a
 actions+=/demon_armor,if=warlock_can_prepare&buff.demon_armor.down
 actions+=/demon_skin,if=warlock_can_prepare&!action.demon_armor.known&buff.demon_skin.down&(!action.demon_armor.known|buff.demon_armor.down)
 actions+=/call_action_list,name=field,use_off_gcd=1,if=warlock_contextual|warlock_pvp_target
-actions+=/shatter_curse,if=health.known&health.pct<=settings.shatter_curse_health
+actions+=/shatter_curse,if=health.known&health.pct<=settings.shatter_curse_health&warlock_alive&!warlock_hard_controlled&buff.shatter_curse.down
 actions+=/use_items,use_off_gcd=1,if=warlock_sustained
 actions+=/demonic_rune,use_off_gcd=1,if=warlock_sustained&warlock_sustained_demonic_rune
 actions+=/major_mana_potion,use_off_gcd=1,if=warlock_sustained

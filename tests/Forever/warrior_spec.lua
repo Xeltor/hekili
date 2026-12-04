@@ -1057,6 +1057,14 @@ describe("Forever Warrior", function()
         assert.is_nil(w.resource[4].max) -- 100 by default; the Gnome's race pack adds Expansive Mind
     end)
 
+    it("uses Whirlwind's actual Rage cost for Fury after learning it and its base cost before", function()
+        local e = lw.env(w)
+        e.action = { whirlwind = { known = false } }
+        assert.are.equal(25, lw.run(w.exprs.fury_whirlwind_cost, e))
+        e.action.whirlwind = { known = true, cost = 22 }
+        assert.are.equal(22, lw.run(w.exprs.fury_whirlwind_cost, e))
+    end)
+
     it("gains Bloodrage's rage over time through an aura-gated regen entry", function()
         local models = w.resource[2]
         assert.are.equal(1, w.resource[1])

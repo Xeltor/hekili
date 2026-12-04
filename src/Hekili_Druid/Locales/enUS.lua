@@ -16,7 +16,7 @@ L["Hekili assumes you are always behind the target. Below 2 ranks of {spell:1696
 L["Bleed-Immune Target"] = true
 L["Hekili treats your target as immune to bleeds: no {spell:1079}, {spell:1822} or {spell:1328617}, and {spell:1328618} or {spell:779} instead. The game does not tell Hekili; turn it on for such a target, or in a macro: /hek set spec bleed_immune on."] = true
 L["Maintain {spell:99}"] = true
-L["Refresh Demoralizing Roar when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = true
+L["Refresh {spell:99} when it expires on your target. With Defensives enabled, also use it on groups already in combat and single dungeon enemies you are tanking."] = true
 L["{spell:5487} (Guardian)"] = true
 L["These settings come from the Guardian priority. They apply only while you are in {spell:5487}."] = true
 L["{spell:1328618} Energy"] = true

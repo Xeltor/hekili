@@ -7,6 +7,7 @@ gate are defined in the [glossary](#8-glossary) at the end.
 
 | Reference | What it holds |
 | --- | --- |
+| [Upstream merge](docs/dev/upstream-merge.md) | Sync the Forever fork, resolve overlaps and select the local checks |
 | [architecture.md](docs/dev/architecture.md) | The layers, the engine's interface, the content surface, the packs, localization |
 | [layout.md](docs/dev/layout.md) | Every folder, the checks in detail, each pack's gate lines, in-game checkpoints |
 | [wowsims-packs.md](docs/dev/wowsims-packs.md) | The rules for priority packs, the recipe, the translator, floors |

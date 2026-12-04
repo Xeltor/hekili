@@ -7,4 +7,4 @@
 - Follow [DEVELOPMENT.md](DEVELOPMENT.md) for the core and content boundary, client secret-value safety, pack generation, and validation. Exercise the relevant leveling and solo scenarios alongside upstream's max-level replay and regression checks.
 - Develop on the fork's `forever` branch and push only to `origin`. Pull from `upstream/forever` when an update is wanted. The linked WoW client reads the checked-out files.
 
-See [Leveling and PvE development](docs/dev/leveling-and-solo.md) for the design rules, sync workflow, and linked installation.
+For upstream updates, follow [Merge upstream into the Forever fork](docs/dev/upstream-merge.md). See [Leveling and PvE development](docs/dev/leveling-and-solo.md) for rotation design and the linked installation.

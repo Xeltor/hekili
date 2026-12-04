@@ -190,14 +190,7 @@ Between pulls, Hekili suggests Funnel at 55% pet health or below if you have at 
 
 ## Keeping current with upstream
 
-`origin` is the fork. `upstream` is [zmsl/hekili](https://github.com/zmsl/hekili). Work on the fork's `forever` branch. When you want upstream updates, pull them into that branch from a clean checkout.
-
-```sh
-git switch forever
-git pull --no-rebase upstream forever
-```
-
-If a pull touches a rotation we've extended, keep upstream's updated max-level damage priority and carry forward the leveling and PvE rules. Regenerate affected packs from their sources, then run the checks in the development guide. The game links point into the checkout, so finish the merge and checks before reloading in WoW.
+Follow [Merge upstream into the Forever fork](upstream-merge.md) to fetch updates, resolve rotation and fixture conflicts, select local checks, and verify the push to the fork.
 
 ## Testing in WoW Forever
 

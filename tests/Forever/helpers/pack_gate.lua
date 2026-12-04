@@ -1943,7 +1943,10 @@ M.ARM_FLOORS = {
         -- L1791 or oracle-identical; L2125 re-timed 0.31 -> 0.30)
         -- With positions, the pull opens with Charge at 0.6 s instead of a melee-range Intercept at 2.2 s.
         -- The new opener re-times the Rage and GCD windows: 17 flips in 14842 polls (0.344/min) across seeds 1–20.
-        ["Fury 2H L60"] = { flicker = 0.35, cause = { flicker = "positioned Charge opener + L1783 + L1791 + L2125" } },
+        ["Fury 2H L60"] = {
+            flicker = 0.35,
+            cause = { flicker = "positioned-charge@50f982aa2 + L1783 + L1791 + L2125" },
+        },
         -- Shipped only, traced (arms-trace-2, L1823). Balance held 194 / 187 / 165 against the bands arm's 189 / 174 /
         -- 174 and the ttd arm's 189 (seeds 1-20): re-timed fights after one viewer fact: seed 6 t7.6, without the
         -- viewer the belief drops a landed Insect Swarm on an avoid row and recasts it; all 5 extra polls are Wrath's

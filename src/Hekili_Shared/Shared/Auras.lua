@@ -10,23 +10,32 @@ local Client = Hekili.Client
 local C_LossOfControl = Client.C_LossOfControl
 local GetActiveLossOfControlData, GetActiveLossOfControlDataCount =
     C_LossOfControl.GetActiveLossOfControlData, C_LossOfControl.GetActiveLossOfControlDataCount
+local issecretvalue = Client.issecretvalue
 local PlayerDebuffByDispel = Client.PlayerDebuffByDispel
 
 local shared = Hekili:NewShared()
 
 -- Per school, whether an interrupt has it locked out at the query time (C10): `locked_out_fire` and so on, from
--- C_LossOfControl (plain); a lockout's `lockoutSchool` is the mask of the schools it locks (0: no school).
+-- readable C_LossOfControl rows. `lockoutSchool` is a mask (0: no school), and can be protected in combat.
 local SCHOOLS = Hekili.SCHOOL
-local floor = math.floor
+local floor, type = math.floor, type
+local function plainNumber(value)
+    if not issecretvalue(value) and type(value) == "number" then
+        return value
+    end
+end
+
 for school, mask in pairs(SCHOOLS) do
     -- shortcut: allocates a table per active lockout per read (C_LossOfControl.GetActiveLossOfControlData); upgrade before a caster APL reads locked_out_* in combat
     shared:RegisterStateExpr("locked_out_" .. school, function()
-        for i = 1, GetActiveLossOfControlDataCount() do
+        for i = 1, plainNumber(GetActiveLossOfControlDataCount()) or 0 do
             local event = GetActiveLossOfControlData(i)
-            local locks, start, duration =
-                event and event.lockoutSchool, event and event.startTime, event and event.duration
-            if locks and start and duration and floor(locks / mask) % 2 == 1 and start + duration > query_time then
-                return true
+            if not issecretvalue(event) and type(event) == "table" then
+                local locks, start, duration =
+                    plainNumber(event.lockoutSchool), plainNumber(event.startTime), plainNumber(event.duration)
+                if locks and start and duration and floor(locks / mask) % 2 == 1 and start + duration > query_time then
+                    return true
+                end
             end
         end
         return false

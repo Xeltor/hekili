@@ -45,6 +45,13 @@
 - Rogue stun suggestions use configurable spacing between your own attempts (30 seconds by default). Temporary stun immunity is retried after a bounded delay; this does not track other players' diminishing returns.
 
 ### Fixed
+- Mages with target swaps enabled can use Rank 1 Polymorph to control a second eligible attacker while questing solo.
+- After following the Mage's target-swap arrow, Rank 1 Polymorph stays queued while a cast on the original enemy finishes.
+- Arcane Mages can open the next outdoor pull with Arcane Missiles when Missile Barrage is still active.
+- Arcane waits for a Fireball or Frostbolt already on its way when the hit is likely to finish the target.
+- Mage priorities can switch damage schools after a matching immunity result.
+- Mage, Priest and Warlock recommendations show the wand icon for Shoot.
+- Spell recommendations keep updating when the game hides the school or timing of a spell lockout.
 - Druids, Rogues and Warriors with the debuff on the Cooldown Manager: when you re-cast a debuff just before it ran out and the new cast missed with no miss, dodge or parry shown for it, Hekili kept the cost as spent because the old debuff was still lit. The old debuff going out and staying out now counts as the miss, and part of the cost comes back as for any other miss.
 - Druids, Rogues and Warriors with the debuff on the Cooldown Manager: when a spell's debuff lit there and went out again (or the Cooldown Manager was hidden) before a miss, dodge or parry counted as that spell's came in, Hekili gave back part of the spell's cost as if it had missed. The light now counts as the spell landing: no cost back.
 - Custom and imported priorities with target swaps on: a line with `other_target=1` is no longer shown when your current target is the only enemy without its debuff.

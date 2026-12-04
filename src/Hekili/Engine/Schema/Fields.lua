@@ -534,6 +534,17 @@ row(
     { enum = { "none", "instant", "debuff", "travel", "strike", "ticks", "channel" } }
 )
 row("ability", "school", "enum", "any school", "the school of its direct damage", { enum = SCHOOLS })
+row(
+    "ability",
+    "damageImmunity",
+    "enum",
+    nil,
+    "target damage can teach immunity; area damage checks school immunity when there is one enemy",
+    { enum = { "target", "area" } }
+)
+row("ability", "damageImmunitySchool", "enum", "school", "the damage school used for immunity evidence", {
+    enum = SCHOOLS,
+})
 row("ability", "onNextSwing", "bool", false, "true: it replaces the next melee swing")
 row("ability", "rangedSwing", "bool", false, "true: the ranged auto-attack")
 row("ability", "startsAtLanding", "bool", false, "true: the belief starts its target auras when the projectile lands")

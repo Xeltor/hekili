@@ -9,6 +9,7 @@
 
 actions.precombat=pyroblast
 actions=ice_block,if=health.known&health.pct<=settings.ice_block_health
+actions+=/polymorph_rank_1,other_target=1,if=mage_solo_polymorph
 actions+=/healthstone,use_off_gcd=1,if=health.known&health.pct<=settings.healthstone_health
 actions+=/healing_potion,use_off_gcd=1,if=health.known&health.pct<=settings.healing_potion_health
 actions+=/call_action_list,name=evocation,if=(!action.pyroblast.known|mana.lo<action.pyroblast.cost)
@@ -26,6 +27,9 @@ actions+=/arcane_blast,if=((!buff.arcane_blast.up|buff.arcane_blast.remains<acti
 actions+=/arcane_missiles,focus=1,if=buff.missile_barrage.up
 actions+=/fireball,if=(!action.fire_blast.known|cooldown.fire_blast.remains>=action.fireball.cast)
 actions+=/scorch
+actions+=/frostbolt,if=mage_fire_damage_blocked&mage_immunity_fallback
+actions+=/arcane_missiles,if=mage_fire_damage_blocked&mage_immunity_fallback
+actions+=/ice_lance,if=mage_fire_damage_blocked&mage_immunity_fallback
 actions.evocation=read_ley_line,if=(!buff.energized.up&action.read_ley_line.known)
 actions.evocation+=/evocation,interrupt_if=mana.pct_lo>=99,if=((action.read_ley_line.known&prev.1.read_ley_line)|(!action.read_ley_line.known&(!buff.energized.up&action.read_ley_line.known)))&!buff.energized.up
 actions.evocation+=/evocation,interrupt_if=mana.pct_lo>=99,if=(!action.read_ley_line.known|(action.read_ley_line.known&!cooldown.read_ley_line.ready)|buff.energized.up)

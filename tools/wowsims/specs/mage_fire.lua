@@ -79,13 +79,18 @@ return {
     -- Analyzer 272438 before (still mapped: wowsims_trinket_spec)
     map = { ["item:272438"] = "use_items", ["item:13968"] = "use_items" },
     focus = { pyroblast = 1, scorch = { 2, false }, arcane_missiles = 1 }, -- by role (docs/dev/wowsims-packs.md)
-    leveling = {},
+    leveling = {
+        "frostbolt,if=mage_fire_damage_blocked&mage_immunity_fallback",
+        "arcane_missiles,if=mage_fire_damage_blocked&mage_immunity_fallback",
+        "ice_lance,if=mage_fire_damage_blocked&mage_immunity_fallback",
+    },
     -- extra (L1808, owner "Setting per line"; content outside wowsims's model, which never casts it): Ice Block (a talent:
     -- silent without it) at or below 15%, each the def-int-beyond-wowsims review's default and a per-spec setting,
     -- shown in the Defensives display only while the player's health is read (rule 23). The Healthstone and healing
     -- potion lines come from the shared settings (rule 25).
     extra = {
         { first = true, line = "ice_block,if=health.known&health.pct<=settings.ice_block_health" },
+        { first = true, line = "polymorph_rank_1,other_target=1,if=mage_solo_polymorph" },
     },
     settings = {
         ice_block_health = { default = 15, desc = "player health threshold, percent" },

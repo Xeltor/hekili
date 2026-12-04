@@ -7689,6 +7689,12 @@ do
             if blocked then
                 return false, blocked
             end
+            if ability.damageImmunity then
+                blocked = Facade.DamageImmunity(ability.variantOf or spell, self.now, nil, self.true_active_enemies == 1)
+                if blocked then
+                    return false, blocked
+                end
+            end
         end
 
         local hook, reason = ns.callHook( "IsUsable", spell )

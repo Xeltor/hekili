@@ -90,6 +90,22 @@ describe("Arcane leveling group control and recovery", function()
         assert.are_not.equal("frost_nova_rank_1", f.pick(H))
     end)
 
+    it("waits for the close-range bracket before recommending Frost Nova", function()
+        local H = f.mage(25, { 116, 122 }, { range = 9 })
+        H.Hekili.DB.profile.toggles.defensives.separate = false
+        H.Hekili:FireToggle("defensives", "on")
+
+        assert.are.equal("frostbolt", f.pick(H))
+        H.ctl.distance.target = 5
+        assert.are.equal("frost_nova_rank_1", f.pick(H))
+        H.ctl.distance.target = 6
+        assert.are.equal("frostbolt", f.pick(H))
+        H.ctl.distance.target = 5
+        assert.are.equal("frost_nova_rank_1", f.pick(H))
+        H.ctl.distance.target = SECRET
+        assert.are_not.equal("frost_nova_rank_1", f.pick(H))
+    end)
+
     it("reserves a moon-marked eligible mob for rank-one Polymorph and protects an observed sheep", function()
         local H = f.mage(24, { 116, 118, 12824 }, { instance = "party", group = 3, targetVictim = "party1" })
         local c = H.ctl

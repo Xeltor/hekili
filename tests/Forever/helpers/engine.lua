@@ -306,6 +306,7 @@ function M.load(classToken, race)
     end
     ns.Facade = {
         DebuffImmunity = ns.VirtualState.DebuffImmunity,
+        DamageImmunity = ns.VirtualState.DamageImmunity,
         DebuffRepeatBlocked = ns.VirtualState.DebuffRepeatBlocked,
         PlayerDebuffByDispel = ns.VirtualState.PlayerDebuffByDispel,
         C_Item = {

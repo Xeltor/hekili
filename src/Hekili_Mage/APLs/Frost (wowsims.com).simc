@@ -13,6 +13,7 @@
 actions.precombat=ice_barrier,if=!buff.ice_barrier.up
 actions.precombat+=/frostbolt
 actions=ice_block,if=health.known&health.pct<=settings.ice_block_health
+actions+=/polymorph_rank_1,other_target=1,if=mage_solo_polymorph
 actions+=/healthstone,use_off_gcd=1,if=health.known&health.pct<=settings.healthstone_health
 actions+=/healing_potion,use_off_gcd=1,if=health.known&health.pct<=settings.healing_potion_health
 actions+=/call_action_list,name=mana_tools,if=mana.pct_lo<=5
@@ -28,6 +29,10 @@ actions+=/cone_of_cold,focus=1,if=debuff.winters_chill.stack=5
 actions+=/ice_lance,focus=1,if=(buff.fingers_of_frost.stack=1&(!action.frostbolt.known|action.frostbolt.executing))
 actions+=/ice_barrier,focus=2,if=buff.frigid_power.remains<=3
 actions+=/frostbolt
+actions+=/fireball,if=mage_frost_damage_blocked&mage_immunity_fallback
+actions+=/scorch,if=mage_frost_damage_blocked&mage_immunity_fallback
+actions+=/fire_blast,if=mage_frost_damage_blocked&mage_immunity_fallback&mage_leveling_fire_blast_mana
+actions+=/arcane_missiles,if=mage_frost_damage_blocked&mage_immunity_fallback
 actions.mana_tools=read_ley_line
 actions.mana_tools+=/evocation,interrupt_if=mana.pct_lo>=99
 actions.aoe=cone_of_cold,focus=1,if=buff.fingers_of_frost.stack>=1

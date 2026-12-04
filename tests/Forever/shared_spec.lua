@@ -3,6 +3,7 @@
 -- priority, class, race, engine or shared file names a key the pass dropped, nor one it stubbed outside its stub.
 
 local addons = require("helpers.addons")
+local SECRET = require("Game.State.helpers.fake_api").SECRET
 
 -- Every shared content file Hekili_Shared.toc lists, in its order.
 local SHARED = {}
@@ -110,6 +111,9 @@ describe("shared content", function()
         playerLevel, unusableItems = 60, {}
         ns = {
             Facade = {
+                issecretvalue = function(value)
+                    return rawequal(value, SECRET)
+                end,
                 UnitClassBase = function()
                     return "WARRIOR"
                 end,
@@ -133,7 +137,7 @@ describe("shared content", function()
                         return controls[i]
                     end,
                     GetActiveLossOfControlDataCount = function()
-                        return #controls
+                        return controls.count or #controls
                     end,
                 },
                 PlayerDebuffByDispel = function(kind, at)
@@ -301,6 +305,23 @@ describe("shared content", function()
         )
         env.query_time = 14
         assert.is_false(locked("fire")) -- ended by the query time
+    end)
+
+    it("skips protected lockout data and still recognizes a readable lockout", function()
+        load({ "Auras" })
+        controls[1] = { lockoutSchool = SECRET, startTime = 10, duration = 4 }
+        controls[2] = { lockoutSchool = 4, startTime = SECRET, duration = 4 }
+        controls[3] = { lockoutSchool = 4, startTime = 10, duration = SECRET }
+        controls[4] = SECRET
+        controls[5] = { lockoutSchool = 4, startTime = 10, duration = 4 }
+        local env = { query_time = 11 }
+        local locked = setfenv(all.exprs.locked_out_fire, env)
+        assert.is_true(locked())
+        env.query_time = 14
+        assert.is_false(locked())
+        env.query_time = 11
+        controls.count = SECRET
+        assert.is_false(locked())
     end)
 
     it("reads dispellable magic from the player's debuffs only, as a buff or a debuff", function()

@@ -76,6 +76,43 @@ describe("MrRonit's Arcane leveling rotation", function()
         end
     end)
 
+    it("spends an in-combat Barrage read from Tracked Buffs when the aura is protected", function()
+        local cooldownID = 199273
+        local item
+        local H = mage(15, apprentice, {
+            talents = { [400588] = 1 },
+            beforeLoad = function(h)
+                local ctl = h.ctl
+                ctl.viewer.sets[2] = { cooldownID }
+                ctl.viewer.infos[cooldownID] = { spellID = 400588, linkedSpellIDs = { BARRAGE } }
+                item = ctl.ViewerItem("BuffIconCooldownViewer", 1, cooldownID)
+            end,
+        })
+        H.ctl.auras.player.HELPFUL[1] = SECRET
+        H.Fire("UNIT_AURA", "player")
+        assert.are.equal("frostbolt_rank_1", pick(H))
+
+        H.ctl.ViewerAura(item, "player", BARRAGE)
+        local key, rec = pick(H)
+        assert.are.equal("arcane_missiles", key)
+        assert.are.equal(0, rec.cost)
+    end)
+
+    it("spends a carried Missile Barrage proc on the next outdoor pull", function()
+        for _, setup in ipairs({ { 15, apprentice }, { 27, wrathMage } }) do
+            local H = mage(setup[1], setup[2], { prepull = true, buffs = { [BARRAGE] = 1 } })
+            assert.are.equal("arcane_missiles", pick(H))
+        end
+    end)
+
+    it("keeps the normal opener with only Clearcasting or without trained Missiles", function()
+        assert.are.equal("arcane_wrath", pick(mage(27, wrathMage, { prepull = true, buffs = { [CLEARCASTING] = 1 } })))
+        assert.are.equal("frostbolt", pick(mage(15, { 116, 205, 837 }, { prepull = true, buffs = { [BARRAGE] = 1 } })))
+        assert.is_nil(pick(mage(27, wrathMage, { prepull = true, moving = true, buffs = { [BARRAGE] = 1 } })))
+        assert.is_nil(pick(mage(27, wrathMage, { prepull = true, range = 40, buffs = { [BARRAGE] = 1 } })))
+        assert.is_nil(pick(mage(27, wrathMage, { prepull = true, instance = "party", buffs = { [BARRAGE] = 1 } })))
+    end)
+
     it("builds to two paid Blasts, uses the cheap filler and resumes Blast when stacks expire", function()
         assert.are.equal("arcane_blast", pick(mage(20, blastMage, { talents = barrageTalent })))
         assert.are.equal(

@@ -2006,6 +2006,7 @@ spec:RegisterAbilities({
 
     shoot = {
         id = SHOOT,
+        texture = 132317, -- Ability_ShootWand
         expects = "travel",
         velocity = 20,
         school = "physical",

@@ -222,6 +222,28 @@ spec:RegisterStateExpr("mage_leveling_spell_in_range", function()
     return plain(Facade.C_Spell.IsSpellInRange(action[state.this_action].id, "target")) == true
 end)
 
+local damageSpells = {
+    arcane = { "arcane_blast", "arcane_wrath", "arcane_missiles" },
+    fire = { "fireball", "scorch", "pyroblast", "fire_blast" },
+    frost = { "frostbolt", "ice_lance", "frost_blast" },
+}
+for school, spells in pairs(damageSpells) do
+    spec:RegisterStateExpr("mage_" .. school .. "_damage_blocked", function()
+        for _, spell in ipairs(spells) do
+            if Facade.DamageImmunity(spell, now) then
+                return true
+            end
+        end
+        return false
+    end)
+end
+
+spec:RegisterStateExpr("mage_immunity_fallback", function()
+    return attackableNPC()
+        and (not moving or action[state.this_action].cast == 0)
+        and state.mage_leveling_spell_in_range
+end)
+
 spec:RegisterStateExpr("mage_leveling_slow", function()
     -- A pursuing enemy targeting the Mage is a reason to slow it. A caster at range or a mob on the tank is not.
     local speed = plain(Facade.GetUnitSpeed("target"))
@@ -243,6 +265,7 @@ spec:RegisterStateExpr("mage_leveling_wrath_ready", function()
         and not action.arcane_wrath.disabled
         and state.cooldown.arcane_wrath.ready
         and not locked_out_arcane
+        and not Facade.DamageImmunity("arcane_wrath", now)
         and state.mana.lo >= action.arcane_wrath.cost
         and plain(Facade.C_Spell.IsSpellInRange(ARCANE_WRATH[1], "target")) == true
 end)
@@ -252,6 +275,7 @@ spec:RegisterStateExpr("mage_leveling_can_fish", function()
         and action.arcane_missiles.known
         and not action.arcane_missiles.disabled
         and not locked_out_arcane
+        and not Facade.DamageImmunity("arcane_missiles", now)
         and plain(Facade.C_Spell.IsSpellInRange(ARCANE_MISSILES[1], "target")) == true
 end)
 
@@ -270,17 +294,75 @@ local function projectileTravel()
     return min(upper or 30, 30) / 20
 end
 
-local function lowNormalTarget()
-    -- Only use a health fraction alone when the target is an ordinary mob and its death clock is unknown.
-    if
-        state.target.real_ttd ~= 3600
-        or state.target.is_boss
-        or plain(Facade.UnitClassification("target")) ~= "normal"
-    then
+local function normalTargetHealthAtMost(threshold)
+    if state.target.is_boss or plain(Facade.UnitClassification("target")) ~= "normal" then
         return false
     end
     local upper = Facade.TargetHealthUpperFraction()
-    return upper ~= nil and upper > 0 and upper <= 0.03
+    return upper ~= nil and upper > 0 and upper <= threshold
+end
+
+local function lowNormalTarget()
+    return state.target.real_ttd == 3600 and normalTargetHealthAtMost(0.03)
+end
+
+do
+    -- WoWSims ab0f00e4fc's minimum direct rolls at each spell's training level, rounded down.
+    -- Count only the base damage of the first hit, before gear, talents or Fireball's DoT.
+    local fireballMin = { 14, 26, 42, 64, 102, 131, 161, 204, 261, 327, 396, 424 }
+    local frostboltMin = { 18, 27, 43, 66, 99, 128, 173, 234, 295, 371, 457 }
+    local maxBoltDamage = math.max(fireballMin[#fireballMin], frostboltMin[#frostboltMin])
+    local bolts = {}
+    for rank, id in ipairs(FIREBALL) do
+        bolts[id] = { damage = fireballMin[rank], family = FIREBALL, key = "fireball" }
+    end
+    for rank, id in ipairs(FROSTBOLT) do
+        bolts[id] = { damage = frostboltMin[rank], family = FROSTBOLT, key = "frostbolt" }
+    end
+
+    local function usableBolt(id)
+        local bolt = bolts[id]
+        if bolt and not Facade.DamageImmunity(bolt.key, state.now) then
+            return bolt
+        end
+    end
+
+    local function eligibleBolt(id, casting)
+        local bolt = usableBolt(id)
+        return bolt and (casting or id == bolt.family[knownRank(bolt.family)])
+    end
+
+    spec:RegisterStateTable("mage_pending_bolt", { wait_for_impact = false, defer_finisher = false })
+    spec:RegisterHook("reset_precast", function()
+        local pending = state.mage_pending_bolt
+        pending.wait_for_impact, pending.defer_finisher = false, false
+        if not state.spec.arcane or not state.mage_leveling_damage then
+            return
+        end
+        local hp = Facade.TargetHealthCurrent()
+        if hp then
+            if hp > 0 and hp <= maxBoltDamage then
+                pending.wait_for_impact = Facade.TargetHasPendingProjectile(function(id)
+                    local bolt = usableBolt(id)
+                    return bolt and hp <= bolt.damage
+                end)
+            end
+            return
+        end
+        local lifetime = state.target.real_ttd
+        local short = lifetime <= finishWindow
+        -- A low health band can justify waiting for a full-rank bolt on a short pull. The projectile
+        -- bounds the wait even when there's no lifetime estimate yet and the mob survives.
+        if (short or lifetime == 3600) and normalTargetHealthAtMost(0.10) then
+            pending.wait_for_impact = Facade.TargetHasPendingProjectile(function(id)
+                return eligibleBolt(id, false)
+            end)
+        end
+        if not pending.wait_for_impact and (short or lowNormalTarget()) then
+            -- A downrank can still need a follow-up. Defer speculative finishers until it launches.
+            pending.defer_finisher = Facade.TargetHasPendingProjectile(eligibleBolt)
+        end
+    end)
 end
 
 -- Barrage halves the interval between missiles at every rank. Each tick still has to reach the target.
@@ -292,6 +374,7 @@ local function freeMissilesFit(window, ticks)
         or state.locked_out_arcane
         or not state.action.arcane_missiles.known
         or state.action.arcane_missiles.disabled
+        or Facade.DamageImmunity("arcane_missiles", state.now)
         or plain(Facade.C_Spell.IsSpellInRange(ARCANE_MISSILES[1], "target")) ~= true
     then
         return false
@@ -412,12 +495,13 @@ local function canSheep()
 end
 
 -- The cast ranks and the separate Forever aura ranks seen on other players' targets.
+local POLYMORPH_AURA = 1320379
 local sheepIDs = {
     [118] = true,
     [12824] = true,
     [12825] = true,
     [12826] = true,
-    [1320379] = true,
+    [POLYMORPH_AURA] = true,
     [1324187] = true,
     [1324188] = true,
     [1324189] = true,
@@ -470,6 +554,158 @@ do
         plates[i] = "nameplate" .. i
         victims[i] = plates[i] .. "target"
     end
+
+    local damageDots = { [412538] = true } -- Ignite
+    for _, ids in ipairs({ FIREBALL, PYROBLAST }) do
+        for _, id in ipairs(ids) do
+            damageDots[id] = true
+        end
+    end
+
+    local function soloOutdoors()
+        return mageInstance() == "none"
+            and plain(Facade.GetNumGroupMembers()) == 0
+            and plain(Facade.IsInGroup()) == false
+    end
+
+    local function attackingMage(unit, victim)
+        return plain(Facade.UnitExists(unit)) == true
+            and plain(Facade.UnitIsDeadOrGhost(unit)) == false
+            and plain(Facade.UnitCanAttack("player", unit)) == true
+            and plain(Facade.UnitIsPlayer(unit)) == false
+            and plain(Facade.UnitAffectingCombat(unit)) == true
+            and plain(Facade.UnitIsUnit(victim, "player")) == true
+    end
+
+    local function sheepableAdd(unit, guid)
+        local _, creature = Facade.UnitCreatureType(unit)
+        creature = plain(creature)
+        local classification = plain(Facade.UnitClassification(unit))
+        local unitLevel = plain(Facade.UnitLevel(unit))
+        return (creature == 1 or creature == 7 or creature == 8) -- Beast, Humanoid or Critter
+            and classification ~= nil
+            and classification ~= "worldboss"
+            and type(unitLevel) == "number"
+            and unitLevel > 0
+            and Facade.SpellRankInRange(118, unit) == true
+            and not observedSheep(unit)
+            -- When combat hides the live list, the selected-target check also consults our modeled DoTs.
+            and not Facade.UnitHasObservedDebuff(unit, damageDots)
+            and not Facade.DebuffBlocked("polymorph", state.now, guid)
+    end
+
+    local sheepScanAt, sheepOnPlate
+    local function visibleSheep()
+        local t = Facade.GetTime()
+        if sheepScanAt ~= t then
+            sheepScanAt, sheepOnPlate = t, false
+            for i = 1, #plates do
+                if plain(Facade.UnitExists(plates[i])) == true and observedSheep(plates[i]) then
+                    sheepOnPlate = true
+                    break
+                end
+            end
+        end
+        return sheepOnPlate
+    end
+
+    local function otherAttacker(current, needsPolymorph)
+        for i = 1, #plates do
+            local unit = plates[i]
+            if attackingMage(unit, victims[i]) then
+                local guid = Facade.UnitGUID(unit)
+                if guid and guid ~= current and (not needsPolymorph or sheepableAdd(unit, guid)) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function selectedSheepAdd()
+        local guid = Facade.UnitGUID("target")
+        return guid ~= nil
+            and not state.target.is_boss
+            and not state.target.is_dummy
+            and attackingMage("target", "targettarget")
+            and sheepableAdd("target", guid)
+            and state.debuff.polymorph.down
+            and state.debuff.fireball.down
+            and state.debuff.pyroblast.down
+            and state.debuff.ignite.down
+            and otherAttacker(guid, false)
+    end
+
+    spec:RegisterStateExpr("mage_solo_polymorph", function()
+        local selected = state.cycleInfo.selected
+        if
+            state.display ~= "Primary"
+            or state.index ~= 1
+            or state.offset ~= 0 and not selected
+            or state.combat == 0
+            or not state.settings.cycle
+            or not soloOutdoors()
+            or state.mage_incapacitated
+            or state.active_dot.polymorph ~= 0
+            or moving and buff.presence_of_mind.down
+            or state.mana.current < action.polymorph_rank_1.cost
+            or visibleSheep()
+        then
+            return false
+        end
+        if selected then
+            -- The player has switched. Keep the cast queued behind the current cast or GCD.
+            return selectedSheepAdd()
+        end
+        local current = Facade.UnitGUID("target")
+        if
+            not current
+            or target.is_dummy
+            or target.is_boss
+            or state.mage_leveling_hold_cc
+            or not attackingMage("target", "targettarget")
+        then
+            return false
+        end
+        return otherAttacker(current, true)
+    end)
+
+    local directDamage = {
+        arcane_blast = true,
+        arcane_missiles = true,
+        arcane_wrath = true,
+        fire_blast = true,
+        fireball = true,
+        frost_blast = true,
+        frostbolt = true,
+        frostbolt_rank_1 = true,
+        frostfire_bolt = true,
+        ice_lance = true,
+        pyroblast = true,
+        scorch = true,
+        shoot = true,
+    }
+    local areaDamage = {
+        arcane_explosion = true,
+        blast_wave = true,
+        blizzard = true,
+        cone_of_cold = true,
+        flamestrike = true,
+        frost_nova = true,
+        frost_nova_rank_1 = true,
+    }
+    spec:RegisterHook("IsUsable", function(key)
+        if (directDamage[key] or areaDamage[key]) and soloOutdoors() then
+            if
+                state.debuff.polymorph.up
+                or observedSheep("target")
+                or areaDamage[key] and ((Facade.DebuffCount(POLYMORPH_AURA, state.now) or 0) > 0 or visibleSheep())
+            then
+                return false, "would break Polymorph"
+            end
+        end
+    end)
+
     local members = { "party1", "party2", "party3", "party4" }
     local function tankOnTarget()
         for _, member in ipairs(members) do
@@ -556,7 +792,8 @@ do
             and debuff.frost_nova.down
             and debuff.frostbite.down
             and state.active_dot.polymorph == 0
-            and within("target", 10)
+            -- Item and interact probes estimate range. Leave a margin inside Nova's 10-yard radius.
+            and within("target", 8)
             and clearNova()
             and not Facade.DebuffImmunity("frost_nova", Facade.UnitGUID("target"), now)
     end)
@@ -879,6 +1116,7 @@ local function frostbolt(rankOne)
         expects = "travel",
         velocity = 28,
         school = "frost",
+        damageImmunity = "target",
         variantOf = rankOne and "frostbolt" or nil,
         exactRank = rankOne,
         suffix = rankOne and "(R1)" or nil,
@@ -910,6 +1148,8 @@ spec:RegisterAbilities({
     -- `spendBase` prices each a fraction of base (Spec.lua).
     arcane_blast = {
         id = 400574,
+        damageImmunity = "target",
+        damageImmunitySchool = "arcane",
         copy = rest(ARCANE_BLAST),
         cast = function()
             return buff.presence_of_mind.up and 0 or 1.5 * haste -- ruling M9 (the DB2: 2.5)
@@ -935,6 +1175,8 @@ spec:RegisterAbilities({
     -- cost modifier takes the charge).
     arcane_missiles = {
         id = 5143,
+        damageImmunity = "target",
+        damageImmunitySchool = "arcane",
         copy = rest(ARCANE_MISSILES),
         cast = function()
             local t = ARCANE_MISSILES_TIME[knownRank(ARCANE_MISSILES)] or 3
@@ -959,6 +1201,8 @@ spec:RegisterAbilities({
         id = 1326079,
         expects = "travel",
         velocity = 24, -- DB2 and wowsims Speed 24
+        damageImmunity = "target",
+        damageImmunitySchool = "arcane",
         copy = rest(ARCANE_WRATH),
         cast = function()
             -- Accelerant (Improved Fireball's 11069 node; wowsims): 0.1 s off a rank
@@ -987,6 +1231,7 @@ spec:RegisterAbilities({
         expects = "travel",
         velocity = 24,
         school = "fire",
+        damageImmunity = "target",
         copy = rest(FIREBALL),
         cast = function()
             local base = FIREBALL_CAST[knownRank(FIREBALL)] or FIREBALL_CAST[1]
@@ -1009,6 +1254,8 @@ spec:RegisterAbilities({
 
     scorch = {
         id = 2948,
+        damageImmunity = "target",
+        damageImmunitySchool = "fire",
         copy = rest(SCORCH),
         cast = function()
             return buff.presence_of_mind.up and 0 or 1.5 * haste
@@ -1034,6 +1281,7 @@ spec:RegisterAbilities({
         expects = "travel",
         velocity = 24,
         school = "fire",
+        damageImmunity = "target",
         copy = rest(PYROBLAST),
         cast = function()
             return buff.presence_of_mind.up and 0 or 6 * (1 - 0.25 * buff.heating_up.stack) * haste
@@ -1055,6 +1303,8 @@ spec:RegisterAbilities({
 
     fire_blast = {
         id = 2136,
+        damageImmunity = "target",
+        damageImmunitySchool = "fire",
         copy = rest(FIRE_BLAST),
         cast = 0,
         cooldown = function()
@@ -1347,6 +1597,7 @@ do
     spec:RegisterAbilities({
         shoot = {
             id = 5019,
+            texture = 132317, -- Ability_ShootWand
             expects = "travel",
             velocity = 20,
             school = "physical",
@@ -1376,6 +1627,7 @@ spec:RegisterAbilities({
     cone_of_cold = {
         id = 120,
         school = "frost",
+        damageImmunity = "area",
         copy = rest(CONE_OF_COLD),
         cast = 0,
         cooldown = 10,
@@ -1399,6 +1651,7 @@ spec:RegisterAbilities({
         expects = "travel",
         velocity = 38,
         school = "frost",
+        damageImmunity = "target",
         copy = rest(ICE_LANCE),
         cast = 0,
         cooldown = 8,
@@ -1474,6 +1727,8 @@ spec:RegisterAbilities({
     -- A channel of 8 s, a tick a second (the AoE list's filler: three targets or more).
     blizzard = {
         id = 10,
+        damageImmunity = "area",
+        damageImmunitySchool = "frost",
         copy = rest(BLIZZARD),
         cast = 8,
         channeled = true,
@@ -1531,7 +1786,7 @@ spec:RegisterAuras({
     -- Frost Blast's slow (9 s; the Forever-only ranks 1326053-5, wowsims's older data)
     frost_blast = { id = 1326053, copy = { 1326054, 1326055 }, duration = 9, max_stack = 1 },
     -- Polymorph on the target (the client's ranks 1320379, 1324187-9; 50 s at the top rank, the pin's 20-50 s ladder)
-    polymorph = { id = 1320379, copy = { 1324187, 1324188, 1324189 }, duration = 50, max_stack = 1 },
+    polymorph = { id = POLYMORPH_AURA, copy = { 1324187, 1324188, 1324189 }, duration = 50, max_stack = 1 },
     -- The talents' target auras, shown by the Cooldown Manager, never applied here (their producers are unseen crits,
     -- chills and interrupts): Ignite's DoT (4 s), Frostbite's root (5 s), Impact's stun (2 s), Improved Blizzard's and
     -- Frost Armor's chill (1.5 s, 5 s), Improved Counterspell's silence (4 s: the 10 s school lockout is the shared one).
@@ -1620,6 +1875,7 @@ do
         arcane_explosion = {
             id = 1449,
             school = "arcane",
+            damageImmunity = "area",
             copy = rest(ARCANE_EXPLOSION),
             cast = 0,
             cooldown = 0,
@@ -1639,6 +1895,7 @@ do
         flamestrike = {
             id = 2120,
             school = "fire",
+            damageImmunity = "area",
             copy = rest(FLAMESTRIKE),
             cast = function()
                 return buff.presence_of_mind.up and 0 or 3 * haste
@@ -1661,6 +1918,7 @@ do
         blast_wave = {
             id = 11113,
             school = "fire",
+            damageImmunity = "area",
             copy = rest(BLAST_WAVE),
             cast = 0,
             cooldown = 45,
@@ -1769,6 +2027,7 @@ do
             expects = "travel",
             velocity = 28,
             school = "frost",
+            damageImmunity = "target",
             copy = rest(FROST_BLAST),
             cast = function()
                 return buff.presence_of_mind.up and 0 or 1.5 * haste
@@ -1813,6 +2072,7 @@ do
         polymorph_rank_1 = {
             id = 118,
             variantOf = "polymorph",
+            cycle = "polymorph",
             exactRank = true,
             suffix = "(R1)",
             caption = "R1",
@@ -2037,23 +2297,23 @@ spec:RegisterSetting("ice_block_health", 15, spec:HealthOption("ice_block"))
 -- wowsims recipe (`make wowsims-packs`, tools/wowsims/specs/mage_*.lua).
 spec:RegisterPack(
     "Arcane (wowsims.com)",
-    20261129001,
-    [[Hekili:TZvBVTnos4Fl5l(SVTRSD6lxtqCb6HDV72dBwSOUa73KmLeTnxllkisLSPWW)23HuYYsuKYsk(LeG(LcxrPzEgoZWzgotR9y7VAp1hXX2)21JU(dJhF9nJgn2Ek)PiS90iK3k0c4hHO1WF(5ypuiE7S(psFKrwZS8ORhiERNcOiFbLCtib8Fj02vlrzryp7P3)5)7pFlssk7Plj((403hZ8mWIB3oJVeEy2ZgoNgJFahVDMpEokjGVD2N)9FD7m4XWV2rGeYqb)ydxdsWq)i2quua8hY1TGFB9NmA4G3a0ogfYca46d)Mk4fHTDgY3Ng(pGFSc)eZA7SFcXr3Qbd9V)x(kqKLCEe72Hdxq4ltCfWEOYRoaOjavK7O5JgHF3CVp(wGS)kSuajCHa(bbWxSD29XFHgs4cEVtAUhKHTZwKq8XzY5Fq)JTZ(pPugiZxqea94qpAsihhlWFi8Gab1)XpmA7mxkJHHhNWWz7MrKWqHiduAkaty3eTwYMacJBbQ1y6CsaOJqECcnKzffJbXYfXNaGkK4IciFd)gY8jIpZjitqC8OXrmCV1OqK1sYDtK)yn6V(NJS(W73()RqTFyYq8dupK4XvPM4Tarul5E7OEC6Ifbyy7Mg4tFmKPN(r0GNwdWAPdOQx5mUkBYFd9ei1QX5XyeFz1pMgHdLqS4dbJVGahsOGLlW96F1A6dWZ3KsERIu0YdX4tgnqpVNhtzCxAa)4W4CYDaUsIXGgo4iX0mQvppJXiFGKp5aKuJHflHXreHnBh0r5FC7aETQPJHFWPX6VJ28hCxSl6(A3cpN23NpRAGtepSJBa1BLGvlXOaq4xfckPEz)Lip(DtyyohiiZk)1DsxUiPsFcJtbNc44Bh685ol88NmUzKUWNBG4PgdslWos)9uqdlKAeNq6diJMIIf3zndb1XHmYd4sMZUGt23qX(AmJHKu6LPz65MmFULxawy0Xe4ZkjQewcGmzy8yYknESskvrjV)l2PN7Pzjozn2Hrc9WFAYhlYr2skvJPDAW2Ex1V8JFecBlKJQp1zojKWwoW8sACJxtymigo70X)M58Vdh57GLjskPR4(XFKM)LQEXG3cqQlMCThcTtK2)DoIJY1OYIOpIJR6hEAKs3KygVNkveNu7icg)0gP)uMoWXffhdVj4s1ZG6vEmXGMhp5yjhnZkSuiOEMxRuy0ymdsRwOnaXm0)8QzmQyspOtfCwISa6PvNjw517be09VYRdJlokahYTylrCOCmlCiYnaY9SF)IzPid7LfA1hlvBfEEs0GnfFQlHlC90N7KXiRNPnbvGKVraMOpi8vSgxAJsL6qLVAuSx2Z4lcIC5PVuHuAjOWcVv3D9gD5E8ktBvMkGmc0VCIfMZG(CHDLKU1eGvSCdRW4Cb6UvuY5cD1uhZl0CTsZ2VQQ3qUvV288erRfVWzSqckDDrU5b2doP)vhXfc(gXvapr5QkcrIAbDcO3nz8i1nIk3wJ4QosIXRqvZHQVH8m30xxq20iM7U1JYRjZoAqfTIoWa1BtHDJK4NEPaiCmdhVcw)fcGIPUYCl5lXoanwk(KxiqtGciHO1Sxi4P(Q3Uiqs4F6SaV(fcCuR4yo1lHLIhtvz23azB3zUgkXyq7kZR)vg3B2u3Etl2AYRJjVmHkf4LQlejvdjuRU6Gn5G0Wh2vHa0WD9tpUkXsvz1IlA4iY1MMDuhzz1SDAEHrDKL6k0PH5p3qoEvw9WzCIecFLljGWFAFPXnoLzR8SqMuPJr9VsEwI4U8xq(g2VWDvv6DZUPQd6CUNx)qPg1iAYACse3PCEqFAYn3uYbwdt359wAPcUU6(KwkwG7QMp4ujR1a8n1TpCv(XgLxn9CJnveGA0w2tFaYDcyKYehiYCLjgmHCXb(l)MCOhYS7S)37AWT90sWWEQxmKGrmbzpTLB)MWPnhGNcVlU7Apvz7Dp02J)IWQ9wzxoZmHW)2JPWxNz3ZXURfgEGmXftUICkuQZYYBFJIlkdLjBTnmwNTtT7pLPDlBKSoL1oUP2yzZmn)nfK7DgixXqSMjvRApBDrVfq59gGsEiNJmoQektaIpycezxgZXgdk3XJac)ldqiVz0fXWHBeSApSfS4JkSOqA1cVLCwwOj1TJPv7UTGT30c2MAPQ6(0moV)BlW8XJQZ(QyJWnRJ13qCj1nDgZUoKxJ)4H6uUK(MoLPq3UpalQA81HEOlXIPZGK3fMzuCSUtScljHZbodBxfMNEGDiVDdL8QqLg02DPyB88Y8svU8s8rQH8s5v9OztNEu8oFo97ahSx9DRz9sj2uKGMfC(yjHhshRlEEnTXxkznnaK6fMC6L2trh(LISAWVx5NsvO3)YKGnfD9vGT6rAQa0owaY9gt5gO22Pl)(ZryGbKsSPSvkENwxEPv3nSv3OeOFwcKcSPuIEfPIltgVSPmqkDMYW6WvfD2KQMn)bsP5zuO5ztC0vB61DV40ZgU1up71MsJ5LEIQnyAgKYNAYmV6993nNdsPZuElNPI9O01YR9sn)II8Trd8GDHR9R8quKEH0oP)RPB)T2j4QAKBt5PMobffrLXM5E07MReOQbCnb09txXfeSQblnc28jV4ccw1yFMaRUPY4ccB1GCMGD(eBCbX6ZTY(ZmCvJNzcU7M0JliuvdnThiNOH74qt3rn19kN8eXgOa4n9QIR7ccQB2i60WHiq27ABHUDEQrEwJnYZzUroPdosTtoICd2u1YM2GpD4rchJx8EdYETRGPA2OsOyQiZMvvDxbJUQKLWXyvHhUoQgIL2mGk1v6exEqr6)MKT)EdH)EdHBEr3DVM7UHHw0qyJdgtnHVmvRAZuVn0TTPAyPJjkHVKcPZ9)WRap7TZ6N9FFgPVG9F)]]
+    20261202003,
+    [[Hekili:TZvBVnUns4Fl5l(SVUNIt2xUDxSUa7H7TEOBrrDb63KmTeTnRLenePsUSWW)27qkz9cfPEZ2jkP7xcsefN5zgsoCMrpi23y)R2Z9qCS9pD70BF3nWpMo912Z5pSdBpFhYDlAn8lHOa4NFoYffIpSy8907zKaMLlnyI4TEWNI8esAzmXN)dH2l1ku2oSR98V85)Z)6JiPOSNVH45HtEFmZ1Gk(4Hf8nWdtF21ROr47Wrhw4HxHI95hw85F(hpSaEm8Bhfqm5AH(yxhawW1E7yxJ25d)qoUf87w)oJgo5vGSJqHmFaUEWVtf6IWoSa55rd)lWVSf)aZ6WI)jIJ(Ogmm(l)WVcczdNVJ9XRVEnHVjEPa2xR8QtazcqfTC6QPtXVzL77Fni2FegYNeUwaFFFyghw8LOFHgs4cDF0A(cydhwSoM4HtTZFJ(Bhw8VtKmiMFbra0JdDPXHCCKa)HWd8fs)V9UPhwSKYyy4XXmCQ3ChjmuyYGKMdWe8MOaPA8jmUfSSgrxr8H1iKlNqdzw7IWGzTeXNbGkKSe5t(k(vKvZetZXp1qCCPr7y4rbOqK1gYNMj)La0))Vo16DV9W)RI0(UzxJVJ6IepUQ0eVfyIAf3RNoItxV2hdUBQVh9(qME5VJ6)qaaRnoWs9wNBQQMS3qVas214eqymWLWQoF6oCiGYLXRwzL(wolrrrWlzfVBKYlNlQAv39ri(gJ6Q8dH96((oKqHfUgpA8vb07GNVpr8wfLOLlIXNnDIEDVkIY4lP(8ZJIZexdALeHHnu(NjLMkT61zeg5bI8bhqKA2hZIzCerCePhRrztUBaV2LPZXXUlZHTEEe7r5GvJlv9zdwTRtpMhIE8o6aAI4c(EFQ7wHQ2Gr(GXVne2jmk9p25Y)0mgMZbbYSYEDNKHRD7cfUtkYHJIwJ5ZY39WO(u97CsKjJdR5VcUuZHUALZAxVK52m4kmDnWt8KK9SYdk9u(5sqJkKRPoH07qgpXig84HoivhCiJChU0PULqSGVII80CAdsDBu6ABYPhxFSyBltGp4OtjS4d53X4rKTAcSiLuLTj5Z44oLrAgItcG1qsOl(7N9(IAKTHs1C4ijfea3INc7E9epuUX)EeH7az(4qcaaXhD14YZ8EK8Lhv9PoRiHe2Mj6KQWRgL(cvoPuyYDkK1f1i60HzfOMTs1vpHHhZVNMjB1isWjFqzdzNtokp3(LCj7iUavZMND07XrvdR8K5QwghX4JuLI42nhrwspS309Vg2OjdmoP93b)iAQT7itPB2hzESs3PfHzqfyI1uWte6n4wFnU8MCbHk(Tej5PpZlXiVWIjwwi9ktYbNrwExmh5Jd5wSniohhzHdrl9HcugpgviltzshPj24HLl(fEE8Uj7l(0LeUimG(CFnMxZWXpPI1mFfCw4oX5wRBk5lvLUp9EnBpg8x9veNzM8y5YAPHGAyD3(PB3Rl)XxER5LLc4ga5xo1pZLAnGmpLc40KBIy4wwT6aYU6xnWdidOMkRFjNXCsjOv3fAid5xGHsezljEHsfa7sJCh05qKGW8RhKto96HeuM0DhS3E5Fixt1oGm)HYJOR2GNZzpEb9oI2O5JG8YhY(Lmq(y4rEo08iknOiKDHa)oj)PJ47R9kXxuDMsR4drIMi64t)0SBMQ6)R81iaPIJJWBrvRZCSHY13pgPP(GKK9p2v)YJjlpCsLnd6adSsrb)vC0ddfaHJy4OTW4deafrxklUMVrEWyJykdeOjqbulxaBGGN67t2tcKeNpDwJdgiWr9sZvu3ywcEm1SUXgeB3c1B4kWjDRvyJVYOVzFD(Mo4AY6stwhoQ0HRK1crX(qH(QJozFginmX(AeWkCFN65DrSudI6q)ApJATTLb1tvwTML23WMEQYIcTJFC4wQXRsBLxQMiHWSws8j8hY7QxNkFU1isB(CjdrccIdbi4ScY1zjYDB7kq)mPat1tDMeFnjHFo0GvwMGZQWkLXxjJNl(u(RjFf7v4ZUu6Dt)OlngGmxxFxjYGi4nwu8oUt5Cr)(zF4dLcIQrPhJGwAOcHp1nLoAwqitnt4szR1a8915hUkl0D5rtIDVVIbuZQL987G8xbfPqIsr1dmbxlZmh4p(jjpotp7B)poYzp75LGH9C3iijVicYEEhD)MWPnhGNIUl6DTNR4EZHwo(lcRUVl7PBBMW4F9504RBB3PSVRdB8aBIliJRKyT1TZYnNmAfTHYITwsPPBVtT(NYYUJKvt3I1rTPYgjZkn7nfI7ngeNsgYMLwFj3Mq5VTELlZXQrn3U8AQl9nbuENbOKLwXzghvYLraI)UjqKM5X5gdkDZxaH3BaczeHRigAMczQ8NtOIpOOcfBQmD5QBdEr(2joKl(XufHxOOnXRKjTcCNRBwuvs3j1RAiM60BYHq1idTt15ZTO2nfcQcb9mVdspr9Ks3uiNJm3RMqnnXGpP8nfdQal8Aqfv3A3dU9jXIPqsY(1AgfdQ(2wyYsBYuSTwhJ)IADDlMLHo30zFulOdO03vxi5KYJFw4263N9SnEmLpdQ0PPEjIPGHf7q6GWn2ihc7hjcLof1R96wYopIoHM2lPlfQAOxOmf52ETSAtkheoKlbZdLEft1L8skWCzPOuaWTMsC5LXHIZeBf1sxrP7ZuMzQK64zHl8mqKrPtPHsAF(CPTUMWxhfh1ZXrPpXuATVS2OuwmUPSFu6amwFFJLwpKm82XlsPbBmX1MBOXqYI11MKBn1KIN1lMslZusI)POCJwWYszhqvtM8pdbZoY)sPdWuEJjFaXNfMDhyMPzQ2vdx7K(PgYU8fr(1xgpNPelZ(gYpl8zDJrN93BzkJZNtnnKsdK2IAMIfbFRi3zU5Rsy0Kp8RtY)iEY)6ycTQMEMP(dKWw0IOYiX1o7mxtcu10Qmb0CMK(ec222hUCwM(ecw1uFmbwDmq9Pd2VPTD2kJDQpHyTTFKkt9L9rgUQxFBcUhz16tiuvVVmhixiIS2etwRjzhjlBt)EPVr9QR(0y264bAVicRezDLCa9MHSNefzpfoYErjjBTSKv6GB4Zc2qVxpN4rcNt5lT1xWuTovjum1FHuSFHatrPxcogBkqZTYPLyPlKXT2wZ82gRnV1yvBs6jdvHeQsvBQQ4M7k0PQzt1z2u94NQEpHQ0onvZLxiK8)ro7VrWofL(nc29nc2LD9sBjyNrwoB4CRqwNgLcA5DdTDfwgvafZ3qHAg(V4TW1hhwmo9FVRjVG9Fm]]
 )
 spec:RegisterPack(
     "Fire (wowsims.com)",
-    20261123000,
-    [[Hekili:1Iv7UTTnu0NL8NmlSaj7K4UMGOc0HTU1H1IbO(BjtrDLnNLffiPsMhm0ZEVuswF7puCdcGGeVKNZHKxE5j2DM73CDcikW9R3o923nB2T3nD6uxh12eW1jHqxtwIVet2Gp)etazlM8c)fjBJ0KY3yO7Z2iojqJJFkls95yx)bHuMauxNV8X)43FmebY1zfliak6niPdc)JzluRWglBZkKlGNbr2IaiKKgPYw8X)5VZwGnNTOC4PmlntsRnOYTcsKwKKiPvaaj6EyIFz(VsESXni2csSmcLAa(oxZftMTGeeWJ)j8L1WwPz2IFJOipoGgM8Lp)neKvkvI8rlRLm1QuFTST60vdetuQe)PHtNc3hsF)DM4cNGhYIW1bcvX4XsZebGd2NOSt2k4(rePk7VkdAZOGNFeNU(gwO9kGePwzUoM)s81LFKqvpzlbLIfVuAw1DVIWva9Z2wfTiv8y4Muj4Xdd9wsdSNDEq3y4haCSBEjCDlVw8RryakOKOiVIp9Iys1n6StB4zoLKZjYYKRkIBwTswW4UnKyIze)PEHPCPYOjlvHUjKttLfQFIFAyOwHAP6LMykv4re77UUpFW)b0uD3AHQoZ3R9wl2QKYf0vLeDBortcGCUYhWZPrXGG4ZIyQTfC(08DhUhcydHflFAUX1NeN73Tx7fQOHWBPCivaRj93qpb(2ZBccMsYd8ctfBVuGaHeeRrvEHaHBx6H7HLz8i40xx14cHupAMc2iVqC0fdsLdFmAuaPt69wcBUqyWLhsCz2Bro6v5JUz7MPj7634(8XYeTwXO4dJQZpTcn8rOYUSHjLy5tzZJN5mxgWZNie4MjQOUha9XciTQsuFQSSmbLZJcWxAgPCs8b7gdsJuXmO)X5QwmRknzlasGxeSfRBHfFZLqUMbCLFj7)HauTxxIFR(wOlJbWuF0SU0xSceI0eLhIDEToS2Qxe)d2p8qXw2Hb)A8(NNnN1oKXUQfPHgYiLVbUr3Bax8C6icC3XMVxvTl3oQ(RTg76juC131bVoxIa2XBJ(AiP2cuLSXp(AU5kiM4hbbU)6(l6DDArNRdvGvlemIRZixoDvOm6WrZvlxNolx1sOwNnPF8zhV9Ph6j5D)iNKhlD5sYxgiHb1Us7Un3R6XYiQSR1uPN2QuxxEdLq0OMVM)kkByJBCK23)3qBrhJ2A3DJN5Eod1KFFhYhy3URrWt4eSwWDDBwCy3R4)iQoddvX8dRIxJTXAjuf11j)Yo9ckY37oqYu9Dw6E9lhwvN0B48D)WmzEexM1kViw1S8wT(F)zMyv4pT587KMB0W)WzcFTZ1rtXSPNlhvMAhphDRSCiogYV74z7ClYuzfE8uCUfuQDjpEo6w34qCS3a94zOBnH9i20NB7ZKd7P(TWuDUa7wePwkhWmDV5WEJ4TlonRBDNMvN02MhSkDpJ4VcN45S3TQrNkm53lx97TCSBMRR9w8NdjvTIlCD(tynUDNTyYNk)rEYd7(9d]]
+    20261202000,
+    [[Hekili:1Iv7UTTnu0NL8hpBmdz78rxtqub6Ww36WAXau)TOPKUYwZuIcKujZdg(zVxkjRVLDuudcqGKi55Ci5LxEU2EL93ST8OkW(RxV863Tc)3YLlTTu7JbBRyQ7o6g8HiAi()pfiGJRN(m)zzqO0WLhot3N9mo1tJJtsat95iBNoHugdU2wF5J)XV)GpcKT12appiR3G0Tt4F44A1w8J5FBHpxapbIJR9aFActDC9h)N)(4A8ZhxNp8KGfAMKlcrLVWlwUGgZKl8aiw3dd8nJ)vYJMnhXwqJKmuQE4ZCnxbYJRPEE8OFcFyhSxACC9Vrv0h6qdt)YN)gcYwLkw(WIfBcuBtC0YErJUodXeLk1zP)YLWT(UV)gdCHtW9dy46a1vfWJKgXcahSdvzgVxWDyuP64FL3OzGlqCyC3DZd8n3cuMARXUi(ZrtYFj2v9OPeuQGOnsJIUtYAUaOF2CrmNTpKlI3sWP)oYQ5CCnwquuXgqzUstGETJi5moPOZvridtPIhbZtKaH77t246Ln2llUkdVd5P)c2nKz9xET4xIqhu4szms2RewGunxhFBcpXDPPCISm9QS2nk2lYy8qinIAW4p2QzxUunR268PMM7ZDtKzQFQtIVVwHAPssInKk8qM5ntAZh8FGBIUB1qvF2Hup4a)Q0LlC3Mt01Pen1ds5kDapLWIab1jGfO2NX5J3DO)EiGqAqK8X7Mn5I4C7HtAptfveEnLdjcyhT9g6fW38UQGGb1CpIFIy)ybcesqSdv5ibc3U0dNGhIiuC6Rp7msi1JoqbHYrIJoDsIS7JrdciDqpzdeosyWLhAuE0Bwm6vPJU63nsIp0(JNIhZd0Q1Ml(VzfNFQ1u3hHY7syGuIjGLvpEMYCEdehQqGBMOIAEa0btGullr5PY80eUCoZdFOAl5tIpywzqAKYMbTpoxJvbMEXHZufPNtb2JM(CAQEWBs6lbHHjr4oaXhX2b3eo3CFCOPVMHrJCHXGJrrIxtbq9imypMvocYwGt3ramUAtW)dE4EXK8vVA9nBvFwhyQt8uMypsbcrsSIKQxmtoEZbHX)G593Nfq2p4tW7NFYyv9MMDOieORHmq5pddJBnGrpNoJapCU57vfXW1Bv)2(zhAjuC132cT7iraB49tFjRuBrSq24lFn18jerDyGN9VEYiKTvn6STCfyUqra12AGlN2kugn4O6QLTvJLRsjuQZQ0p8OJ3(Wd9K8MFKtYZfUmM4LocyqTR0U)t9YFUiIc7Svv6Lnc20fCxbeL41HP3sf000STvvxZAL3X(qLBl19OaSkgGh2eQTZznT3oaAl9fpCMB5Pwt(D9UE2Rf6l4HUuWn9PNLiHKvnAz0lQI31VkEngURSVFQvBRuBc570)spbQL32R7177xvx0v9Dh(Hzp)m(ZlvEwBfZYR16)(xyGvMZ(QZVlAlud)QLVq8ln9pCoAMsPxokQhy4C0mNsFC0vPcdNTxAwMIQigofV0mkLfymCoAM4Opoov7XWzOzsHtiwTeH6hk7UCK3I6rsfyZSiLsPN6qAnho5JVE2Pvnt8un9KUIJott3QgMxrrmPS3mTrJum6lHBEYVqGNkZP1fZV8clsjOpNeTw3ghnnp5x1WsAHrJJaL(Njm)xf8C(JkVLk7plAIAlxyB9NWo8CXX1t)u(pfzAZ2F)]]
 )
 spec:RegisterPack(
     "Frostfire (wowsims.com)",
-    20261123000,
-    [[Hekili:1E1FpoQnq0pl3)KUOgr(XU56TRwQ0v1ETxvVtvI7VHymdjUXbJSn72ufLp7DmKyiecjC5ofPiaB)EppEMHhbtc(sGFmrdbFE64PVDYKP3pE84aF9MmiWpJqxrwGxKswJ))bPqPtysy387Ev8QITw5sfRDmtCdxqInGfLZ46pMge1kUQmGg4)P3)7)2tgGc8xYIJHYzdk6554PDZ1lXhU)zJses4fqUBEmKqY56DZF)F)x7MJpE386yKZgz4unAnUrgfNPgrY44YtICXlC)hLi1ziITKKQ4OEJXRfgUyQDZjXXI0FaVyfSr5UB(Vs0KNArd39Pp(feKLADM6PrJwW0lZJmYEuJP6GyIsLenoz8y4He67U3fJEsrcJJbdcvZePk3mjGloIO9Y2ifrCIsV7p3pOhJcHrCbD1qwI3sGW1lDxLkEnDW(BYO6N9uGwZsxOCTtpSCylq)O3OYNO0IuyyUccfjjHlOXEtUoORT8ZaooTWmH5jFT4xHqluqjCEy5THCMsp0KN6bViOKcorwU7nLJ7AJKLmUDnjL4YfpFYWum5XPolkQqsxomrqZvEtla9UyikpjX1KKf(sopfKKigNP34Q0yrZZZ2E(ziH1ewQ65zodUiopS9G(lvHl8Van3eECosJqUewroniFb89MvhemnrehMKl3CRabsfixHQ8gbcptmlpel9dj423ueFJqAwntdRv3ioM8NWfW6BegBE3(8RceURaamF3CqhMNTFH3p40K5Q8H6OwW9jWUxwPlWJhtunX0NCFI20Jw(HgOHrcUUjWryvNbUdI54zxwEzxJRTA0tcK4qoSblvX(nf1MfkcWi0c2)bXU5zd2J5rZTesNwW0K5BR2TfOPAqkZZ0HihfL5yBLqU4N9E8XYQ3ZtYaS17lUtoEiNT2UiTTKEUnCCgC6c(MT36qOB7AF)gQqWJXRAmQ5UnoBprW4PrGp(gnfcyJ3XB6eRmwbSYhV5ZfonGusehId(LdVRlW)i6c8PsS4uYib(9mSgOrzCgoQeIFrG0mt)6HYa)gXYJes)Zx((NWy2U3)9z72vk0TKd1sseUl0gNFfw46klX6IPUsVSdIMMFAljPw)Bd)wkR5UPFKEQTO2oS6I2ktp9N5tmmzi)HgK3YPDt)rxWGuLGBAcRSbqy5NmuLkIQy25vXfncnB73mhvDyPQAxvowTciu)V9kpclnJvF)Drlbg4)PRe(kBA9MI3DTuynW1BkE8kPOnRD9MSjJVs2SU(6pfnBjDokoyiS)m0SJuT6IVgJGvsYoQnpEsbHn7fvryNweRaUYFzdKB2OXUGJ8iwm1MDdQJTXIzDz1LvZY3Hy)K5UElsv8O8NpjxVuid8)dyfESGFi)h2)D6fdh8)p]]
+    20261202000,
+    [[Hekili:1I1FpoQnq0pl3)KguJij7U56TRwQ0v1ETxvVtvI7VXXadjUXGr2MDBQIYN9o2Kaec5hC5oTsraE87984XdVLGPbFjWpMQHGpF3K7E7u8NjtMe4RxNdb(50Ov0f4fz0u83pifkDctcBNp8vXRkwQYnsK6ycCnxqJnGfwW46pMfe2jUQCikW)tV)3)TNmaf4VKfhdLrdQOtZXtBNRxIpC3ZgNiKWlGC78yiHwW1BN)()(V2ohF825nXOGn2WPACkUqghNRgtZ540tcDXlC)hLiZzeITKMP4OEJXRfgUyQTZPXXISFaVyfSw5UD(Vs10N6qdd)0h)ccYsTox904Xly6LfHgzpUvOoiMOuPHtsMmbEij6D37IzpPiHXXKbnsZezk3CjGtoKQ9YxlfHCQsV9p3nOhlciHCr0QrSeVLaLRx6Ukt8A2GD3KhPF2tbAnlBHYTkCs5Wva9JEJZf81Pcz(scU8xrMosG5yjrtLlaT3udbM0grj4csvWnrOetLwKbJkuarKKqwefxo3llUgtVd5zEcggYS5jFT4xJqhuer5Cs5TeotPhzQ09GxerulNildFt54Uv7fLmUjLMrD5INpA4iS8ZPjlQiHmA5OeruHY7olOdJHWIKextzk5LcEgiPHmotV2vPXJDppBZPJqcPuwM65zodUiopSzV(lvHl8VquHj94CGgHcjSIECs(c47nRjiyHMiMKuixFRabsfixHQ8gbc3tmtNGf2ekU8n1Z3iKMzZ0qQ6gXXu)qwaP3imv1D7QVSim0cawVB2Ojf57M49doUyUUEOjQwUpc2DYkBbU9yYQjMoT7k0U7GPVVfmjuW1Tboep1zGBVyom6YJxhHMzOQos2GJP2RTD3G4b2ByPPfzyMIKGCeI6Qjoybaf70KYukSFR6grZ0zLtZIGBbh3QEnEsGgt4WASrugu25XMVbC)Fb7)Gy3I8b7YyheBzcZPdmnNRR6Lv1(jtdszrUMy1n2edBAs4IF27Xhl7nDAsgGVA6f3PhoKZMQEKDnLEUmCCgC8e(MT2oJq3CU19BIecEmEvRrn3T2zZrcg3nc8X34RqaB5bY8EgLXQuL8XB(S1jgKrd5qCWVS3lqG)b0f4hjXwpsgnWVNP1ankJtWrTq8TjstK(ntLb(TYLhiK(xV89VGXSCV)7ZY9CLq3snuhfr4QqBCgBT4EUQKkxEnv6L9h12Cyxfj141HxWAf02lzGFtZKgL3XosJ38zIOcSg(c73c6ydLgAFOh0wBxS)mFKvtd5Zoz(8KolVG1YAb32(AzZfs5)UwDzoQI3EAvCrlKZ28nZl6zmJwVQkhRXHtu))0vUfwAJT567IMPmW)URe(AdU9MIhVwkQS(2BkMo5k5OlxX9NT2nJofBvgM7pfTBgDkk27LU)m0ULuJdgFnEOB0qC)OvfY2wGtB3mQMWZ6UUg4AR5TqUDNMQjCG9ABOTBh0eBJ78MY6CU0TG1(S5b8APS9lrUEJYwcAF6CpbT8ZFR00(eAZxUAn6FBeOnFPNDFyNZ9U86cNY)8Pf6LczG)FaRW63TZh(HDFnj7Wb))d]]
 )
 spec:RegisterPack(
     "Frost (wowsims.com)",
-    20261123000,
-    [[Hekili:1EvuVTTnq4Fl9LUymdzRKMMMGOa0HTU1I1Ib4(SKPOozZzAsbsQ45Gb9BFhfTKLKLTv82EjrIK333X7UpDNd9d)E4SeIbc)21tV(9((xFZ0PtdNz2MbHZYi0vKf4dcYA8VFsj1MI5xTrUrZwR9OY1JShAlxssSafNZ4MplcJ7ftDgqdN91p(R)YdPwKcNTKLKaUJdAA)e8qXCZsOy(U1MKkvWZGQyEcKsY54X)4F87fZXLlMxzFoBILm9K1O3pjjtpHKXrtTB7Hp69NAPy0yezfrO5ORMGplTmX0fZjjjsXpGpSc2Q9kM)Zed5HE8GR(6N)ocYsJjt)WKjlyML5XwNEsNJocXe9ls800PtH3Ls)WnEyGtjtzCmUsOgMuO9YuaACmXeWOqumrPyGAmln4nX5PPEnw0lpR4lhy2pg4UIXsmSuTTdlUKUYI0sGWnl9wjKBeVD3lzuZJbAWyyIfAV6Jh52UgieD3kAJuaJZ1qKmnnAbnjWFyq3W8JaoESOmPDLlf)9i0dfucNh5EnIZ0MX266G1ebjYiLCTLg7BwCJ4YhdUTP1qUcwro0XktoPiXGsJ7e5kZAKHqBXiQmjknxT9cTh3duRWdDz2RKXwRIqPuerrxAfgxgswJygyT(YmVmyVawFzw3FcKibla21FgIabSMb6NcUPLLsEsKwqYoK4REJ7yOYvugKSN1vN93uSSibFO9EkynHjqkUBuBo2FMXPsAU2rqcuE32Weg7DJUKX5EAd(X12fywPhNiOqtJVQ)4IZC)3w781k)DE(bld)fqZTcLrJ6sA1NAC0E9(SHITGLG6Pn4NC2DPFSDC9Wp44TxpfOasseh2Ijlb03jSYQNLusPKVm(OYZmrT1HpfC)97ngZ2bhlsFIy1tb(TW4yX7xhe))uwD7O(C1EYsNUXGZ0yo7LxiQKIVeod7fPXT60y2QK02(3Ob4)(w5qbGGeZHKWFkCgvHcEfJyBWFQGtvNm0IgxRWzLoSfwds8)ASRZATb(Moa3iFyprdxBxgRj3NkxD(KLL(3D07vF5O23MDRxFFU2c4TDaSYGQ0jEgCcQ9kP(sCv20sg2xwOPYZbAdP3ECQLQoY3nb2PyUEAIMrKZ3jV7qi95Zhlb3ykJxhPhoEYRPUQ9WhVEMpyWLtxv1EmLgL3D6q6u3rUb4BuT0tf2XUzU5EoVuflRruF)arD)erdf57gkY1ZknuK)WarUVPOgkh3pqoQNVAOa7pDGixn61Gb(49bSq2AuRbwaABWyrEOA5)Z)y9DLFS2VROEp4NAwTH0FZ)4s2lDsUtok3z7l63vM3n53)mEdOdLFxPELf1oQRnr9Vp9SnkQy5mnp7Pzq)uJKtYnlLiK)gSIXz4Vz)t7(j5LBh(pp]]
+    20261202000,
+    [[Hekili:1IvBVTTnq4Fl9lzXygYwjnnnbrbOdBDRfRfdW9ZIMsIYMZuKcKujZfd63(okAjrjlBR4S(fBjY7EUJ8E7Xo0p8BHlsWAs4xVA(vVZh(y(85Hl0BZjHlYXXBWRGh44m4ZpkfkD5YlFw8SIMP8IfztmcTLjWjgGIkOm9N4HrdIPkNehU4lF43)T7tnifUynnjHyfNOIh2a3xUuVMuUC3AZsfsYtez5YeskUGbI)H)6plxclxUSw)c6mJXuZYaVFwsUAgoNbQA22dE07Vvc(KPaYsmxXaxnbEwySevvUeNKi4)e8WgYwLx5YFfRX3pGhC5x(03aqwR15Q7NnBfvVUiY40Z6j6eatWVWrZtNpN82043FThCXjfPugCVIJ1ubx5LljGYryDanMGIWsjLiNstdEturAQNZIEf5LFEp1(5a7rmsaxl1BBXIjI3yqAnbZ0R92WfpZVy3l5X6hcueTMYxP8Aehz3Ubia9CbBBMqMVgb3BBq(tfqOrI0y5kIoW3yaZnosjycuJWUiyXuPfCY0cfbjstrRItS6EANZr9bCpZkGyGLnRCU43IWaMigZyi7RigvPNAQmGdnhJ0cbtzVc4ydUiM4HGBC1MuijBW77yvH3uWWePc2bztuDIXGUqmrKGslKBpt9H9iYnGqNN(srKrleeXryz8AtG(8qYOevtYuNN6vx2RizNN2dhaXcIbaZ6prqeojJsupgCDhnfSeKIJZ33Wx(gRyqTpV6sYiRnp7FJH0Ie4HU7jjzykhmXTt6AJwzMMkIluwdKqQoBpt5AZzlEnLX8uAO9C3emtXldZJjUkF5W3lw19VOX5B6DSZZ3BzY)qIlmfktM03O1nRSM9Q2OHKUIMa1tpdnT2DOFO796(TSmlsLKiiu10sPskucU6LQ(tKKlQEHMLvWP6TOuq(i4m5IJkwa5QVwumEdiogsxodKSlZGbbv9wAbdzsLDTduxHHeGmQsbdguNJXAhl02ukqsWjGdSfY45KHKW0B6jrmUQVzvsMSixJ62m7XG7URvzOKj4qPRhjH7Xa)oyCOK2xge)yQnVzYqU6aP6hF(Sv1ig97Fhltk)C4cGsGc2Qh)it7iLHgfOa81xR4Mr44igjj8xcxelHUMsk2WZ6yxo1ekanCowHlQCydSAWWVASBIADb(6Ea7epms44A7IyU2(yXQthSmM)Th8CnumQ7Pz36nNNRmaEtpaRvOoCcYaezBRKgkWvRtNYWHIcUvEwqDk9AXPPu1A8DeHpMLBi15EJCA6q95cE8mNbO(16b9PogUWL74lm5XHg4l7aTp)XHsAoMzBzh(YT8EmlhkbZ9(0LhPtPtpkm2ohi7VrZjtea)DJ8KzjME62aqjdG6TJe1wkRJf53pwKBiZowKVBKipen3XAd)5J0inmGhnY9lSpeY1KJhnWhUC2azhYWJmd0m9YG8ylM)FFsWTvtc8p8OGJXMEmdp9pCn75Y1(OKTp5qx)(159d(dZcFeJ)87xRxRrJJwjv)62gP2rJFVXeVagTvgOF5BTbS87FTWFv)cxx)3Yv)1yIJ)daQCGdn4U3Vi414fwYcn)zrNKUqD6WjOqnaLGHYrQmoUqVwaq(hKnugTC5LFC3)pw12H)h]]
 )
 
 -- (1.0.0 settings) each priority's stable id: the store keeps its setting values under it, so a renamed pack keeps

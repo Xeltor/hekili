@@ -881,6 +881,7 @@ spec:RegisterAbilities({
     -- the client shows for an auto-repeat Shoot (a channel, a success per shot).
     shoot = {
         id = 5019,
+        texture = 132317, -- Ability_ShootWand
         expects = "travel",
         velocity = 20,
         school = "physical", -- the wand's school: U7 deferred

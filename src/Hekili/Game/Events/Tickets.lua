@@ -570,17 +570,37 @@ end
 
 -- A successful launch still awaiting its first outcome. A travelling DoT's flight ends
 -- at its travel bound even when the schedule stays open for several more ticks.
+local function awaitingImpact(i, t)
+    return state[i] == OPEN and done[i] == 0 and t <= at[i] + T.H[i]
+end
+
 function T.PullInFlight(generation, t)
     if not generation or t > lastPullDeadline then
         return
     end
     local firstLaunch
     for i = 1, CAP do
-        if state[i] == OPEN and pullGeneration[i] == generation and done[i] == 0 and t <= at[i] + T.H[i] then
+        if pullGeneration[i] == generation and awaitingImpact(i, t) then
             firstLaunch = firstLaunch and math.min(firstLaunch, at[i]) or at[i]
         end
     end
     return firstLaunch
+end
+
+-- The client's active cast can claim its SENT ticket. Other committed tickets may just be queued presses.
+function T.HasPendingProjectile(generation, t, activeCast, matches)
+    if not generation or (not activeCast and t > lastPullDeadline) then
+        return false
+    end
+    for i = 1, CAP do
+        if pullGeneration[i] == generation then
+            local casting = activeCast and state[i] == COMMITTED and cast[i] == activeCast
+            if (casting or awaitingImpact(i, t)) and matches(x[i], casting == true) then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 --- Closes the committed ticket of `castGUID` uncounted toward lost (its FAILED or INTERRUPTED).

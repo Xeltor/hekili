@@ -114,13 +114,17 @@ The **Arcane (wowsims.com)** pack follows MrRonit’s 32/0/19 build on leveling 
 
 Drag **Frostbolt (Rank 1)** from the spellbook onto a separate bound button from your highest rank. Do the same for Rank 1 Frost Nova and Polymorph. Classic and Timeline show exact ranks with a gold tint and an **R1** label. The normal icon calls for your highest trained rank. Hekili reads the bindings for these spells from native spell buttons. SpeedBuilder users can capture both icons and their keys with **Learn from Hekili**. After training a new highest rank, check the bar button and run **Update keybinds**.
 
+If Missile Barrage is still active from the previous fight, Arcane Missiles can open the next outdoor pull while you are stationary and in range. Put **Missile Barrage** in the game's **Tracked Buffs** so Hekili can detect new procs in combat. [Cooldown Manager](../wiki/Cooldown-Manager.md)
+
 On an engaged leveling target, Arcane can finish with Shoot when the equipped wand has time to land the killing shot or a quick pair of shots. It checks the wand’s speed and damage against readable target health and the available time. A free Arcane Missiles channel can interrupt wanding when the enemy will survive long enough to take the hits. Fire Blast can finish a target that will die before a wand shot arrives.
 
-While the global cooldown is running, the first icon compares Fire Blast, wand shots and free Missiles against the latest estimate of how long the mob will live. A wand already firing keeps its current shot timer. Fire Blast appears once current mana covers its cost, including a free cast from Clearcasting. A range change, a new proc or new evidence that the mob is about to die can still change the recommendation.
+While the global cooldown is running, the first icon compares Fire Blast, wand shots and free Missiles against the latest estimate of how long the mob will live. A wand already firing keeps its current shot timer. Fire Blast appears once current mana covers its cost, including a free cast from Clearcasting. The single-target queue waits for a Fireball or Frostbolt already aimed at the selected mob when its damage is likely to finish the mob. With hidden health, it also waits for a highest-rank bolt if an ordinary mob's health band is at or below 10% and its estimated lifetime is three seconds or less or still unknown. When only the short lifetime is known, the normal filler can still appear while the finisher waits.
 
 When mana runs dry, Shoot also works as a fallback. On a surviving target, the rotation can return to Rank 1 Frostbolt as soon as its mana cost is covered. It can also resume on a new enemy whose nameplate shows it fighting your group. While the wand repeats, the next spell follows its own cooldown and the global cooldown. A fresh wand shot no longer pushes that spell’s ready time back.
 
 Between pulls the pack can suggest Evocation, or Cannibalize for an Undead Mage near an eligible corpse.
+
+All Mage packs can suggest Rank 1 Polymorph when a second eligible enemy attacks you outdoors while you are solo. Enable **Allow Target Swaps** and show enemy nameplates. When the target-swap indicator appears, select the extra attacker and follow the Polymorph recommendation. Switch back to your original target after casting. Hekili holds damage on the sheep and skips area attacks while it can see or track the sheep.
 
 In a dungeon, the pack waits for the group to engage. When two or more enemies are on the tank, it maintains Flamestrike, spends Clearcasting on Blizzard and uses single-target spells between procs. To assign Polymorph, select a susceptible enemy marked with a moon. Raid fights and level-60 bosses use the pinned WoWSims damage priority.
 

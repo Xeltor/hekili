@@ -1985,6 +1985,22 @@ function Facade.TargetPullInFlight()
     end
 end
 
+-- Whether an active cast or unresolved projectile on this living NPC satisfies matches(spellID, casting).
+function Facade.TargetHasPendingProjectile(matches)
+    local t = now()
+    local _, _, _, start, finish = Facade.UnitCastingInfo("player")
+    local activeCast = type(start) == "number"
+        and type(finish) == "number"
+        and finish > t * 1000
+        and I.PlayerCastGUID(start)
+    if not I.Tickets.HasPendingProjectile(I.targetKeyGenerations[I.targetSlot], t, activeCast, matches) then
+        return false
+    end
+    local key = Facade.TargetMemoryKey()
+    local plate = Facade.TargetMemoryPlate(key)
+    return flightMatchesTarget(key, plate) and isHostileNPC(plate)
+end
+
 -- True for a living hostile NPC fighting our group. False for a confirmed idle enemy.
 -- Unknown for another group's fight or when neither unit token supplies enough evidence.
 function Facade.TargetInPlayerCombat()
@@ -2182,6 +2198,11 @@ Facade.DebuffRepeatBlocked = VS.DebuffRepeatBlocked
 Facade.DebuffBlocked = VS.DebuffBlocked
 Facade.DebuffCycleBlocked = VS.DebuffCycleBlocked
 Facade.DebuffBeforePendingPoint = VS.DebuffBeforePendingPoint
+function Facade.DamageImmunity(key, t, guid, singleEnemy)
+    if not issecretvalue(guid) then
+        return VS.DamageImmunity(key, t, guid, singleEnemy)
+    end
+end
 
 -- Scalar evidence from the existing event-driven player aura walk, including untracked harmful effects.
 function Facade.PlayerDebuffByDispel(kind, t)

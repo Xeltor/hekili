@@ -333,6 +333,14 @@ use conservative bounded suppression. Separately, `debuffRetryDelay` declares a 
 IMMUNE result instead of storing permanent immunity for that spawn. These delays are content policies, not API
 measurements of a diminishing-return reset.
 
+An offensive ability can declare `damageImmunity = "target"` with a single damage `school`. Use `damageImmunitySchool`
+when the ability needs a school for immunity evidence and its ordinary cast tracker has no school. An `IMMUNE` row with
+that school and one matching settled cast backs off the spell against that NPC spawn for 12 seconds. Two different
+spells that return immune in that school within the window back off the school. Observed damage of the same school
+clears the school-wide backoff. `damageImmunity = "area"` uses the school-wide check when the engine sees one enemy.
+`Client.DamageImmunity(abilityKey, now, guid)` reads this evidence for an individual ability. Mage priorities use it
+to consider a learned, in-range spell from another school. The live immunity event shape is tracked in U1.
+
 The worn weapons, as priority conditions (the sim's `state` only; the `now` context has `weapon.size` alone):
 `main_hand`, `off_hand` and `ranged` (slot 18) answer the size keys `two_handed` (`2h`, `two_hand`) and `one_handed`
 (`1h`, `one_hand`) from the equip location, and the kind keys `dagger`, `sword`, `axe`, `mace`, `fist` (`fist_weapon`),

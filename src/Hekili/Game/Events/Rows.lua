@@ -298,6 +298,12 @@ local function avoided(i, t, act, tie)
     end
 end
 
+local function damageRefusal(i, t, act, school, clean)
+    if act == "IMMUNE" and clean and not T.Crowded(T.uid[i], X.ANY, t) then
+        I.ObserveDamageImmunity(T.ab[i], T.uid[i], T.guid[i], school, t)
+    end
+end
+
 -- Our cast's own landed hit for the belief (aura audit C10: Families/Now.lua's `onLand`): a direct hit's ticket (no
 -- tick's, no swing's; each owes one row) settled as landed, once: paid by a wound or crit (at its row) or final
 -- (T.onFinal). A ticket closing with no row is not presumed landed: live, every target row is background (amount, flag
@@ -476,6 +482,7 @@ local function paySpell(p, n, pass, t, act, flag, amount, school, avoid, crit, d
         T.held[p] = avoid and 2 or (crit and 1 or 0)
     elseif avoid then
         avoided(p, t, act, tie > 0)
+        damageRefusal(p, t, act, school, n == 1 and pass < 4 and not rerouting)
     elseif crit then
         S.Stage(Obs.Crit, t, T.ab[p], at0, xx) -- our cast's own crit (the target's row carries the flag plain): GAP T
     end
@@ -667,6 +674,7 @@ T.onFinal = function(i)
     end
     if T.held[i] == 2 then
         avoided(i, t, T.rowAct[i])
+        damageRefusal(i, t, T.rowAct[i], T.rowSch[i], T.rowClean[i])
     elseif T.held[i] == 1 then
         S.Stage(Obs.Crit, t, T.ab[i], T.at[i], T.x[i])
     end
@@ -1228,8 +1236,8 @@ end
 -- no step fires an event synchronously (S.Stage queues until S.Flush, L.Emit queues its row). A new caller or hook
 -- must keep that. No guard flag: a step's Lua error would leave it set and refuse every later row.
 local function route(t, g, uid, act, flag, amount, school)
-    if act == "WOUND" and amount == 0 and flag == "RESIST" then
-        act = "RESIST"
+    if act == "WOUND" and amount == 0 and (flag == "RESIST" or flag == "IMMUNE") then
+        act = flag
     end
     if act ~= "WOUND" and not MISSES[act] then
         return 0

@@ -96,6 +96,10 @@ local recipe = {
     },
     leveling = {
         "frostbolt,if=mage_leveling_sustained&mage_leveling_spell_in_range&!talent.arcane_instability.enabled&(!moving|action.frostbolt.cast=0)",
+        "frostbolt,if=mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback",
+        "fireball,if=mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback",
+        "scorch,if=mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback",
+        "ice_lance,if=mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback",
     },
     -- extra (L1808, owner "Setting per line"; content outside wowsims's model, which never casts it): Ice Block (a talent:
     -- silent without it) at or below 15%, each the def-int-beyond-wowsims review's default and a per-spec setting,
@@ -103,6 +107,7 @@ local recipe = {
     -- potion lines come from the shared settings (rule 25).
     extra = {
         { first = true, line = "ice_block,if=health.known&health.pct<=settings.ice_block_health" },
+        { first = true, line = "polymorph_rank_1,other_target=1,if=mage_solo_polymorph" },
     },
     settings = {
         ice_block_health = { default = 15, desc = "player health threshold, percent" },
@@ -112,7 +117,9 @@ local recipe = {
 -- MrRonit's single-target progression is keyed to the trained spells, so early talent points, skipped
 -- trainer ranks and per-ability opt-outs use the same priorities.
 local range = "mage_leveling_spell_in_range"
-local field = "mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)"
+local field =
+    "mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)"
+local finish = "!mage_pending_bolt.defer_finisher&"
 local function castable(spell)
     return range .. "&(!moving|action." .. spell .. ".cast=0)"
 end
@@ -122,6 +129,7 @@ recipe.levelingFirst = {
     "cannibalize,if=mage_leveling_corpse&mana.hi<=mana.max*0.65",
     "evocation,if=mage_leveling_recover&mana.hi<=mana.max*0.30&toggle.cooldowns",
     "polymorph_rank_1,if=mage_leveling_polymorph",
+    "arcane_missiles,if=" .. opener .. "buff.missile_barrage.up&mage_leveling_one_missile",
     "arcane_wrath,if=" .. opener .. castable("arcane_wrath"),
     "frostbolt,if=" .. opener .. castable("frostbolt"),
     "fireball,if=" .. opener .. castable("fireball"),
@@ -143,9 +151,9 @@ add("blizzard", "mage_leveling_pack&!moving&buff.clearcasting.up")
 add("flamestrike", "mage_leveling_pack&(!moving|action.flamestrike.cast=0)&action.flamestrike.time_since>=8")
 
 -- Leave a finishing wand on auto-repeat; let an affordable fast hit beat a shot that would land too late.
-add("shoot", field .. "&mage_leveling_wand_finish")
-cast("arcane_missiles", "mage_leveling_finisher&mage_leveling_two_missiles")
-cast("fire_blast", "mage_leveling_finisher&mage_leveling_fire_blast_mana")
+add("shoot", field .. "&" .. finish .. "mage_leveling_wand_finish")
+cast("arcane_missiles", finish .. "mage_leveling_finisher&mage_leveling_two_missiles")
+cast("fire_blast", finish .. "mage_leveling_finisher&mage_leveling_fire_blast_mana")
 local burst = field .. "&mage_leveling_burst"
 add(
     "arcane_power,use_off_gcd=1",
@@ -166,9 +174,13 @@ cast("frostbolt_rank_1", "mage_leveling_can_fish")
 cast("fireball", "mage_leveling_fireball")
 cast("frostbolt")
 cast("fireball")
-cast("fire_blast", "moving&mage_leveling_fire_blast_mana")
+cast("fire_blast", finish .. "moving&mage_leveling_fire_blast_mana")
 cast("frostbolt_rank_1", "mage_leveling_downrank")
-add("shoot", field .. "&mage_leveling_oom")
+local damageBlocked = "(mage_arcane_damage_blocked|mage_fire_damage_blocked|mage_frost_damage_blocked)"
+cast("scorch", damageBlocked)
+cast("arcane_missiles", damageBlocked)
+cast("ice_lance", damageBlocked)
+add("shoot", field .. "&" .. finish .. "mage_leveling_oom")
 
 -- Keep translated cooldowns and damage out of the guide, including the spells inside the mana-recovery group.
 local sustained = "mage_leveling_sustained"

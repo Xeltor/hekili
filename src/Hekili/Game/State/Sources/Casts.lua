@@ -14,7 +14,10 @@ local Plain, Stage, Direct = S.Plain, S.Stage, S.Direct
 
 -- The castGUIDs of our cast and channel in progress (plain strings; nil none or secret). Only these stop, delay or
 -- update them: a second press that fails ("another action is in progress") has another castGUID.
-local castGUID, chanGUID = nil, nil
+local castGUID, castStart, chanGUID
+function I.PlayerCastGUID(start)
+    return start == castStart and castGUID or nil
+end
 -- Our last cast success heard (its spell ID and t), before its staged write folds: Sources/Forms.lua's poll 9 runs in
 -- the same drain before that fold.
 I.ownCastSpell, I.ownCastT = 0, -math.huge
@@ -31,6 +34,7 @@ S.On("UNIT_SPELLCAST_START", "player", function(api, t, unit, guid, spellID)
     castGUID = guid -- the facade made a secret slot nil (EventFacade.lua onEvent)
     local _, _, _, rawStart, rawEnd = api.UnitCastingInfo("player") -- secret: both through Plain next
     local start, finish = Plain(api, rawStart), Plain(api, rawEnd)
+    castStart = start
     if type(start) == "number" and type(finish) == "number" then
         Stage(Obs.CastStart, t, a, finish / 1000)
         I.Log.Cast("SPELL_CAST_START", t, spellID, I.Units.Sent(guid)) -- nil when unknown: CLEU falls back to the target
@@ -72,7 +76,7 @@ local function stopped(api, t, unit, guid, spellID)
     if not a or g == nil or g ~= castGUID then
         return
     end
-    castGUID = nil
+    castGUID, castStart = nil, nil
     Stage(Obs.CastStop, t, a)
     I.Log.Cast("SPELL_CAST_FAILED", t, spellID, nil)
 end
@@ -92,7 +96,8 @@ S.On("UNIT_SPELLCAST_DELAYED", "player", function(api, t, unit, guid, spellID)
     if not a or g == nil or g ~= castGUID then
         return
     end
-    local _, _, _, _, rawEnd = api.UnitCastingInfo("player") -- secret: Plain next
+    local _, _, _, rawStart, rawEnd = api.UnitCastingInfo("player") -- secret: Plain next
+    castStart = Plain(api, rawStart)
     local finish = Plain(api, rawEnd)
     if type(finish) == "number" then
         Stage(Obs.CastDelay, t, a, finish / 1000)

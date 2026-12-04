@@ -11079,12 +11079,12 @@ options.abilities.shifting_power.toggle	values.minor_cooldowns	Minor CDs
 options.abilities.shifting_power.toggle	values.none	None
 options.abilities.shifting_power.toggle	values.potions	Potions
 options.abilities.shoot	name	Spell 5019
-options.abilities.shoot.boss	desc	If checked, the addon will not recommend |T136000:0|t Spell 5019 unless you are in a boss fight (or encounter).  If left unchecked, |T136000:0|t Spell 5019 can be recommended in any type of fight.
+options.abilities.shoot.boss	desc	If checked, the addon will not recommend |T132317:0|t Spell 5019 unless you are in a boss fight (or encounter).  If left unchecked, |T132317:0|t Spell 5019 can be recommended in any type of fight.
 options.abilities.shoot.boss	name	Boss Encounter Only
-options.abilities.shoot.clash	desc	If set above zero, the addon will pretend |T136000:0|t Spell 5019 has come off cooldown this much sooner than it actually has.  This can be helpful when an ability is very high priority and you want the addon to prefer it over abilities that are available sooner.
+options.abilities.shoot.clash	desc	If set above zero, the addon will pretend |T132317:0|t Spell 5019 has come off cooldown this much sooner than it actually has.  This can be helpful when an ability is very high priority and you want the addon to prefer it over abilities that are available sooner.
 options.abilities.shoot.clash	name	Clash
-options.abilities.shoot.disabled	desc	If checked, this ability will |cffff0000NEVER|r be recommended by the addon.  This can cause issues for some specializations, if other abilities depend on you using |T136000:0|t Spell 5019.
-options.abilities.shoot.disabled	name	Disable |T136000:0|t Spell 5019
+options.abilities.shoot.disabled	desc	If checked, this ability will |cffff0000NEVER|r be recommended by the addon.  This can cause issues for some specializations, if other abilities depend on you using |T132317:0|t Spell 5019.
+options.abilities.shoot.disabled	name	Disable |T132317:0|t Spell 5019
 options.abilities.shoot.dotCap	desc	If set above zero, this ability will not be recommended when it has been applied to this number of targets (or more). If the aura is refreshable on your current target, this limit is ignored.\n\nSet to zero to ignore this limit.
 options.abilities.shoot.dotCap	name	Maximum Applications
 options.abilities.shoot.hasIcon	desc	If specified, the addon will attempt to load this texture instead of the default icon.  This can be a texture ID or a path to a texture file.\n\nLeave blank and press Enter to reset to the default icon.
@@ -11096,9 +11096,9 @@ options.abilities.shoot.noFeignedCooldown	desc	If checked |cFFFFD100and|r Cooldo
 options.abilities.shoot.noFeignedCooldown	name	|cFFFFD100(GLOBAL)|r When Cooldowns Shown Separately, Use Actual Cooldown
 options.abilities.shoot.noIcon	desc	If specified, the addon will attempt to load this texture instead of the default icon.  This can be a texture ID or a path to a texture file.\n\nLeave blank and press Enter to reset to the default icon.
 options.abilities.shoot.noIcon	name	Icon Replacement
-options.abilities.shoot.targetMax	desc	If set above zero, the addon will only allow |T136000:0|t Spell 5019 to be recommended if there are this many detected enemies (or fewer).  All other action list conditions must also be met.\nSet to zero to ignore.
+options.abilities.shoot.targetMax	desc	If set above zero, the addon will only allow |T132317:0|t Spell 5019 to be recommended if there are this many detected enemies (or fewer).  All other action list conditions must also be met.\nSet to zero to ignore.
 options.abilities.shoot.targetMax	name	Maximum Targets
-options.abilities.shoot.targetMin	desc	If set above zero, the addon will only allow |T136000:0|t Spell 5019 to be recommended, if there are at least this many detected enemies.  All other action list conditions must also be met.\nSet to zero to ignore.
+options.abilities.shoot.targetMin	desc	If set above zero, the addon will only allow |T132317:0|t Spell 5019 to be recommended, if there are at least this many detected enemies.  All other action list conditions must also be met.\nSet to zero to ignore.
 options.abilities.shoot.targetMin	name	Minimum Targets
 options.abilities.shoot.toggle	desc	Specify a required toggle for this action to be used in the addon action list.  When toggled off, abilities are treated as unusable and the addon will pretend they are on cooldown (unless specified otherwise).
 options.abilities.shoot.toggle	name	Require Toggle
@@ -19251,7 +19251,7 @@ options.packs.affliction.Affliction (wowsims.com).lists.action	values.searing_pa
 options.packs.affliction.Affliction (wowsims.com).lists.action	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.affliction.Affliction (wowsims.com).lists.action	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.affliction.Affliction (wowsims.com).lists.action	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.affliction.Affliction (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.affliction.Affliction (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.affliction.Affliction (wowsims.com).lists.action	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.affliction.Affliction (wowsims.com).lists.action	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.affliction.Affliction (wowsims.com).lists.action	values.soul_link	|T136000:0|t Spell 19028
@@ -19378,7 +19378,7 @@ options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.seari
 options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.affliction.Affliction (wowsims.com).lists.action_name	values.soul_link	|T136000:0|t Spell 19028
@@ -19640,7 +19640,7 @@ options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.searing_pain	
 options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.affliction.SM Ruin (wowsims.com).lists.action	values.soul_link	|T136000:0|t Spell 19028
@@ -19768,7 +19768,7 @@ options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.searing_
 options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.affliction.SM Ruin (wowsims.com).lists.action_name	values.soul_link	|T136000:0|t Spell 19028
@@ -20101,7 +20101,7 @@ options.packs.arcane.Arcane (wowsims.com).lists.action	values.pyroblast	|T136000
 options.packs.arcane.Arcane (wowsims.com).lists.action	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.arcane.Arcane (wowsims.com).lists.action	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.arcane.Arcane (wowsims.com).lists.action	values.scorch	|T136000:0|t Spell 2948
-options.packs.arcane.Arcane (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.arcane.Arcane (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.arcane.Arcane (wowsims.com).lists.action	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.arcane.Arcane (wowsims.com).lists.action	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.arcane.Arcane (wowsims.com).lists.action	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -20115,47 +20115,56 @@ options.packs.arcane.Arcane (wowsims.com).lists.actionID	name	Entry
 options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0001	|cFFFFD1001.|r Spell 20577 - |cFFFFD100|cffffd100mage_leveling_corpse&mana.hi<=mana.max*0.65|r|r
 options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r Spell 12051 - |cFFFFD100|cffffd100mage_leveling_recover&mana.hi<=mana.max*0.30&toggle.cooldowns|r|r
 options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r Spell 118 (R1) - |cFFFFD100|cffffd100mage_leveling_polymorph|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_opener&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_opener&mage_leveling_spell_in_range&(!moving||action.frostbolt.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_opener&mage_leveling_spell_in_range&(!moving||action.fireball.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 11958 - |cFFFFD100|cffffd100health.known&health.pct<=settings.ice_block_health|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r Spell 122 (R1) - |cFFFFD100|cffffd100mage_leveling_nova&toggle.defensives|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r Spell 10 - |cFFFFD100|cffffd100mage_leveling_pack&!moving&buff.clearcasting.up|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r Spell 2120 - |cFFFFD100|cffffd100mage_leveling_pack&(!moving||action.flamestrike.cast=0)&action.flamestrike.time_since>=8|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 5019 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_wand_finish|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 5143 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0)&mage_leveling_finisher&mage_leveling_two_missiles|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 2136 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fire_blast.cast=0)&mage_leveling_finisher&mage_leveling_fire_blast_mana|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 12042 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_burst&(mage_leveling_wrath_ready||buff.missile_barrage.up&action.arcane_missiles.known)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0017	|cFFFFD10017.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)&action.arcane_wrath.cast=0|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0018	|cFFFFD10018.|r Spell 12043 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_burst&mage_leveling_wrath_ready&buff.presence_of_mind.down&buff.missile_barrage.down|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0019	|cFFFFD10019.|r Spell 5143 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0)&mage_leveling_one_missile|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0020	|cFFFFD10020.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)&talent.shatter.enabled&((action.frost_nova.known&debuff.frost_nova.up)||debuff.frostbite.up)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0021	|cFFFFD10021.|r Spell 116 (R1) - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt_rank_1.cast=0)&prev_gcd.1.arcane_wrath&mage_leveling_slow|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0022	|cFFFFD10022.|r Spell 400574 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_blast.cast=0)&(buff.arcane_blast.stack<2||buff.clearcasting.up)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0023	|cFFFFD10023.|r Spell 116 (R1) - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt_rank_1.cast=0)&mage_leveling_can_fish|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0024	|cFFFFD10024.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fireball.cast=0)&mage_leveling_fireball|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0025	|cFFFFD10025.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0026	|cFFFFD10026.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fireball.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0027	|cFFFFD10027.|r Spell 2136 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fire_blast.cast=0)&moving&mage_leveling_fire_blast_mana|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0028	|cFFFFD10028.|r Spell 116 (R1) - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt_rank_1.cast=0)&mage_leveling_downrank|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0029	|cFFFFD10029.|r Spell 5019 - |cFFFFD100|cffffd100mage_leveling_damage&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_oom|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0030	|cFFFFD10030.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffevocation|r, if |cffffd100mana.pct_lo<=10&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0031	|cFFFFD10031.|r Spell 1259817 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0032	|cFFFFD10032.|r Spell 20572 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0033	|cFFFFD10033.|r Spell 20554 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0034	|cFFFFD10034.|r [Item 14152] - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0035	|cFFFFD10035.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0036	|cFFFFD10036.|r Spell 12042 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0037	|cFFFFD10037.|r [Item 5514] - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0038	|cFFFFD10038.|r Spell 5143 - |cFFFFD100|cffffd100buff.missile_barrage.up&(mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0))|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0039	|cFFFFD10039.|r Spell 12043 - |cFFFFD100|cffffd100(!action.arcane_wrath.known||cooldown.arcane_wrath.ready)&mage_leveling_sustained|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0040	|cFFFFD10040.|r Spell 1326079 - |cFFFFD100|cffffd100((action.presence_of_mind.known&prev.1.presence_of_mind)||(!action.presence_of_mind.known&(!action.arcane_wrath.known||cooldown.arcane_wrath.ready)))&(!action.arcane_wrath.known||cooldown.arcane_wrath.ready)&(mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0))|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0041	|cFFFFD10041.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0042	|cFFFFD10042.|r Spell 2136 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.fire_blast.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0043	|cFFFFD10043.|r Spell 400574 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_blast.cast=0)|r|r
-options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0044	|cFFFFD10044.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&!talent.arcane_instability.enabled&(!moving||action.frostbolt.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r Spell 5143 - |cFFFFD100|cffffd100mage_leveling_opener&buff.missile_barrage.up&mage_leveling_one_missile|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_opener&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_opener&mage_leveling_spell_in_range&(!moving||action.frostbolt.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_opener&mage_leveling_spell_in_range&(!moving||action.fireball.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r Spell 11958 - |cFFFFD100|cffffd100health.known&health.pct<=settings.ice_block_health|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r Spell 118 (R1) - |cFFFFD100|cffffd100mage_solo_polymorph|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r Spell 122 (R1) - |cFFFFD100|cffffd100mage_leveling_nova&toggle.defensives|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 10 - |cFFFFD100|cffffd100mage_leveling_pack&!moving&buff.clearcasting.up|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 2120 - |cFFFFD100|cffffd100mage_leveling_pack&(!moving||action.flamestrike.cast=0)&action.flamestrike.time_since>=8|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 5019 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&!mage_pending_bolt.defer_finisher&mage_leveling_wand_finish|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 5143 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0)&!mage_pending_bolt.defer_finisher&mage_leveling_finisher&mage_leveling_two_missiles|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0017	|cFFFFD10017.|r Spell 2136 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fire_blast.cast=0)&!mage_pending_bolt.defer_finisher&mage_leveling_finisher&mage_leveling_fire_blast_mana|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0018	|cFFFFD10018.|r Spell 12042 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_burst&(mage_leveling_wrath_ready||buff.missile_barrage.up&action.arcane_missiles.known)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0019	|cFFFFD10019.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)&action.arcane_wrath.cast=0|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0020	|cFFFFD10020.|r Spell 12043 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_burst&mage_leveling_wrath_ready&buff.presence_of_mind.down&buff.missile_barrage.down|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0021	|cFFFFD10021.|r Spell 5143 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0)&mage_leveling_one_missile|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0022	|cFFFFD10022.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)&talent.shatter.enabled&((action.frost_nova.known&debuff.frost_nova.up)||debuff.frostbite.up)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0023	|cFFFFD10023.|r Spell 116 (R1) - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt_rank_1.cast=0)&prev_gcd.1.arcane_wrath&mage_leveling_slow|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0024	|cFFFFD10024.|r Spell 400574 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_blast.cast=0)&(buff.arcane_blast.stack<2||buff.clearcasting.up)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0025	|cFFFFD10025.|r Spell 116 (R1) - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt_rank_1.cast=0)&mage_leveling_can_fish|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0026	|cFFFFD10026.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fireball.cast=0)&mage_leveling_fireball|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0027	|cFFFFD10027.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0028	|cFFFFD10028.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fireball.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0029	|cFFFFD10029.|r Spell 2136 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.fire_blast.cast=0)&!mage_pending_bolt.defer_finisher&moving&mage_leveling_fire_blast_mana|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0030	|cFFFFD10030.|r Spell 116 (R1) - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.frostbolt_rank_1.cast=0)&mage_leveling_downrank|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0031	|cFFFFD10031.|r Spell 2948 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.scorch.cast=0)&(mage_arcane_damage_blocked||mage_fire_damage_blocked||mage_frost_damage_blocked)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0032	|cFFFFD10032.|r Spell 5143 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0)&(mage_arcane_damage_blocked||mage_fire_damage_blocked||mage_frost_damage_blocked)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0033	|cFFFFD10033.|r Spell 1312002 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&mage_leveling_spell_in_range&(!moving||action.ice_lance.cast=0)&(mage_arcane_damage_blocked||mage_fire_damage_blocked||mage_frost_damage_blocked)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0034	|cFFFFD10034.|r Spell 5019 - |cFFFFD100|cffffd100mage_leveling_damage&!mage_pending_bolt.wait_for_impact&!(mage_leveling_wanding&mage_leveling_wand_finish)&!mage_pending_bolt.defer_finisher&mage_leveling_oom|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0035	|cFFFFD10035.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffevocation|r, if |cffffd100mana.pct_lo<=10&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0036	|cFFFFD10036.|r Spell 1259817 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0037	|cFFFFD10037.|r Spell 20572 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0038	|cFFFFD10038.|r Spell 20554 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0039	|cFFFFD10039.|r [Item 14152] - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0040	|cFFFFD10040.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0041	|cFFFFD10041.|r Spell 12042 - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0042	|cFFFFD10042.|r [Item 5514] - |cFFFFD100|cffffd100(buff.missile_barrage.up||(action.arcane_wrath.known&cooldown.arcane_wrath.ready))&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0043	|cFFFFD10043.|r Spell 5143 - |cFFFFD100|cffffd100buff.missile_barrage.up&(mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_missiles.cast=0))|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0044	|cFFFFD10044.|r Spell 12043 - |cFFFFD100|cffffd100(!action.arcane_wrath.known||cooldown.arcane_wrath.ready)&mage_leveling_sustained|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0045	|cFFFFD10045.|r Spell 1326079 - |cFFFFD100|cffffd100((action.presence_of_mind.known&prev.1.presence_of_mind)||(!action.presence_of_mind.known&(!action.arcane_wrath.known||cooldown.arcane_wrath.ready)))&(!action.arcane_wrath.known||cooldown.arcane_wrath.ready)&(mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0))|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0046	|cFFFFD10046.|r Spell 1326079 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_wrath.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0047	|cFFFFD10047.|r Spell 2136 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.fire_blast.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0048	|cFFFFD10048.|r Spell 400574 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&(!moving||action.arcane_blast.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0049	|cFFFFD10049.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_leveling_spell_in_range&!talent.arcane_instability.enabled&(!moving||action.frostbolt.cast=0)|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0050	|cFFFFD10050.|r Spell 116 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0051	|cFFFFD10051.|r Spell 133 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0052	|cFFFFD10052.|r Spell 2948 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback|r|r
+options.packs.arcane.Arcane (wowsims.com).lists.actionID	values.0053	|cFFFFD10053.|r Spell 1312002 - |cFFFFD100|cffffd100mage_leveling_sustained&mage_arcane_damage_blocked&mage_immunity_fallback|r|r
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	desc	Specify the action to cancel; the result is that the addon will allow the channel to be removed immediately.
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	name	Action Name
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.amplify_magic	|T136000:0|t Spell 1008
@@ -20217,7 +20226,7 @@ options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.pyroblast	|T1
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.scorch	|T136000:0|t Spell 2948
-options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.arcane.Arcane (wowsims.com).lists.action_name	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -22750,7 +22759,7 @@ options.packs.demonology.Demonology (wowsims.com).lists.action	values.searing_pa
 options.packs.demonology.Demonology (wowsims.com).lists.action	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.demonology.Demonology (wowsims.com).lists.action	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.demonology.Demonology (wowsims.com).lists.action	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.demonology.Demonology (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.demonology.Demonology (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.demonology.Demonology (wowsims.com).lists.action	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.demonology.Demonology (wowsims.com).lists.action	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.demonology.Demonology (wowsims.com).lists.action	values.soul_link	|T136000:0|t Spell 19028
@@ -22878,7 +22887,7 @@ options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.seari
 options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.demonology.Demonology (wowsims.com).lists.action_name	values.soul_link	|T136000:0|t Spell 19028
@@ -23140,7 +23149,7 @@ options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.searing_
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action	values.soul_link	|T136000:0|t Spell 19028
@@ -23268,7 +23277,7 @@ options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.sea
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.demonology.Shadow Brand (wowsims.com).lists.action_name	values.soul_link	|T136000:0|t Spell 19028
@@ -23606,7 +23615,7 @@ options.packs.destruction.Destruction (wowsims.com).lists.action	values.searing_
 options.packs.destruction.Destruction (wowsims.com).lists.action	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.destruction.Destruction (wowsims.com).lists.action	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.destruction.Destruction (wowsims.com).lists.action	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.destruction.Destruction (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.destruction.Destruction (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.destruction.Destruction (wowsims.com).lists.action	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.destruction.Destruction (wowsims.com).lists.action	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.destruction.Destruction (wowsims.com).lists.action	values.soul_link	|T136000:0|t Spell 19028
@@ -23736,7 +23745,7 @@ options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.sea
 options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.shadow_bolt	|T136000:0|t Spell 686
 options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.shadow_ward	|T136000:0|t Spell 6229
 options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.shadowburn	|T136000:0|t Spell 17877
-options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.siphon_life	|T136000:0|t Spell 18265
 options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.soul_fire	|T136000:0|t Spell 6353
 options.packs.destruction.Destruction (wowsims.com).lists.action_name	values.soul_link	|T136000:0|t Spell 19028
@@ -24079,7 +24088,7 @@ options.packs.discipline.Smite (wowsims.com).lists.action	values.shadow_word_dea
 options.packs.discipline.Smite (wowsims.com).lists.action	values.shadow_word_pain	|T136000:0|t Spell 589
 options.packs.discipline.Smite (wowsims.com).lists.action	values.shadowform	|T136000:0|t Spell 15473
 options.packs.discipline.Smite (wowsims.com).lists.action	values.shadowguard	|T136000:0|t Spell 18137
-options.packs.discipline.Smite (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.discipline.Smite (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.discipline.Smite (wowsims.com).lists.action	values.silence	|T136000:0|t Spell 15487
 options.packs.discipline.Smite (wowsims.com).lists.action	values.smite	|T136000:0|t Spell 585
 options.packs.discipline.Smite (wowsims.com).lists.action	values.starshards	|T136000:0|t Spell 10797
@@ -24171,7 +24180,7 @@ options.packs.discipline.Smite (wowsims.com).lists.action_name	values.shadow_wor
 options.packs.discipline.Smite (wowsims.com).lists.action_name	values.shadow_word_pain	|T136000:0|t Spell 589
 options.packs.discipline.Smite (wowsims.com).lists.action_name	values.shadowform	|T136000:0|t Spell 15473
 options.packs.discipline.Smite (wowsims.com).lists.action_name	values.shadowguard	|T136000:0|t Spell 18137
-options.packs.discipline.Smite (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.discipline.Smite (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.discipline.Smite (wowsims.com).lists.action_name	values.silence	|T136000:0|t Spell 15487
 options.packs.discipline.Smite (wowsims.com).lists.action_name	values.smite	|T136000:0|t Spell 585
 options.packs.discipline.Smite (wowsims.com).lists.action_name	values.starshards	|T136000:0|t Spell 10797
@@ -25762,7 +25771,7 @@ options.packs.fire.Fire (wowsims.com).lists.action	values.pyroblast	|T136000:0|t
 options.packs.fire.Fire (wowsims.com).lists.action	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.fire.Fire (wowsims.com).lists.action	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.fire.Fire (wowsims.com).lists.action	values.scorch	|T136000:0|t Spell 2948
-options.packs.fire.Fire (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.fire.Fire (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.fire.Fire (wowsims.com).lists.action	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.fire.Fire (wowsims.com).lists.action	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.fire.Fire (wowsims.com).lists.action	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -25774,23 +25783,27 @@ options.packs.fire.Fire (wowsims.com).lists.action	values.weakness_analyzer	|T0:
 options.packs.fire.Fire (wowsims.com).lists.actionID	desc	Select the entry to modify in this action list.\n\nEntries in red are disabled, have no action set, have a conditional error, or use actions that are disabled/toggled off.
 options.packs.fire.Fire (wowsims.com).lists.actionID	name	Entry
 options.packs.fire.Fire (wowsims.com).lists.actionID	values.0001	|cFFFFD1001.|r Spell 11958 - |cFFFFD100|cffffd100health.known&health.pct<=settings.ice_block_health|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffevocation|r, if |cffffd100(!action.pyroblast.known||mana.lo<action.pyroblast.cost)|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r Spell 11366 - |cFFFFD100|cffffd100(buff.heating_up.stack=3&!action.pyroblast.executing)|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 2136
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 2948 - |cFFFFD100|cffffd100((debuff.fire_vulnerability.stack<5||debuff.fire_vulnerability.remains<5)&(debuff.fire_vulnerability.stack<4||!action.scorch.executing))|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r Spell 1259817 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r Spell 20572 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r Spell 20554 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r [Item 14152] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 11129 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r [Item 5514] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 400574 - |cFFFFD100|cffffd100((!buff.arcane_blast.up||buff.arcane_blast.remains<action.arcane_blast.cast)&!action.arcane_blast.executing)|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 5143 - |cFFFFD100|cffffd100buff.missile_barrage.up|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0017	|cFFFFD10017.|r Spell 133 - |cFFFFD100|cffffd100(!action.fire_blast.known||cooldown.fire_blast.remains>=action.fireball.cast)|r|r
-options.packs.fire.Fire (wowsims.com).lists.actionID	values.0018	|cFFFFD10018.|r Spell 2948
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r Spell 118 (R1) - |cFFFFD100|cffffd100mage_solo_polymorph|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffevocation|r, if |cffffd100(!action.pyroblast.known||mana.lo<action.pyroblast.cost)|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 11366 - |cFFFFD100|cffffd100(buff.heating_up.stack=3&!action.pyroblast.executing)|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 2136
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r Spell 2948 - |cFFFFD100|cffffd100((debuff.fire_vulnerability.stack<5||debuff.fire_vulnerability.remains<5)&(debuff.fire_vulnerability.stack<4||!action.scorch.executing))|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r Spell 1259817 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r Spell 20572 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r Spell 20554 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r [Item 14152] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 11129 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r [Item 5514] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 400574 - |cFFFFD100|cffffd100((!buff.arcane_blast.up||buff.arcane_blast.remains<action.arcane_blast.cast)&!action.arcane_blast.executing)|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0017	|cFFFFD10017.|r Spell 5143 - |cFFFFD100|cffffd100buff.missile_barrage.up|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0018	|cFFFFD10018.|r Spell 133 - |cFFFFD100|cffffd100(!action.fire_blast.known||cooldown.fire_blast.remains>=action.fireball.cast)|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0019	|cFFFFD10019.|r Spell 2948
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0020	|cFFFFD10020.|r Spell 116 - |cFFFFD100|cffffd100mage_fire_damage_blocked&mage_immunity_fallback|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0021	|cFFFFD10021.|r Spell 5143 - |cFFFFD100|cffffd100mage_fire_damage_blocked&mage_immunity_fallback|r|r
+options.packs.fire.Fire (wowsims.com).lists.actionID	values.0022	|cFFFFD10022.|r Spell 1312002 - |cFFFFD100|cffffd100mage_fire_damage_blocked&mage_immunity_fallback|r|r
 options.packs.fire.Fire (wowsims.com).lists.action_name	desc	Specify the action to cancel; the result is that the addon will allow the channel to be removed immediately.
 options.packs.fire.Fire (wowsims.com).lists.action_name	name	Action Name
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.amplify_magic	|T136000:0|t Spell 1008
@@ -25852,7 +25865,7 @@ options.packs.fire.Fire (wowsims.com).lists.action_name	values.pyroblast	|T13600
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.scorch	|T136000:0|t Spell 2948
-options.packs.fire.Fire (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.fire.Fire (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.fire.Fire (wowsims.com).lists.action_name	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -25939,7 +25952,7 @@ options.packs.fire.Fire (wowsims.com).lists.modMoving.moving	values.1	Moving
 options.packs.fire.Fire (wowsims.com).lists.modPooling.extra_amount	desc	Specify the amount of extra resources to pool in addition to what is needed for the next entry.
 options.packs.fire.Fire (wowsims.com).lists.modPooling.extra_amount	name	Extra Pooling
 options.packs.fire.Fire (wowsims.com).lists.modPooling.for_next	desc	If checked, the addon will pool resources until the next entry has enough resources to use.
-options.packs.fire.Fire (wowsims.com).lists.modPooling.for_next	name	Pool for Next Entry (Healthstone)
+options.packs.fire.Fire (wowsims.com).lists.modPooling.for_next	name	Pool for Next Entry (Spell 118 (R1))
 options.packs.fire.Fire (wowsims.com).lists.modPooling.wait	desc	Kept with the line and in exports, but it has no effect here: the entries below this one wait while its conditions are true, and are shown from the time they stop being true.
 options.packs.fire.Fire (wowsims.com).lists.modPooling.wait	name	Pooling Time
 options.packs.fire.Fire (wowsims.com).lists.newActionGroup.createEntry	name	Create New Entry
@@ -26073,7 +26086,7 @@ options.packs.fire.Frostfire (wowsims.com).lists.action	values.pyroblast	|T13600
 options.packs.fire.Frostfire (wowsims.com).lists.action	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.fire.Frostfire (wowsims.com).lists.action	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.fire.Frostfire (wowsims.com).lists.action	values.scorch	|T136000:0|t Spell 2948
-options.packs.fire.Frostfire (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.fire.Frostfire (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.fire.Frostfire (wowsims.com).lists.action	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.fire.Frostfire (wowsims.com).lists.action	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.fire.Frostfire (wowsims.com).lists.action	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -26085,20 +26098,24 @@ options.packs.fire.Frostfire (wowsims.com).lists.action	values.weakness_analyzer
 options.packs.fire.Frostfire (wowsims.com).lists.actionID	desc	Select the entry to modify in this action list.\n\nEntries in red are disabled, have no action set, have a conditional error, or use actions that are disabled/toggled off.
 options.packs.fire.Frostfire (wowsims.com).lists.actionID	name	Entry
 options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0001	|cFFFFD1001.|r Spell 11958 - |cFFFFD100|cffffd100health.known&health.pct<=settings.ice_block_health|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffevocation|r, if |cffffd100(!action.pyroblast.known||mana.lo<action.pyroblast.cost)|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r Spell 2948 - |cFFFFD100|cffffd100((debuff.fire_vulnerability.stack<5||debuff.fire_vulnerability.remains<5)&(debuff.fire_vulnerability.stack<4||!action.scorch.executing))|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 1259817 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 20572 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r Spell 20554 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r [Item 14152] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r [Item 5514] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r Spell 11366 - |cFFFFD100|cffffd100(buff.heating_up.stack=3&!action.pyroblast.executing)|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 2136 - |cFFFFD100|cffffd100buff.fingers_of_frost.stack<2|r|r
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 401502
-options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 133 - |cFFFFD100|cffffd100!action.frostfire_bolt.known|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r Spell 118 (R1) - |cFFFFD100|cffffd100mage_solo_polymorph|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffevocation|r, if |cffffd100(!action.pyroblast.known||mana.lo<action.pyroblast.cost)|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 2948 - |cFFFFD100|cffffd100((debuff.fire_vulnerability.stack<5||debuff.fire_vulnerability.remains<5)&(debuff.fire_vulnerability.stack<4||!action.scorch.executing))|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 1259817 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r Spell 20572 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r Spell 20554 - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r [Item 14152] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r [Item 5514] - |cFFFFD100|cffffd100debuff.fire_vulnerability.stack=5|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 11366 - |cFFFFD100|cffffd100(buff.heating_up.stack=3&!action.pyroblast.executing)|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 2136 - |cFFFFD100|cffffd100buff.fingers_of_frost.stack<2|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 401502
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 133 - |cFFFFD100|cffffd100!action.frostfire_bolt.known|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0017	|cFFFFD10017.|r Spell 116 - |cFFFFD100|cffffd100mage_fire_damage_blocked&mage_immunity_fallback|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0018	|cFFFFD10018.|r Spell 5143 - |cFFFFD100|cffffd100mage_fire_damage_blocked&mage_immunity_fallback|r|r
+options.packs.fire.Frostfire (wowsims.com).lists.actionID	values.0019	|cFFFFD10019.|r Spell 1312002 - |cFFFFD100|cffffd100mage_fire_damage_blocked&mage_immunity_fallback|r|r
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	desc	Specify the action to cancel; the result is that the addon will allow the channel to be removed immediately.
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	name	Action Name
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.amplify_magic	|T136000:0|t Spell 1008
@@ -26160,7 +26177,7 @@ options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.pyroblast	|T
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.scorch	|T136000:0|t Spell 2948
-options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.fire.Frostfire (wowsims.com).lists.action_name	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -26247,7 +26264,7 @@ options.packs.fire.Frostfire (wowsims.com).lists.modMoving.moving	values.1	Movin
 options.packs.fire.Frostfire (wowsims.com).lists.modPooling.extra_amount	desc	Specify the amount of extra resources to pool in addition to what is needed for the next entry.
 options.packs.fire.Frostfire (wowsims.com).lists.modPooling.extra_amount	name	Extra Pooling
 options.packs.fire.Frostfire (wowsims.com).lists.modPooling.for_next	desc	If checked, the addon will pool resources until the next entry has enough resources to use.
-options.packs.fire.Frostfire (wowsims.com).lists.modPooling.for_next	name	Pool for Next Entry (Healthstone)
+options.packs.fire.Frostfire (wowsims.com).lists.modPooling.for_next	name	Pool for Next Entry (Spell 118 (R1))
 options.packs.fire.Frostfire (wowsims.com).lists.modPooling.wait	desc	Kept with the line and in exports, but it has no effect here: the entries below this one wait while its conditions are true, and are shown from the time they stop being true.
 options.packs.fire.Frostfire (wowsims.com).lists.modPooling.wait	name	Pooling Time
 options.packs.fire.Frostfire (wowsims.com).lists.newActionGroup.createEntry	name	Create New Entry
@@ -26451,7 +26468,7 @@ options.packs.frost.Frost (wowsims.com).lists.action	values.pyroblast	|T136000:0
 options.packs.frost.Frost (wowsims.com).lists.action	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.frost.Frost (wowsims.com).lists.action	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.frost.Frost (wowsims.com).lists.action	values.scorch	|T136000:0|t Spell 2948
-options.packs.frost.Frost (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.frost.Frost (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.frost.Frost (wowsims.com).lists.action	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.frost.Frost (wowsims.com).lists.action	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.frost.Frost (wowsims.com).lists.action	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -26463,21 +26480,26 @@ options.packs.frost.Frost (wowsims.com).lists.action	values.weakness_analyzer	|T
 options.packs.frost.Frost (wowsims.com).lists.actionID	desc	Select the entry to modify in this action list.\n\nEntries in red are disabled, have no action set, have a conditional error, or use actions that are disabled/toggled off.
 options.packs.frost.Frost (wowsims.com).lists.actionID	name	Entry
 options.packs.frost.Frost (wowsims.com).lists.actionID	values.0001	|cFFFFD1001.|r Spell 11958 - |cFFFFD100|cffffd100health.known&health.pct<=settings.ice_block_health|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffmana_tools|r, if |cffffd100mana.pct_lo<=5|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r Spell 1259817 - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 20572 - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 20554 - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r [Item 14152] - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r [Item 5514] - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffaoe|r, if |cffffd100active_enemies>=3|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r Spell 12472 - |cFFFFD100|cffffd100(!action.cone_of_cold.known||cooldown.cone_of_cold.remains>=7)|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 120 - |cFFFFD100|cffffd100debuff.winters_chill.stack=5|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 1312002 - |cFFFFD100|cffffd100(buff.fingers_of_frost.stack=1&(!action.frostbolt.known||action.frostbolt.executing))|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 11426 - |cFFFFD100|cffffd100buff.frigid_power.remains<=3|r|r
-options.packs.frost.Frost (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 116
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0002	|cFFFFD1002.|r Spell 118 (R1) - |cFFFFD100|cffffd100mage_solo_polymorph|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0003	|cFFFFD1003.|r |cff00ccff[Healthstone]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healthstone_health|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0004	|cFFFFD1004.|r |cff00ccff[Healing Potion]|r - |cFFFFD100|cffffd100health.known&health.pct<=settings.healing_potion_health|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0005	|cFFFFD1005.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffmana_tools|r, if |cffffd100mana.pct_lo<=5|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0006	|cFFFFD1006.|r Spell 1259817 - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0007	|cFFFFD1007.|r Spell 20572 - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0008	|cFFFFD1008.|r Spell 20554 - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0009	|cFFFFD1009.|r [Item 14152] - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0010	|cFFFFD10010.|r |cff00ccff[Use Items]|r - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0011	|cFFFFD10011.|r [Item 5514] - |cFFFFD100|cffffd100buff.fingers_of_frost.up|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0012	|cFFFFD10012.|r |cff00ccff[Call Action List]|r - |cFFFFD100|cff00ccffaoe|r, if |cffffd100active_enemies>=3|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0013	|cFFFFD10013.|r Spell 12472 - |cFFFFD100|cffffd100(!action.cone_of_cold.known||cooldown.cone_of_cold.remains>=7)|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0014	|cFFFFD10014.|r Spell 120 - |cFFFFD100|cffffd100debuff.winters_chill.stack=5|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0015	|cFFFFD10015.|r Spell 1312002 - |cFFFFD100|cffffd100(buff.fingers_of_frost.stack=1&(!action.frostbolt.known||action.frostbolt.executing))|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0016	|cFFFFD10016.|r Spell 11426 - |cFFFFD100|cffffd100buff.frigid_power.remains<=3|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0017	|cFFFFD10017.|r Spell 116
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0018	|cFFFFD10018.|r Spell 133 - |cFFFFD100|cffffd100mage_frost_damage_blocked&mage_immunity_fallback|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0019	|cFFFFD10019.|r Spell 2948 - |cFFFFD100|cffffd100mage_frost_damage_blocked&mage_immunity_fallback|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0020	|cFFFFD10020.|r Spell 2136 - |cFFFFD100|cffffd100mage_frost_damage_blocked&mage_immunity_fallback&mage_leveling_fire_blast_mana|r|r
+options.packs.frost.Frost (wowsims.com).lists.actionID	values.0021	|cFFFFD10021.|r Spell 5143 - |cFFFFD100|cffffd100mage_frost_damage_blocked&mage_immunity_fallback|r|r
 options.packs.frost.Frost (wowsims.com).lists.action_name	desc	Specify the action to cancel; the result is that the addon will allow the channel to be removed immediately.
 options.packs.frost.Frost (wowsims.com).lists.action_name	name	Action Name
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.amplify_magic	|T136000:0|t Spell 1008
@@ -26539,7 +26561,7 @@ options.packs.frost.Frost (wowsims.com).lists.action_name	values.pyroblast	|T136
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.robe_of_the_archmage	|T0:0|t [Item 14152]
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.run_action_list	|T136243:0|t |cff00ccff[Run Action List]|r
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.scorch	|T136000:0|t Spell 2948
-options.packs.frost.Frost (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.frost.Frost (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.talisman_of_ephemeral_power	|T0:0|t [Item 18820]
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.thistle_tea	|T0:0|t [Item 7676]
 options.packs.frost.Frost (wowsims.com).lists.action_name	values.trinket1	|T136243:0|t |cff00ccff[Trinket #1]|r
@@ -26628,7 +26650,7 @@ options.packs.frost.Frost (wowsims.com).lists.modMoving.moving	values.1	Moving
 options.packs.frost.Frost (wowsims.com).lists.modPooling.extra_amount	desc	Specify the amount of extra resources to pool in addition to what is needed for the next entry.
 options.packs.frost.Frost (wowsims.com).lists.modPooling.extra_amount	name	Extra Pooling
 options.packs.frost.Frost (wowsims.com).lists.modPooling.for_next	desc	If checked, the addon will pool resources until the next entry has enough resources to use.
-options.packs.frost.Frost (wowsims.com).lists.modPooling.for_next	name	Pool for Next Entry (Healthstone)
+options.packs.frost.Frost (wowsims.com).lists.modPooling.for_next	name	Pool for Next Entry (Spell 118 (R1))
 options.packs.frost.Frost (wowsims.com).lists.modPooling.wait	desc	Kept with the line and in exports, but it has no effect here: the entries below this one wait while its conditions are true, and are shown from the time they stop being true.
 options.packs.frost.Frost (wowsims.com).lists.modPooling.wait	name	Pooling Time
 options.packs.frost.Frost (wowsims.com).lists.newActionGroup.createEntry	name	Create New Entry
@@ -29745,7 +29767,7 @@ options.packs.shadow.Shadow (wowsims.com).lists.action	values.shadow_word_death	
 options.packs.shadow.Shadow (wowsims.com).lists.action	values.shadow_word_pain	|T136000:0|t Spell 589
 options.packs.shadow.Shadow (wowsims.com).lists.action	values.shadowform	|T136000:0|t Spell 15473
 options.packs.shadow.Shadow (wowsims.com).lists.action	values.shadowguard	|T136000:0|t Spell 18137
-options.packs.shadow.Shadow (wowsims.com).lists.action	values.shoot	|T136000:0|t Spell 5019
+options.packs.shadow.Shadow (wowsims.com).lists.action	values.shoot	|T132317:0|t Spell 5019
 options.packs.shadow.Shadow (wowsims.com).lists.action	values.silence	|T136000:0|t Spell 15487
 options.packs.shadow.Shadow (wowsims.com).lists.action	values.smite	|T136000:0|t Spell 585
 options.packs.shadow.Shadow (wowsims.com).lists.action	values.starshards	|T136000:0|t Spell 10797
@@ -29846,7 +29868,7 @@ options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.shadow_word_d
 options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.shadow_word_pain	|T136000:0|t Spell 589
 options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.shadowform	|T136000:0|t Spell 15473
 options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.shadowguard	|T136000:0|t Spell 18137
-options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.shoot	|T136000:0|t Spell 5019
+options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.shoot	|T132317:0|t Spell 5019
 options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.silence	|T136000:0|t Spell 15487
 options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.smite	|T136000:0|t Spell 585
 options.packs.shadow.Shadow (wowsims.com).lists.action_name	values.starshards	|T136000:0|t Spell 10797

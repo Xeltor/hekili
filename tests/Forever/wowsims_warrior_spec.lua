@@ -72,18 +72,8 @@ local ARMS_CHAR = setmetatable({
     end,
 }, { __index = ww.Raid })
 
--- Select the sustained priority for the simulator baselines.
-local function raidContext(base)
-    return setmetatable({
-        character = function()
-            local c = base.character()
-            c.instanceType = "raid"
-            return c
-        end,
-    }, { __index = base })
-end
-local FURY_RAID = raidContext(ww.Fury)
-local FURY2H_RAID = raidContext(ww.Fury2H)
+local FURY_RAID = fury.raidContext(ww.Fury)
+local FURY2H_RAID = fury.raidContext(ww.Fury2H)
 local FURY = { kit = { "berserker_rage", "reckless_swings" }, requires = ARMS.requires }
 -- A live loop (no replay) keeps the world's own Overpower rule, as fury_gate.lua's loops do: `requires` reads aura
 -- 1282733, which only a replay's log writes. With it, a dodge opened the belief's window out of Battle Stance, the
@@ -129,7 +119,7 @@ local PROT = {
     },
 }
 local PROT_REPLAY = { hidden = hideQueue({ [5302] = true, [25288] = true }), procs = {}, speed = 2.40 }
-local PROT_RAID = raidContext(ww.Protection)
+local PROT_RAID = fury.raidContext(ww.Protection)
 
 describe("the Warrior wowsims.com packs #slow #wowsims", function()
     it("Arms (wowsims.com) follows wowsims's casts", function()
@@ -325,7 +315,7 @@ describe("the Warrior wowsims.com packs #slow #wowsims", function()
     end)
     for _, level in ipairs({ 10, 40, 60 }) do
         it("Fury 2H (wowsims.com) stays live in sustained combat at level " .. level, function()
-            ws.live("Fury 2H (wowsims.com)", raidContext(fury.content(level, true)), FURY2H_LIVE[level])
+            ws.live("Fury 2H (wowsims.com)", fury.raidContext(fury.content(level, true)), FURY2H_LIVE[level])
         end)
     end
     it("Fury 2H (wowsims.com) uses Rend on durable outdoor targets with unknown time to die", function()

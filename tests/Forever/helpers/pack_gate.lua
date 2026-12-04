@@ -278,7 +278,7 @@ M.FLICKER = {
     -- class); heldReady 337 -> 356 (+5 in same-press segments: the honest floor holds a rage.lo>=c line a tick longer;
     -- +14 in re-timed fights)
     ["Fury L60"] = {
-        loOver = 252,
+        loOver = 539, -- fork's outdoor cap. Base-speed weapons read 295; the hasted sustained fixture read 252.
         flicker = 0.32, -- reading 0.315 + 0.01 (oracle 0.495); was 0.28 (fury-weapons), 0.16 (fury-weapons fix round 2)
         flickerK = 0.6,
         retracted = 0, -- reads 0.00 again (was 0.05)
@@ -460,7 +460,7 @@ M.FLICKER = {
     -- SWING-LO (L2166, swing-lo@2d2894788; seeds 1-20): loOver 77 -> 19, flicker 0.195 -> 0.16 (+ 0.01), heldReady 1339
     -- -> 1222 (the readings; hi under truth 9.7% -> 9.8%, est error 7.23 -> 5.34)
     ["Fury L24"] = {
-        loOver = 19,
+        loOver = 79, -- fork's leveling cap. The unbuffed 2.1/1.9 s weapons read 59 with the repinned talents.
         flicker = 0.17, -- reading 0.16 + 0.01 (oracle 0.35); was 0.21 (fury-weapons), 0.13 (fury-weapons fix round 2)
         flickerK = 0.6,
         retracted = 0,
@@ -564,8 +564,10 @@ M.FLICKER = {
     -- re-pin a4bb3482df (RP-WAR; seeds 1-20, LuaJIT and PUC the same): the new pack (8bf7f4609: aura 11601, the execute
     -- group; b4318407a's two switches, off), the talents unchanged: loOver 1289 -> 1117, heldReady 318 -> 295, flicker
     -- 0.03 -> 0.02 + 0.01 (all tighter)
+    -- The fork's outdoor fixture matches player-health evidence across both clients. Its merged run reads 1204,
+    -- inside the fork's WT-1 limit of 1289. The Protection replay checks the upstream sustained priority.
     ["Warrior Protection"] = {
-        loOver = 1117,
+        loOver = 1289,
         -- lane R14 (e39b2db1a, seeds 1-20): 0.11 -> 0.04 (0.03): a return with no fact of its own waits one publish
         flicker = 0.03,
         retracted = 0,
@@ -1939,7 +1941,9 @@ M.ARM_FLOORS = {
         -- new pack (RP-WAR, re-pin a4bb3482df; seeds 1-20, the reading 0.31 + 0.01; default 0.08): the flips not traced
         -- FLOOR-1 (seeds 1-20 on floor-1b 750b09c04, the reading; L1814): 0.298 + 0.01 -> 0.31 (HAR-1b: 13 of 16 flips L1783, the rest
         -- L1791 or oracle-identical; L2125 re-timed 0.31 -> 0.30)
-        ["Fury 2H L60"] = { flicker = 0.31, cause = { flicker = "L1783 + L1791 + L2125" } },
+        -- With positions, the pull opens with Charge at 0.6 s instead of a melee-range Intercept at 2.2 s.
+        -- The new opener re-times the Rage and GCD windows: 17 flips in 14842 polls (0.344/min) across seeds 1–20.
+        ["Fury 2H L60"] = { flicker = 0.35, cause = { flicker = "positioned Charge opener + L1783 + L1791 + L2125" } },
         -- Shipped only, traced (arms-trace-2, L1823). Balance held 194 / 187 / 165 against the bands arm's 189 / 174 /
         -- 174 and the ttd arm's 189 (seeds 1-20): re-timed fights after one viewer fact: seed 6 t7.6, without the
         -- viewer the belief drops a landed Insect Swarm on an avoid row and recasts it; all 5 extra polls are Wrath's

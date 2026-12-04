@@ -13,11 +13,20 @@ local ww = require("Forever.helpers.warrior_world")
 
 local M = {}
 
---- The Fury (wowsims.com) content at `level`; `two`: Fury 2H (wowsims.com)'s (RP-WAR), the two-hander world.
-function M.content(level, two)
-    local spec = two and "warrior_fury_2h" or "warrior_fury"
-    local C = ws.content(two and ww.Fury2H or ww.Fury, {
-        pack = two and "Fury 2H (wowsims.com)" or "Fury (wowsims.com)",
+-- Select the sustained priority for the simulator baselines.
+function M.raidContext(base)
+    return setmetatable({
+        character = function()
+            local c = base.character()
+            c.instanceType = "raid"
+            return c
+        end,
+    }, { __index = base })
+end
+
+local function content(level, spec, world)
+    local C = ws.content(world, {
+        pack = spec == "warrior_fury_2h" and "Fury 2H (wowsims.com)" or "Fury (wowsims.com)",
         level = level,
         talents = ws.header(spec).talents,
         learn = ws.learn("WARRIOR"),
@@ -45,16 +54,25 @@ function M.content(level, two)
     return C
 end
 
+--- The Fury (wowsims.com) content at `level`; `two`: Fury 2H (wowsims.com)'s (RP-WAR), the two-hander world.
+function M.content(level, two)
+    return content(level, two and "warrior_fury_2h" or "warrior_fury", two and ww.Fury2H or ww.Fury)
+end
+
+function M.soloContent(level)
+    local C = content(level, "warrior_fury", ww.furyOutdoor(level))
+    C.OBSERVE = { plainPlayerHealth = true } -- the oracle reads the same world's current health
+    C.RENDER_PLAYER_HEALTH_CUES = true -- the player sees Bloodrage and Reckless Swings through the client's health layer
+    C.MATCHED_SHADOW_TARGET_TTD = true -- the shadow waits for observable evidence before judging field Shout and Rend
+    return C
+end
+
 --- 20 fights at `level`, the `Fury L<level> solo:` line printed, pack_gate's gate, the Arms 20-fight gate's outcome
 --- checks (never-reacts, idle, uptimes but arms_gate.REPORTED), then `floors` (agreement, reactP90, unmatched cost
 --- refusals per 100, dps A/B, Overpower presses).
 function M.solo(level, floors)
     local label = "Fury L" .. level
-    local C = M.content(level)
-    C.OBSERVE = { plainPlayerHealth = true } -- the oracle reads the same world's current health
-    C.RENDER_PLAYER_HEALTH_CUES = true -- the player sees Bloodrage and Reckless Swings through the client's health layer
-    C.MATCHED_SHADOW_TARGET_TTD = true -- the shadow waits for observable evidence before judging field Shout and Rend
-    local r, line = pack_gate.solo(label, C, 20)
+    local r, line = pack_gate.solo(label, M.soloContent(level), 20)
     ab.batch(function() -- every failing bar is reported (L2123)
         -- the bars: asserted in the default arm, recorded in a provider arm (providers spec §4.1)
         ab.check(r.agreement >= floors.agreement, label, line)

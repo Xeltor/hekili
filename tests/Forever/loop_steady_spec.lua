@@ -8,7 +8,7 @@ local pack_gate = require("Forever.helpers.pack_gate")
 
 describe("the steady icons, reported #loop", function()
     it("Fury solo, level 60, one mob, 20 fights, steady icons on", function()
-        local m = loop.tally(loop.new(fury_gate.content(60)), 20, { steady = true })
+        local m = loop.tally(loop.new(fury_gate.soloContent(60)), 20, { steady = true })
         local r, line = loop.summary(m), loop.line(m)
         print("\nFury L60 solo: " .. line .. " (reported)")
         pack_gate.health(m, r, line)

@@ -1511,7 +1511,12 @@ do
                             -- Keep an overdue prediction off the current balance so TimeToReady applies its
                             -- resource wait and ready margin while the swing is still unconfirmed.
                             if at <= now then at = now + 0.001 end
-                            v.next, v.resume, v.pending = at, from + i, p
+                            local resume = from + i
+                            if resume <= at then
+                                -- Skip swings whose times have passed without moving the swing phase.
+                                resume = resume + ( math.floor( ( at - resume ) / i ) + 1 ) * i
+                            end
+                            v.next, v.resume, v.pending = at, resume, p
                         end
                     end
 

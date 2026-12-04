@@ -113,7 +113,7 @@ end
 -- a swap icon first; badShown: of those, with combo points held on our target, or with the toggle off), each (dps per
 -- fight). `landed` is the swap's key aura up on the new mob after the press: a Rip-keyed builder never applies Rip, so
 -- it counts the Rake swaps only. `flicker` is the first icon's (loop.summary), every line, not the swap lines alone.
-local function world(lives, arm, fights, withoutEngagement)
+local function world(lives, arm, fights, probe)
     local out = {
         dps = 0,
         time = 0,
@@ -146,7 +146,15 @@ local function world(lives, arm, fights, withoutEngagement)
     o.on = function(run, steps, t)
         -- The world's group drains put us on the selected mob's threat table behind the tank.
         for _, step in ipairs(steps) do
-            step.H.ctl.threat.target = not withoutEngagement and t >= loop.PULL and 0 or nil
+            step.H.ctl.threat.target = (not probe or probe.engaged) and t >= loop.PULL and 0 or nil
+        end
+        if probe and t == 0 then
+            -- The selected mob already carries our Rake when the group pulls. The other mob is undotted.
+            local W, target = run.W, run.us.target
+            local rake = steps[1].H.Hekili.Class.auras.rake
+            W.at(loop.PULL - 0.2, function()
+                W.applyAura(target, rake.id, rake.duration)
+            end)
         end
         if steps[1].plain then -- run B, the oracle driving alone
             return
@@ -167,12 +175,29 @@ local function world(lives, arm, fights, withoutEngagement)
         end
     end
     followTarget(o)
+    local L = loop.new(dlw.Feral)
+    if probe then
+        -- Exercise the shipped swap row with the real library and two plates. Other damage recommendations
+        -- can fill the first slot or change the combo points while the library builds its estimate.
+        for _, H in ipairs({ L.us, L.oracle }) do
+            local pack = H.Hekili.DB.profile.packs[dlw.Feral.PACK]
+            local spread
+            for _, line in ipairs(pack.lists.default) do
+                if line.action == "rake" and line.other_target == 1 then
+                    spread = line
+                    break
+                end
+            end
+            assert.is_not_nil(spread, "expected the shipped sustained Rake swap row")
+            pack.lists = { default = { spread } }
+            H.Hekili:LoadScripts()
+        end
+    end
     local record, check = ab.record, ab.check
     ab.record = function() end
     ab.check = function(ok, label, line) -- record-only: a bands row is unjudged across a death (h-hw review Minor 1)
         assert(ok or label == "bands", label .. ": " .. tostring(line))
     end
-    local L = loop.new(dlw.Feral)
     local ok, m = pcall(loop.tally, L, fights, o)
     ab.record, ab.check = record, check
     assert(ok, m)
@@ -213,11 +238,11 @@ describe("Feral bleed spread on several enemies: the cheap properties (lane FMT)
     end)
 
     it("swaps on a long-lived pack only with a known estimate and group engagement at zero combo points", function()
-        local on = world({ 40, 40 }, "fmt-on-ttd", 1)
+        local on = world({ 40, 40 }, "fmt-on-ttd", 1, { engaged = true })
         assert.is_true(on.cycleShown > 0)
         assert.are.equal(0, on.badShown)
         assert.are.equal(0, on.unknownShown)
-        local unengaged = world({ 40, 40 }, "fmt-on-ttd", 1, true)
+        local unengaged = world({ 40, 40 }, "fmt-on-ttd", 1, { engaged = false })
         assert.are.equal(0, unengaged.cycleShown)
     end)
 end)

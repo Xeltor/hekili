@@ -272,10 +272,12 @@ M.MAP = {
             end
         end,
     },
-    -- shortcut: no positions, so Charge only pays its rage (rank 3: 15); the pull starts combat; its function-valued
-    -- stance `buff` and its out-of-combat, in-range `usable` are not checked. Upgrade with positions.
+    -- Charge pays 15 Rage at rank 3 and closes the distance in worlds with positions.
     charge = {
         effect = function(W, e)
+            if not W.inMelee() then
+                W.moveTo(e, 3)
+            end
             W.gain(e, 15)
         end,
     },
@@ -385,6 +387,9 @@ M.MAP = {
     },
     intercept = {
         effect = function(W, e)
+            if not W.inMelee() then
+                W.moveTo(e, 3)
+            end
             W.hit(e, e.target, 65, 1)
         end,
     },
@@ -574,37 +579,43 @@ function M.recklessCharge()
     end
     return 5
 end
-M.Fury = setmetatable({
-    WORLD = setmetatable(
-        { weapons = { { 100, 180, FURY_SPEED[1] }, { 60, 110, FURY_SPEED[2] } } },
-        { __index = M.WORLD }
-    ),
-    character = function()
-        local c = M.character()
-        local ms, known = {}, {}
-        for _, id in ipairs(M.IDS.mortal_strike) do
-            ms[id] = true
-        end
-        for _, id in ipairs(c.known) do
-            if not ms[id] then
-                known[#known + 1] = id
+local function furyWorld(period, base, haste)
+    return setmetatable({
+        WORLD = setmetatable({ weapons = { { 100, 180, period[1] }, { 60, 110, period[2] } } }, { __index = M.WORLD }),
+        character = function()
+            local c = M.character()
+            local ms, known = {}, {}
+            for _, id in ipairs(M.IDS.mortal_strike) do
+                ms[id] = true
             end
-        end
-        c.known, c.speed, c.meleeHaste = known, FURY_SPEED, FURY_HASTE
-        c.items = { [16] = { 1, "One-Hander", "INVTYPE_WEAPON" }, [17] = { 2, "Off Hand", "INVTYPE_WEAPON" } }
-        return c
-    end,
-    -- The class file's rates restated (as M.gain): 3.46 x speed main hand with a one-hander, 1.73 x speed off hand, +10%
-    -- per rank of Dual Wield Specialization the character has (5/5 at 60, 0 at L24: the cut stops short of it); a crit
-    -- doubles the swing's rage (W1); Unbridled Wrath's roll (wrath above) at the character's rank.
-    gain = function(_, hand, _, flag, character)
-        local rate = hand == 1 and 3.46 or 1.73 * (1 + 0.1 * (character.talents[DUAL_WIELD_SPEC] or 0))
-        local paid = M.recklessCharge()
-        return rate * FURY_PRICE[hand] * (flag == "CRITICAL" and 2 or 1)
-            + paid
-            + wrath(character.talents[UNBRIDLED_WRATH])
-    end,
-}, { __index = M })
+            for _, id in ipairs(c.known) do
+                if not ms[id] then
+                    known[#known + 1] = id
+                end
+            end
+            c.known, c.speed, c.meleeHaste = known, period, haste
+            c.items = { [16] = { 1, "One-Hander", "INVTYPE_WEAPON" }, [17] = { 2, "Off Hand", "INVTYPE_WEAPON" } }
+            return c
+        end,
+        -- Main hand 3.46 x base speed. Off hand 1.73 x base speed plus 10% per rank of Dual Wield Specialization.
+        -- A crit doubles that swing's Rage. Reckless Swings and Unbridled Wrath add their own gains.
+        gain = function(_, hand, _, flag, character)
+            local rate = hand == 1 and 3.46 or 1.73 * (1 + 0.1 * (character.talents[DUAL_WIELD_SPEC] or 0))
+            local paid = M.recklessCharge()
+            return rate * base[hand] * (flag == "CRITICAL" and 2 or 1)
+                + paid
+                + wrath(character.talents[UNBRIDLED_WRATH])
+        end,
+    }, { __index = M })
+end
+M.Fury = furyWorld(FURY_SPEED, FURY_PRICE, FURY_HASTE)
+
+--- The outdoor loop uses unbuffed weapons. L24 keeps its leveling pair and lacks Flurry.
+--- L60 uses the repinned weapons at base speed since the loop does not model Flurry uptime.
+function M.furyOutdoor(level)
+    local speed = level < 60 and { 2.1, 1.9 } or FURY_PRICE
+    return furyWorld(speed, speed, 0)
+end
 
 -- The Fury 2H base (RP-WAR, re-pin a4bb3482df; ws.content's base for Fury 2H (wowsims.com)): the Fury character (no
 -- Mortal Strike) with the world above's two-hander (3.6 s, Destiny's speed in wowsims/forever's db, the Pre-BiS Fury 2H

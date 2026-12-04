@@ -84,6 +84,28 @@ describe("the rage forecast of a pending swing (GAP AK)", function()
         assert.are.equal(0, st:TimeToReady("mortal_strike"))
     end)
 
+    it("resumes a pending swing on the next future swing in its phase", function()
+        local speed = 3.6
+        local p = st.now - speed - 0.25
+        st.swings.mh_actual, st.swings.mh_pending = p - speed, p
+        st.swings.mh_speed, st.mainhand_speed = speed, speed
+        local rage = st.rage
+        rage.actual, rage.actual_lo, rage.actual_hi = 10, 10, 10
+        st:ForecastSwingbasedResources()
+
+        local previous, swingsAt = st.now, {}
+        for i = 1, rage.fcount do
+            local f = rage.forecast[i]
+            assert.is_true(f.t >= previous, "forecast time moved backwards")
+            previous = f.t
+            if f.e == "mainhand" then
+                swingsAt[#swingsAt + 1] = f.t
+            end
+        end
+        assert.are.near(st.now + 0.001, swingsAt[1], 1e-6)
+        assert.are.near(p + 2 * speed, swingsAt[2], 1e-6)
+    end)
+
     -- L872 (2): in the opener the model's anchor is the combat start (no swing landed yet: the pseudo swing), and the
     -- fight's first swing lands after it; that pending swing is newer than the anchor, so its gain is forecast and the
     -- swings after it run off it, not off the combat start, however soon after the pull it lands (review I1: a gap
